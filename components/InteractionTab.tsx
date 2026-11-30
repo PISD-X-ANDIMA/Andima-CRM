@@ -1341,7 +1341,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       {/* 1. PAGE HEADING */}
       <div className="mb-5">
         <h1 className="text-2xl font-bold text-[#0f172a] tracking-tight">
-          {t('recordConversation.title', 'Record Customer Conversation')}
+          {t('nav.recordConversation', 'Record Conversation')}
         </h1>
         <p className="text-xs text-slate-400 mt-1">
           {t('recordConversation.subtitle', 'Manage and view notes, meeting logs, and WhatsApp conversation history.')}
@@ -1349,35 +1349,33 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       </div>
 
       {/* 2. TOP CONTROLS AND ACTION BAR CARD */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-3 px-4 shadow-2xs flex flex-wrap items-center justify-between gap-3 mb-6">
-        {/* Left: Search input & Filters */}
-        <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[280px]">
-          {/* Search input */}
-          <div className="relative min-w-[260px] max-w-sm">
-            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              maxLength={100}
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setCurrentPage(1);
-              }}
-              placeholder={t('recordConversation.searchPlaceholder', 'Search by Company, Summary...')}
-              className="w-full bg-[#f4f6fa] border border-slate-200/70 rounded-xl pl-9 pr-4 py-2 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-blue-400 transition-colors"
-            />
-          </div>
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 sm:px-4 shadow-2xs flex items-center gap-1.5 sm:gap-3 mb-6">
+        {/* Search input */}
+        <div className="relative min-w-0 flex-1">
+          <Search size={15} className="absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          <input
+            type="text"
+            maxLength={100}
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setCurrentPage(1);
+            }}
+            placeholder={t('recordConversation.searchPlaceholder', 'Search by Company, Summary...')}
+            className="h-10 w-full bg-[#f4f6fa] border border-slate-200/70 rounded-xl pl-8 sm:pl-9 pr-2.5 sm:pr-4 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-blue-400 transition-colors"
+          />
+        </div>
 
-          {/* Channel Type Dropdown */}
-          <div className="relative" ref={channelDropdownRef}>
-            <button
-              type="button"
-              onClick={() => {
-                setIsChannelDropdownOpen(!isChannelDropdownOpen);
-                setIsDateDropdownOpen(false);
-              }}
-              className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-xs font-medium text-slate-700 flex items-center gap-2 shadow-2xs cursor-pointer transition-colors"
-            >
+        {/* Channel Type Dropdown */}
+        <div className="relative shrink-0" ref={channelDropdownRef}>
+          <button
+            type="button"
+            onClick={() => {
+              setIsChannelDropdownOpen(!isChannelDropdownOpen);
+              setIsDateDropdownOpen(false);
+            }}
+            className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
+          >
               <span>
                 {channelFilter === 'All Channel'
                   ? t('recordConversation.channelTypeLabel', 'Channel Type')
@@ -1409,14 +1407,14 @@ Exported on: ${new Date().toLocaleString('id-ID')}
           </div>
 
           {/* Period Dropdown */}
-          <div className="relative" ref={dateDropdownRef}>
+          <div className="relative shrink-0" ref={dateDropdownRef}>
             <button
               type="button"
               onClick={() => {
                 setIsDateDropdownOpen(!isDateDropdownOpen);
                 setIsChannelDropdownOpen(false);
               }}
-              className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-xs font-medium text-slate-700 flex items-center gap-2 shadow-2xs cursor-pointer transition-colors"
+              className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
             >
               <span>
                 {dateFilter === 'All Dates'
@@ -1458,16 +1456,16 @@ Exported on: ${new Date().toLocaleString('id-ID')}
               </div>
             )}
           </div>
-        </div>
 
         {/* Right: + Record Conversation Button */}
         <button
           type="button"
           onClick={handleOpenCreateModal}
-          className="crm-btn crm-btn-primary"
+          className="crm-btn h-10 rounded-xl bg-[#1565d8] px-3 sm:px-4 text-xs text-white hover:bg-[#1257bd] shrink-0"
         >
           <Plus className="h-4 w-4" />
-          <span>{t('recordConversation.addButton', 'Record Conversation')}</span>
+          <span className="hidden sm:inline">{t('recordConversation.addButton', 'Record Conversation')}</span>
+          <span className="sm:hidden">Record</span>
         </button>
       </div>
 

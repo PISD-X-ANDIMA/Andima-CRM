@@ -1724,7 +1724,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       {/* 2. TITLE & SUBTITLE */}
       <div className="mb-5">
         <h1 className="text-2xl font-bold text-[#0f172a] tracking-tight leading-tight">
-          {t('taskFieldAgent.title', 'Monitoring Task Field Agent')}
+          {t('nav.monitoringTaskFieldAgent', 'Monitoring Task of Field Agent')}
         </h1>
         <p className="text-xs text-slate-400 font-normal mt-1">
           {t('taskFieldAgent.subtitle', 'Monitor task progress and review inspection results submitted from A3.')}
@@ -1732,33 +1732,32 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       </div>
 
       {/* 3. SEARCH & FILTER BAR (Consistent with Standard Frame) */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-3 px-4 mb-6 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[280px]">
-          {/* Search Box */}
-          <div className="relative min-w-[260px] max-w-sm">
-            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setT1Page(1);
-              }}
-              placeholder={t('taskFieldAgent.searchPlaceholder', 'Company Name or Field Agent')}
-              className="w-full bg-[#f4f6fa] border border-slate-200/70 rounded-xl pl-9 pr-4 py-2 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-blue-400 transition-colors"
-            />
-          </div>
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 sm:px-4 mb-6 shadow-2xs flex items-center gap-1.5 sm:gap-3">
+        {/* Search Box */}
+        <div className="relative min-w-0 flex-1">
+          <Search size={15} className="absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setT1Page(1);
+            }}
+            placeholder={t('taskFieldAgent.searchPlaceholder', 'Company Name or Field Agent')}
+            className="h-10 w-full bg-[#f4f6fa] border border-slate-200/70 rounded-xl pl-8 sm:pl-9 pr-2.5 sm:pr-4 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-blue-400 transition-colors"
+          />
+        </div>
 
-          {/* Status Dropdown - Matching Record Conversation */}
-          <div className="relative" ref={issueDropdownRef}>
-            <button
-              type="button"
-              onClick={() => {
-                setIsIssueDropdownOpen(!isIssueDropdownOpen);
-                setIsPeriodDropdownOpen(false);
-              }}
-              className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-xs font-medium text-slate-700 flex items-center gap-2 shadow-2xs cursor-pointer transition-colors"
-            >
+        {/* Status Dropdown - Matching Record Conversation */}
+        <div className="relative shrink-0" ref={issueDropdownRef}>
+          <button
+            type="button"
+            onClick={() => {
+              setIsIssueDropdownOpen(!isIssueDropdownOpen);
+              setIsPeriodDropdownOpen(false);
+            }}
+            className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
+          >
               <span>
                 {issueFilter === 'All'
                   ? t('taskFieldAgent.statusLabel', 'Status')
@@ -1797,14 +1796,14 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
           </div>
 
           {/* Period Dropdown - Matching Record Conversation */}
-          <div className="relative" ref={periodDropdownRef}>
+          <div className="relative shrink-0" ref={periodDropdownRef}>
             <button
               type="button"
               onClick={() => {
                 setIsPeriodDropdownOpen(!isPeriodDropdownOpen);
                 setIsIssueDropdownOpen(false);
               }}
-              className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-xs font-medium text-slate-700 flex items-center gap-2 shadow-2xs cursor-pointer transition-colors"
+              className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
             >
               <span>
                 {periodFilter === 'All'
@@ -1847,7 +1846,6 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
               </div>
             )}
           </div>
-        </div>
       </div>
 
       {/* 4. MAIN DATA TABLE CARD */}
@@ -1939,7 +1937,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                           title={t('taskFieldAgent.detailStatusTooltip', 'Click to view Detail Status')}
                         >
                           <Check size={11} className="text-emerald-600 stroke-[3]" />
-                          <span>{task.review_status || t('taskFieldAgent.completedLabel', 'Completed')}</span>
+                          <span>{t('taskFieldAgent.completedLabel', 'Completed')}</span>
                         </button>
                       )}
                     </td>
@@ -3340,53 +3338,32 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
             </div>
 
             {/* Bottom Actions Footer */}
-            <div className="printable-footer px-5 sm:px-6 py-3.5 bg-white border-t border-slate-200 flex flex-wrap items-center gap-3 shrink-0">
-              <span className={`rounded-full px-3 py-1 text-[11px] font-bold ${resultModalTask.review_status === 'Completed' ? 'bg-emerald-50 text-emerald-700' : resultModalTask.review_status === 'Archived' ? 'bg-slate-100 text-slate-600' : 'bg-amber-50 text-amber-700'}`}>
-                {resultModalTask.review_status || 'Review'}
-              </span>
-              {resultModalTask.review_status !== 'Archived' && (
-                <>
-                  <button
-                    type="button"
-                    disabled={reviewSaving}
-                    onClick={() => handleReviewAction('approve')}
-                    className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer text-center"
-                  >
-                    {t('taskFieldAgent.approveBtn', 'Approve')}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={reviewSaving}
-                    onClick={() => handleReviewAction('request')}
-                    className="flex-1 py-2.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 disabled:opacity-60 text-amber-800 text-xs font-bold transition-colors cursor-pointer text-center"
-                  >
-                    {t('taskFieldAgent.requestCompletionBtn', 'Request Completion')}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={reviewSaving}
-                    onClick={() => handleReviewAction('archive')}
-                    className="flex-1 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-600 text-xs font-bold transition-colors cursor-pointer text-center"
-                  >
-                    {t('taskFieldAgent.archiveBtn', 'Archive')}
-                  </button>
-                </>
-              )}
+            <div className="printable-footer px-5 sm:px-6 py-3.5 bg-white border-t border-slate-200 flex items-center gap-3 shrink-0">
               <button
                 type="button"
                 onClick={() => setResultModalTask(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-bold transition-colors cursor-pointer text-center"
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer text-center"
               >
-                {t('taskFieldAgent.closePanelBtn', 'Close Panel')}
+                {t('common.close', 'Close')}
               </button>
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="flex-[2] inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-bold transition-colors cursor-pointer"
+                className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#2563eb] text-xs font-bold transition-colors cursor-pointer"
               >
                 <Download size={14} />
                 {t('taskFieldAgent.exportPdfBtn', 'Export PDF')}
               </button>
+              {resultModalTask.review_status !== 'Archived' && (
+                <button
+                  type="button"
+                  disabled={reviewSaving}
+                  onClick={() => handleReviewAction('approve')}
+                  className="flex-1 py-2.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer text-center"
+                >
+                  {t('taskFieldAgent.approveBtn', 'Approve')}
+                </button>
+              )}
             </div>
           </div>
         </div>

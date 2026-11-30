@@ -94,7 +94,7 @@ export function DashboardHeader({ isManager = false }: { isManager?: boolean }) 
       return ["CRM", roleTitle, "Manage Account"];
     }
     if (pathname.includes("field-agent-management") || pathname.includes("field-agent-access")) {
-      return ["CRM", roleTitle, isActuallyManager ? "Manage Account" : "Field Agent Management"];
+      return ["CRM", roleTitle, isActuallyManager ? "Manage Account" : "Manage Field Agent Accounts"];
     }
     if (pathname.includes("need-backup")) {
       return ["CRM", roleTitle, "Need Backup"];
