@@ -617,7 +617,7 @@ export default function MeetingSchedulePage() {
       {/* Header with Title and Create Meeting Button */}
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">{t("meetingSchedule.title", "Meeting Calendar")}</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">{t("nav.meetingSchedule", "Meeting Schedule")}</h1>
           <p className="mt-1 text-sm sm:text-base text-slate-500">{t("meetingSchedule.subtitle", "Manage and view scheduled meetings with customers.")}</p>
         </div>
         <button
@@ -931,10 +931,10 @@ export default function MeetingSchedulePage() {
           <form
             onSubmit={handleSaveMeeting}
             noValidate
-            className="my-auto w-full max-w-5xl rounded-2xl bg-white px-6 py-6 shadow-2xl sm:px-8 max-h-[90vh] overflow-y-auto"
+            className="my-auto w-full max-w-2xl rounded-2xl bg-white px-6 py-5 shadow-2xl sm:px-7 max-h-[90vh] overflow-y-auto"
           >
-            <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
-              <h2 className="text-2xl font-bold text-slate-900">{t("meetingSchedule.createMeeting", "Add Meeting")}</h2>
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3.5">
+              <h2 className="text-xl font-bold text-slate-900">{t("meetingSchedule.createMeeting", "Add Meeting")}</h2>
               <button
                 type="button"
                 aria-label="Close"
@@ -951,7 +951,7 @@ export default function MeetingSchedulePage() {
                   No assigned companies found. Please add a company in Company List first before scheduling meetings.
                 </div>
               )}
-              <MeetingField label="Company" required error={fieldErrors.companyId}>
+              <MeetingField label={t("dashboard.company", "Company")} required error={fieldErrors.companyId}>
                 <select
                   value={form.companyId}
                   onChange={(event) => {
@@ -961,7 +961,7 @@ export default function MeetingSchedulePage() {
                   }}
                   className={`${inputClass} ${fieldErrors.companyId ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                 >
-                  <option value="">Select company</option>
+                  <option value="">{t("meetingSchedule.selectCompany", "Select company")}</option>
                   {availableCustomers.map((customer) => (
                     <option key={customer.id} value={customer.id}>
                       {customer.companyName}
@@ -969,7 +969,7 @@ export default function MeetingSchedulePage() {
                   ))}
                 </select>
               </MeetingField>
-              <MeetingField label="Date" required error={fieldErrors.date}>
+              <MeetingField label={t("meetingSchedule.date", "Date")} required error={fieldErrors.date}>
                 <input
                   type="date"
                   min={jakartaDateKey()}
@@ -978,14 +978,14 @@ export default function MeetingSchedulePage() {
                   className={`${inputClass} ${fieldErrors.date ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                 />
               </MeetingField>
-              <MeetingField label="Time" required error={fieldErrors.startTime}>
+              <MeetingField label={t("meetingSchedule.time", "Time")} required error={fieldErrors.startTime}>
                 <select
                   value={form.startTime}
                   onChange={(event) => updateForm("startTime", event.target.value)}
                   className={`${inputClass} ${fieldErrors.startTime ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                 >
                   <option value="" disabled>
-                    Select a time slot
+                    {t("meetingSchedule.timeSlot", "Select a time slot")}
                   </option>
                   {selectableSlots.map((slot) => (
                     <option key={slot.start} value={slot.start}>
@@ -994,58 +994,58 @@ export default function MeetingSchedulePage() {
                   ))}
                 </select>
               </MeetingField>
-              <MeetingField label="Agenda / Topic" required error={fieldErrors.agenda}>
+              <MeetingField label={t("meetingSchedule.agendaTopic", "Agenda / Topic")} required error={fieldErrors.agenda}>
                 <input
                   maxLength={200}
                   value={form.agenda}
                   onChange={(event) => updateForm("agenda", event.target.value)}
-                  placeholder="Enter agenda (e.g. Follow Up, Meeting, Discussion)"
+                  placeholder={t("meetingSchedule.enterAgenda", "Enter agenda (e.g. Follow Up, Meeting, Discussion)")}
                   className={`${inputClass} ${fieldErrors.agenda ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                 />
               </MeetingField>
-              <MeetingField label="PIC Name" required>
+              <MeetingField label={t("meetingSchedule.picName", "PIC Name")} required>
                 <input
                   readOnly
                   value={form.picName}
-                  placeholder="Select a company first"
+                  placeholder={t("meetingSchedule.selectCompanyFirst", "Select a company first")}
                   className={`${inputClass} cursor-not-allowed bg-slate-50`}
                 />
               </MeetingField>
-              <MeetingField label="Andima Representative" required>
+              <MeetingField label={t("meetingSchedule.andimaRepresentative", "Andima Representative")} required>
                 <input
                   value={form.representative}
                   onChange={(event) => updateForm("representative", event.target.value)}
-                  placeholder="Representative name"
+                  placeholder={t("meetingSchedule.representativePlaceholder", "Representative name")}
                   className={inputClass}
                 />
               </MeetingField>
-              <MeetingField label="Meeting Type" required>
+              <MeetingField label={t("meetingSchedule.meetingType", "Meeting Type")} required>
                 <div className="flex flex-wrap gap-6 pt-2">
                   <RadioChoice
                     name="meeting-type"
                     checked={form.meetingType === "offline"}
                     onChange={() => updateForm("meetingType", "offline")}
-                    label="Offline (Location)"
+                    label={t("meetingSchedule.offlineLabel", "Offline (Location)")}
                   />
                   <RadioChoice
                     name="meeting-type"
                     checked={form.meetingType === "online"}
                     onChange={() => updateForm("meetingType", "online")}
-                    label="Online (Link)"
+                    label={t("meetingSchedule.onlineLabel", "Online (Link)")}
                   />
                 </div>
               </MeetingField>
               {form.meetingType === "offline" ? (
-                <MeetingField label="Location" required error={fieldErrors.location}>
+                <MeetingField label={t("meetingSchedule.location", "Location")} required error={fieldErrors.location}>
                   <input
                     value={form.location}
                     onChange={(event) => updateForm("location", event.target.value)}
-                    placeholder="Enter location"
+                    placeholder={t("meetingSchedule.enterLocation", "Enter location")}
                     className={`${inputClass} ${fieldErrors.location ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                   />
                 </MeetingField>
               ) : (
-                <MeetingField label="Meeting Link" required error={fieldErrors.meetingLink}>
+                <MeetingField label={t("meetingSchedule.meetingLink", "Meeting Link")} required error={fieldErrors.meetingLink}>
                   <input
                     type="url"
                     value={form.meetingLink}
@@ -1055,30 +1055,30 @@ export default function MeetingSchedulePage() {
                   />
                 </MeetingField>
               )}
-              <MeetingField label="Frequency" required>
+              <MeetingField label={t("meetingSchedule.frequency", "Frequency")} required>
                 <div className="flex flex-wrap gap-6 pt-2">
                   <RadioChoice
                     name="meeting-frequency"
                     checked={form.frequency === "one_day"}
                     onChange={() => updateForm("frequency", "one_day")}
-                    label="One-time"
+                    label={t("meetingSchedule.oneTimeLabel", "One-time")}
                   />
                   <RadioChoice
                     name="meeting-frequency"
                     checked={form.frequency === "weekly"}
                     onChange={() => updateForm("frequency", "weekly")}
-                    label="Weekly (repeats until canceled)"
+                    label={t("meetingSchedule.weeklyLabel", "Weekly (repeats until canceled)")}
                   />
                 </div>
               </MeetingField>
-              <MeetingField label="Notes">
+              <MeetingField label={t("meetingSchedule.notes", "Notes")}>
                 <div>
                   <textarea
                     maxLength={500}
                     rows={3}
                     value={form.notes}
                     onChange={(event) => updateForm("notes", event.target.value)}
-                    placeholder="Enter notes (optional)"
+                    placeholder={t("meetingSchedule.notesPlaceholder", "Enter notes (optional)")}
                     className={`${inputClass} resize-y`}
                   />
                   <p className="mt-1 text-right text-xs text-slate-400">{form.notes.length}/500</p>
@@ -1127,10 +1127,10 @@ export default function MeetingSchedulePage() {
             <form
               onSubmit={handleSaveMeeting}
               noValidate
-              className="my-auto w-full max-w-5xl rounded-2xl bg-white px-6 py-6 shadow-2xl sm:px-8 max-h-[90vh] overflow-y-auto"
+              className="my-auto w-full max-w-2xl rounded-2xl bg-white px-6 py-5 shadow-2xl sm:px-7 max-h-[90vh] overflow-y-auto"
             >
-              <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
-                <h2 className="text-2xl font-bold text-slate-900">{t("meetingSchedule.editMeeting", "Edit Meeting")}</h2>
+              <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3.5">
+                <h2 className="text-xl font-bold text-slate-900">{t("meetingSchedule.editMeeting", "Edit Meeting")}</h2>
                 <button
                   type="button"
                   aria-label="Close"
@@ -1142,7 +1142,7 @@ export default function MeetingSchedulePage() {
               </div>
 
               <div className="space-y-4">
-                <MeetingField label="Company" required>
+                <MeetingField label={t("dashboard.company", "Company")} required>
                   <select
                     disabled
                     value={form.companyId}
@@ -1153,7 +1153,7 @@ export default function MeetingSchedulePage() {
                     </option>
                   </select>
                 </MeetingField>
-                <MeetingField label="Date" required error={fieldErrors.date}>
+                <MeetingField label={t("meetingSchedule.date", "Date")} required error={fieldErrors.date}>
                   <input
                     type="date"
                     value={form.date}
@@ -1161,7 +1161,7 @@ export default function MeetingSchedulePage() {
                     className={`${inputClass} ${fieldErrors.date ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                   />
                 </MeetingField>
-                <MeetingField label="Time" required error={fieldErrors.startTime}>
+                <MeetingField label={t("meetingSchedule.time", "Time")} required error={fieldErrors.startTime}>
                   <select
                     value={form.startTime}
                     onChange={(event) => updateForm("startTime", event.target.value)}
@@ -1174,47 +1174,47 @@ export default function MeetingSchedulePage() {
                     ))}
                   </select>
                 </MeetingField>
-                <MeetingField label="Agenda / Topic" required error={fieldErrors.agenda}>
+                <MeetingField label={t("meetingSchedule.agendaTopic", "Agenda / Topic")} required error={fieldErrors.agenda}>
                   <input
                     maxLength={200}
                     value={form.agenda}
                     onChange={(event) => updateForm("agenda", event.target.value)}
-                    placeholder="Enter agenda"
+                    placeholder={t("meetingSchedule.enterAgenda", "Enter agenda")}
                     className={`${inputClass} ${fieldErrors.agenda ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                   />
                 </MeetingField>
-                <MeetingField label="PIC Name" required>
+                <MeetingField label={t("meetingSchedule.picName", "PIC Name")} required>
                   <input
                     readOnly
                     value={form.picName}
                     className={`${inputClass} cursor-not-allowed bg-slate-50`}
                   />
                 </MeetingField>
-                <MeetingField label="Andima Representative" required>
+                <MeetingField label={t("meetingSchedule.andimaRepresentative", "Andima Representative")} required>
                   <input
                     value={form.representative}
                     onChange={(event) => updateForm("representative", event.target.value)}
                     className={inputClass}
                   />
                 </MeetingField>
-                <MeetingField label="Meeting Type" required>
+                <MeetingField label={t("meetingSchedule.meetingType", "Meeting Type")} required>
                   <div className="flex flex-wrap gap-6 pt-2">
                     <RadioChoice
                       name="edit-meeting-type"
                       checked={form.meetingType === "offline"}
                       onChange={() => updateForm("meetingType", "offline")}
-                      label="Offline (Location)"
+                      label={t("meetingSchedule.offlineLabel", "Offline (Location)")}
                     />
                     <RadioChoice
                       name="edit-meeting-type"
                       checked={form.meetingType === "online"}
                       onChange={() => updateForm("meetingType", "online")}
-                      label="Online (Link)"
+                      label={t("meetingSchedule.onlineLabel", "Online (Link)")}
                     />
                   </div>
                 </MeetingField>
                 {form.meetingType === "offline" ? (
-                  <MeetingField label="Location" required error={fieldErrors.location}>
+                  <MeetingField label={t("meetingSchedule.location", "Location")} required error={fieldErrors.location}>
                     <input
                       value={form.location}
                       onChange={(event) => updateForm("location", event.target.value)}
@@ -1222,7 +1222,7 @@ export default function MeetingSchedulePage() {
                     />
                   </MeetingField>
                 ) : (
-                  <MeetingField label="Meeting Link" required error={fieldErrors.meetingLink}>
+                  <MeetingField label={t("meetingSchedule.meetingLink", "Meeting Link")} required error={fieldErrors.meetingLink}>
                     <input
                       type="url"
                       value={form.meetingLink}
@@ -1231,30 +1231,30 @@ export default function MeetingSchedulePage() {
                     />
                   </MeetingField>
                 )}
-                <MeetingField label="Frequency" required>
+                <MeetingField label={t("meetingSchedule.frequency", "Frequency")} required>
                   <div className="flex flex-wrap gap-6 pt-2">
                     <RadioChoice
                       name="edit-meeting-frequency"
                       checked={form.frequency === "one_day"}
                       onChange={() => updateForm("frequency", "one_day")}
-                      label="One-time"
+                      label={t("meetingSchedule.oneTimeLabel", "One-time")}
                     />
                     <RadioChoice
                       name="edit-meeting-frequency"
                       checked={form.frequency === "weekly"}
                       onChange={() => updateForm("frequency", "weekly")}
-                      label="Weekly (repeats until canceled)"
+                      label={t("meetingSchedule.weeklyLabel", "Weekly (repeats until canceled)")}
                     />
                   </div>
                 </MeetingField>
-                <MeetingField label="Notes">
+                <MeetingField label={t("meetingSchedule.notes", "Notes")}>
                   <div>
                     <textarea
                       maxLength={500}
                       rows={3}
                       value={form.notes}
                       onChange={(event) => updateForm("notes", event.target.value)}
-                      placeholder="Enter notes (optional)"
+                      placeholder={t("meetingSchedule.notesPlaceholder", "Enter notes (optional)")}
                       className={`${inputClass} resize-y`}
                     />
                     <p className="mt-1 text-right text-xs text-slate-400">{form.notes.length}/500</p>
@@ -1286,7 +1286,7 @@ export default function MeetingSchedulePage() {
               </div>
             </form>
           ) : (
-            <div className="my-auto w-full max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl max-h-[90vh] flex flex-col">
+            <div className="my-auto w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl max-h-[90vh] flex flex-col">
               <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
                 <h2 className="text-xl font-bold text-slate-900">{t("meetingSchedule.meetingDetails", "Meeting Details")}</h2>
                 <button

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -28,6 +29,7 @@ interface Props {
   onViewTasks: (customer: CustomerListItem) => void;
   onDelete: (customer: CustomerListItem) => void;
   isManager?: boolean;
+  footer?: ReactNode;
 }
 
 export function CustomerTable({
@@ -42,6 +44,7 @@ export function CustomerTable({
   onViewTasks,
   onDelete,
   isManager = false,
+  footer,
 }: Props) {
   const { t } = useLanguage();
 
@@ -290,8 +293,9 @@ export function CustomerTable({
       {/* ======================================================== */}
       {/* 2. DESKTOP FULL TABLE VIEW (Screens >= 768px)             */}
       {/* ======================================================== */}
-      <div className="hidden md:block overflow-x-auto rounded-md border border-slate-300 bg-white shadow-2xs">
-        <table className="w-full min-w-[1120px] table-fixed text-left">
+      <div className="hidden md:block overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1120px] table-fixed text-left">
           <thead className="bg-[#edf4f8] text-slate-700">
             <tr>
               <th className={isManager ? "w-[15%] px-4 py-4 text-sm font-semibold" : "w-[17%] px-4 py-4 text-sm font-semibold"}>
@@ -436,7 +440,19 @@ export function CustomerTable({
             })}
           </tbody>
         </table>
+        </div>
+        {footer && (
+          <div className="border-t border-slate-100 bg-white px-6 py-3">
+            {footer}
+          </div>
+        )}
       </div>
+
+      {footer && (
+        <div className="md:hidden mt-3">
+          {footer}
+        </div>
+      )}
     </div>
   );
 }

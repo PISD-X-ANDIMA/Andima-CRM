@@ -6,7 +6,7 @@ import { ManagerGlobalFilterBar } from "@/components/dashboard/ManagerGlobalFilt
 import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
 import TaskOfFieldAgent from "@/components/TaskOfFieldAgent";
 import { supabase } from "@/lib/supabaseClient";
-import { DashboardSkeleton, Skeleton, TableSkeleton } from "@/components/ui/Skeleton";
+import { Skeleton, TablePageSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { FigmaPagination } from "@/components/ui/FigmaPagination";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 
@@ -191,7 +191,7 @@ export default function TaskOfFieldAgentPage() {
   }, [filteredTasks, page, perPage]);
 
   if (isManager === null) {
-    return <DashboardSkeleton rows={4} />;
+    return <TablePageSkeleton columns={5} />;
   }
 
   // Jika Sales Executive, tampilkan antarmuka operasional TaskOfFieldAgent A2
@@ -208,7 +208,7 @@ export default function TaskOfFieldAgentPage() {
     <div className="w-full space-y-6 pb-12">
       <div>
         <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
-          {t("manager.fieldAgentTasks", "Field Agent Tasks")}
+          {t("nav.monitoringTaskFieldAgent", "Monitoring Task of Field Agent")}
         </h1>
         <p className="mt-1 text-sm text-slate-500">
           {t("manager.fieldAgentTasksSubtitle", "Task progress and inspection results of the selected Sales Executive. Read only for Manager.")}

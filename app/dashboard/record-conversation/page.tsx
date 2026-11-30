@@ -6,7 +6,7 @@ import { ManagerGlobalFilterBar } from "@/components/dashboard/ManagerGlobalFilt
 import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
 import InteractionTab from "@/components/InteractionTab";
 import { supabase } from "@/lib/supabaseClient";
-import { DashboardSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
+import { TablePageSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { FigmaPagination } from "@/components/ui/FigmaPagination";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 
@@ -193,9 +193,9 @@ export default function RecordConversationPage() {
     }
   };
 
-  // Jika masih loading role check, render loading skeleton ringan
+  // Jika masih loading role check, render loading skeleton ringan sesuai halaman tabel
   if (isManager === null) {
-    return <DashboardSkeleton rows={4} />;
+    return <TablePageSkeleton columns={4} />;
   }
 
   // Jika pengguna adalah Sales Executive, render antarmuka form/tabel operasional A2
@@ -212,7 +212,7 @@ export default function RecordConversationPage() {
     <div className="w-full space-y-6 pb-12">
       <div>
         <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
-          {t("manager.conversationRecords", "Conversation Records")}
+          {t("nav.recordConversation", "Record Conversation")}
         </h1>
         <p className="mt-1 text-sm text-slate-500">
           {t("manager.conversationSubtitle", "Record conversations of the selected Sales Executive. Read only for Manager.")}

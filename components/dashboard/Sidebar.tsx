@@ -19,7 +19,7 @@ const defaultSalesExecutiveMenus: SubMenuItem[] = [
   { name: "Meeting Schedule", href: "/dashboard/meeting-schedule" },
   { name: "Record Conversation", href: "/dashboard/record-conversation" },
   { name: "Monitoring Task of Field Agent", href: "/dashboard/task-of-field-agent" },
-  { name: "Field Agent Management", href: "/dashboard/field-agent-management" },
+  { name: "Manage Field Agent Accounts", href: "/dashboard/field-agent-management" },
 ];
 
 const defaultFieldAgentMenus: SubMenuItem[] = [
@@ -99,7 +99,7 @@ export function Sidebar({ onHide }: { onHide?: () => void } = {}) {
     if (href.includes("/field-agent-management") || href.includes("/field-agent-access")) {
       return isManagerRole
         ? t("nav.manageAccounts", "Manage Accounts")
-        : t("nav.fieldAgentManagement", "Field Agent Management");
+        : t("nav.fieldAgentManagement", "Manage Field Agent Accounts");
     }
     if (href.includes("tab=tasks")) return t("nav.myTasks", "My Tasks");
     if (href.includes("tab=history")) return t("nav.history", "History");

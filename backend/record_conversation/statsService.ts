@@ -5,7 +5,7 @@ import { DashboardStats } from './types';
  * Mengambil ringkasan statistik untuk kartu metrik atas pada Record Conversation page:
  * 1. Total Pelanggan yang Dikelola (dari a1_company_list)
  * 2. Rapat Mendatang (dari a2_record_conversations berjenis Meeting)
- * 3. Kendala Lapangan Aktif (dari a2_worksheets berstatus kendala_terdeteksi)
+ * 3. Kendala Lapangan Aktif (dari a3_tasks)
  */
 export async function getDashboardStats(visibleCompanyIds?: string[] | null): Promise<DashboardStats> {
   if (Array.isArray(visibleCompanyIds) && visibleCompanyIds.length === 0) {

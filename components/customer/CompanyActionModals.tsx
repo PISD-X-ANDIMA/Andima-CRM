@@ -19,7 +19,7 @@ function InfoRow({ icon, label, value }: { icon: React.ReactNode; label: string;
       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-600">{icon}</span>
       <div className="min-w-0">
         <p className="text-xs text-slate-400">{label}</p>
-        <p className="mt-0.5 break-words text-sm font-semibold text-slate-800">{value || "—"}</p>
+        <p className="mt-0.5 break-words [overflow-wrap:anywhere] text-sm font-semibold text-slate-800">{value || "—"}</p>
       </div>
     </div>
   );
@@ -57,7 +57,7 @@ export function CompanyActionModal({ customer, mode, onClose }: Props) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/75 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="company-action-modal-title" className="my-auto w-full max-w-5xl overflow-hidden rounded-2xl bg-white shadow-2xl max-h-[90vh] flex flex-col">
+      <section role="dialog" aria-modal="true" aria-labelledby="company-action-modal-title" className="my-auto w-full max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl max-h-[90vh] flex flex-col">
         <header className="flex items-start justify-between border-b border-slate-100 px-6 py-5 sm:px-8">
           <div>
             <h2 id="company-action-modal-title" className="text-xl sm:text-2xl font-bold text-slate-900">{title}</h2>
@@ -76,7 +76,7 @@ export function CompanyActionModal({ customer, mode, onClose }: Props) {
             <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{error}</div>
           ) : mode === "details" && detail ? (
             <div className="grid gap-6 md:grid-cols-2">
-              <section className="rounded-xl border border-slate-200 p-5">
+              <section className="min-w-0 overflow-hidden rounded-xl border border-slate-200 p-5">
                 <h3 className="mb-5 text-sm font-semibold text-slate-700">{t("companyList.companyInformation", "Company Information")}</h3>
                 <div className="space-y-4">
                   <InfoRow icon={<BriefcaseBusiness className="h-4 w-4" />} label={t("customer.companyCode", "Company Code")} value={detail.customerCode} />
@@ -86,17 +86,17 @@ export function CompanyActionModal({ customer, mode, onClose }: Props) {
                   <InfoRow icon={<BriefcaseBusiness className="h-4 w-4" />} label={t("customer.picNumber", "PIC Phone Number")} value={detail.primaryPic?.phoneNumber} />
                 </div>
               </section>
-              <section className="rounded-xl border border-slate-200 p-5">
+              <section className="min-w-0 overflow-hidden rounded-xl border border-slate-200 p-5">
                 <h3 className="mb-5 text-sm font-semibold text-slate-700">{t("companyList.meetingSchedules", "Meeting Schedules")} ({detail.meetings.length})</h3>
                 <div className="space-y-3">
                   {detail.meetings.length ? (
                     detail.meetings.map((meeting) => (
-                      <article key={meeting.id} className="rounded-lg bg-slate-50 p-3">
-                        <p className="text-sm font-semibold text-slate-800">{meeting.formattedSchedule}</p>
-                        <p className="mt-1 text-xs text-slate-600">{meeting.agenda || "—"}</p>
-                        <div className="mt-2 flex justify-between gap-3 text-xs text-slate-500">
-                          <span>{meeting.representativeName || "—"}</span>
-                          <span className="capitalize">{meeting.status || "scheduled"}</span>
+                      <article key={meeting.id} className="min-w-0 rounded-lg bg-slate-50 p-3">
+                        <p className="text-sm font-semibold text-slate-800 break-words [overflow-wrap:anywhere]">{meeting.formattedSchedule}</p>
+                        <p className="mt-1 text-xs text-slate-600 break-words [overflow-wrap:anywhere]">{meeting.agenda || "—"}</p>
+                        <div className="mt-2 flex items-start justify-between gap-3 text-xs text-slate-500">
+                          <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{meeting.representativeName || "—"}</span>
+                          <span className="shrink-0 capitalize">{meeting.status || "scheduled"}</span>
                         </div>
                       </article>
                     ))

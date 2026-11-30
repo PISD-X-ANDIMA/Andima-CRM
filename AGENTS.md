@@ -8,9 +8,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-# Antigravity Architecture & Codebase Ownership Guide
+# Panduan Arsitektur & Kepemilikan Kode
 
-Dokumen ini adalah acuan resmi bagi AI Assistant (Antigravity / Coding Agent) dan Developer yang bekerja di repositori ini.
+Dokumen ini adalah acuan bagi developer yang bekerja di repositori ini.
 
 ---
 
@@ -18,8 +18,10 @@ Dokumen ini adalah acuan resmi bagi AI Assistant (Antigravity / Coding Agent) da
 
 Repositori ini menggabungkan modul CRM dari beberapa squad. Patuhi aturan batas lingkup (*boundaries*) berikut:
 
-### 🟢 AREA 1: Modul Sales Executive (Squad A1 — Selesai & Terbuka untuk Touchpoint A2)
+### AREA 1: Modul Sales Executive (Squad A1 — Selesai & Terbuka untuk Touchpoint A2)
+
 Modul ini sudah stabil dan selesai dibangun oleh Squad A1. Squad A2 hanya berinteraksi melalui titik integrasi yang sudah disediakan.
+
 * **Halaman & Komponen Utama:**
   * `app/dashboard/sales-executive/page.tsx`
   * `components/dashboard/SalesExecutiveDashboard.tsx`
@@ -28,24 +30,29 @@ Modul ini sudah stabil dan selesai dibangun oleh Squad A1. Squad A2 hanya berint
 * **Titik Integrasi untuk Squad A2:**
   * Tombol **`+ Record Conversation`** di modal detail meeting (`meeting-schedule/page.tsx`) mengarahkan ke `/dashboard/record-conversation?customer_id=...&customer_name=...&meeting_id=...`.
   * Tombol **`View Task`** di baris Company List (`components/customer/CustomerTable.tsx`) mengarahkan ke `/dashboard/task-of-field-agent?company_id=...`.
-  * Kartu KPI **`Task`** di dashboard membaca jumlah baris dari tabel `a2_worksheets`.
+  * Kartu KPI **`Task`** di dashboard membaca jumlah baris dari tabel `a3_tasks`.
 
 ---
 
-### 🟡 AREA 2: Modul Squad A2 (Wewenang Squad A2 untuk Dikembangkan Penuh)
-Halaman-halaman berikut telah disiapkan oleh Squad A1 dalam bentuk *clean template* dan merupakan wewenang penuh Squad A2 untuk diimplementasikan:
+### AREA 2: Modul Squad A2 (Wewenang Squad A2 untuk Dikembangkan Penuh)
+
+Halaman-halaman berikut merupakan wewenang penuh Squad A2:
+
 * **Record Conversation:** `app/dashboard/record-conversation/page.tsx`
 * **Task of Field Agent:** `app/dashboard/task-of-field-agent/page.tsx`
 * **Need Backup:** `app/dashboard/need-backup/page.tsx`
 * **Field Agent Management:** `app/dashboard/field-agent-management/page.tsx` (alias: `field-agent-access`)
-* **Tabel Database A2:** `a2_worksheets`, `a2_record_conversations`, dsb.
+* **Tabel Database A2:** `a2_record_conversations`, `a2_conversation_alerts`, `a2_field_task_notes`
+
+Saat ini tabel A2 berada di Supabase. Rencana pemisahan ke Neon beserta langkah cutover dijelaskan di `docs/integration/A2_DATABASE_SCHEMA_AND_MIGRATION.md`.
 
 ---
 
-### 🔴 AREA 3: Modul Manager Customer Success (STRICT: KHUSUS SQUAD A1)
+### AREA 3: Modul Manager Customer Success (STRICT: KHUSUS SQUAD A1)
+
 > [!CAUTION]
-> **ATURAN KERAS UNTUK ANTIGRAVITY AGENT:**
-> Seluruh berkas di bawah ini adalah milik **Squad A1** yang sedang dalam tahap pengembangan lanjutan (US-031 s.d US-036).  
+> **ATURAN KERAS:**
+> Seluruh berkas di bawah ini adalah milik **Squad A1** yang sedang dalam tahap pengembangan lanjutan (US-031 s.d US-036).
 > **DILARANG MENGUBAH, MENGHAPUS, ATAU MERUBAH LOGIKA DI DALAM FILE-FILE BERIKUT:**
 > 1. `app/dashboard/manager-customer-success/` (seluruh subdirektori dan halaman)
 > 2. `components/dashboard/ManagerCustomerSuccessDashboard.tsx`

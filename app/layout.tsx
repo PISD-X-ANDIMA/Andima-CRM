@@ -23,8 +23,8 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="id" className={`h-full antialiased ${poppins.variable} font-sans`}>
-      <body className={`${poppins.className} min-h-full flex flex-col overflow-x-hidden font-sans`}>
+    <html lang="id" className={`min-h-full antialiased ${poppins.variable} font-sans`}>
+      <body className={`${poppins.className} min-h-full flex flex-col overflow-x-clip font-sans`}>
         <LanguageProvider>{children}</LanguageProvider>
       </body>
     </html>

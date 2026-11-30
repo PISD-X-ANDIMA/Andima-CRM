@@ -43,13 +43,38 @@ function localDateValue(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+function formatDetailDate(value: string | null | undefined, locale = "en-GB") {
+  if (!value) return "—";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(parsed);
+}
+
 function DetailInfoCard({ title, rows }: { title: string; rows: [string, string | null | undefined][] }) {
-  return <section className="min-h-64 rounded-lg border border-slate-200 p-5 sm:p-6"><h3 className="mb-4 text-sm font-semibold text-slate-700">{title}</h3><dl className="space-y-3">{rows.map(([label, value]) => <div key={label} className="flex items-start justify-between gap-4 text-sm"><dt className="text-slate-400">{label}</dt><dd className="text-right font-semibold text-[#1e3158]">{value || "—"}</dd></div>)}</dl></section>;
+  return (
+    <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 overflow-hidden">
+      <h3 className="mb-3.5 text-sm font-semibold text-slate-800">{title}</h3>
+      <dl className="space-y-3">
+        {rows.map(([label, value], idx) => (
+          <div key={`${label}-${idx}`} className="flex items-start justify-between gap-4 text-xs sm:text-sm">
+            <dt className="w-[38%] shrink-0 text-slate-400 break-words">{label}</dt>
+            <dd className="min-w-0 flex-1 text-right font-semibold text-[#1e3158] break-words [overflow-wrap:anywhere]">
+              {value || "—"}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
 }
 
 export function SalesExecutiveDashboard({ initialCustomers, metrics, initialDataError }: Props) {
   const router = useRouter();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const initialTransactions = initialCustomers.slice(0, 5);
   const [customers, setCustomers] = useState(initialTransactions);
   const [weeklyMeetings, setWeeklyMeetings] = useState<WeeklyMeeting[]>([]);
@@ -219,8 +244,12 @@ export function SalesExecutiveDashboard({ initialCustomers, metrics, initialData
 
   return (
     <div className="w-full">
-      <h1 className="mb-0 text-2xl font-bold tracking-tight text-black sm:text-3xl">Welcome Back, {displayName}</h1>
-      <p className="mb-4 ml-1 text-sm text-[#858585] sm:text-base">Here’s your CRM Overview today!</p>
+      <h1 className="mb-0 text-2xl font-bold tracking-tight text-black sm:text-3xl">
+        {t("dashboard.welcomeBack", `Welcome Back, ${displayName}`, { name: displayName })}
+      </h1>
+      <p className="mb-4 ml-1 text-sm text-[#858585] sm:text-base">
+        {t("dashboard.overviewToday", "Here’s your CRM Overview today!")}
+      </p>
 
       <section aria-label="Key performance indicators" className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {[
@@ -309,10 +338,10 @@ export function SalesExecutiveDashboard({ initialCustomers, metrics, initialData
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-sm sm:text-base font-semibold text-slate-900">{customer.companyName}</span>
-                    <span className="text-xs text-slate-500">{date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
+                    <span className="text-xs text-slate-500">{date.toLocaleDateString(language === "id" ? "id-ID" : "en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
                   </span>
                   <span className="shrink-0 text-right text-xs sm:text-sm">
-                    {date.toLocaleDateString("en-GB", { weekday: "short" })}, {time} - {endsAt}
+                    {date.toLocaleDateString(language === "id" ? "id-ID" : "en-GB", { weekday: "short" })}, {time} - {endsAt}
                     {isStartingSoon && <span className="mt-0.5 block text-xs font-semibold text-amber-800">{minutesUntil === 0 ? t("dashboard.startingNow", "Starting now") : t("dashboard.startingInMin", `in ${minutesUntil} min`, { min: minutesUntil })}</span>}
                   </span>
                 </Link>
@@ -326,23 +355,23 @@ export function SalesExecutiveDashboard({ initialCustomers, metrics, initialData
         </div>
       </section>
 
-      <div className="mb-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <label className="relative block w-full sm:max-w-[450px]">
-          <Search aria-hidden="true" className="absolute left-4 top-1/2 h-4 w-4 sm:h-5 sm:w-5 -translate-y-1/2 text-slate-400" />
+      <div className="mb-4 bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 sm:px-4 shadow-2xs flex items-center gap-2 sm:gap-3">
+        <label className="relative block min-w-0 flex-1">
+          <Search size={15} aria-hidden="true" className="absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           <input
             type="search"
             value={search}
             onChange={(event) => { setSearch(event.target.value); setPage(1); }}
             placeholder={t("common.search", "Search Company, Code, or PIC...")}
             aria-label="Search company or PIC"
-            className="h-11 sm:h-12 w-full rounded-xl sm:rounded-full border border-slate-300 bg-white pl-11 sm:pl-12 pr-4 text-sm font-medium text-slate-700 outline-none placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+            className="h-10 w-full rounded-xl border border-slate-200/70 bg-[#f4f6fa] pl-8 sm:pl-9 pr-3 sm:pr-4 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-blue-400 transition-colors"
           />
         </label>
         <button
           type="button"
           onClick={() => { setExportError(""); setExportOpen(true); }}
           disabled={!customers.length}
-          className="crm-btn crm-btn-secondary"
+          className="crm-btn crm-btn-secondary h-10 rounded-xl px-3 sm:px-4 text-xs shrink-0"
         >
           <Download className="h-4 w-4" />
           <span>{t("common.export", "Export")}</span>
@@ -462,60 +491,63 @@ export function SalesExecutiveDashboard({ initialCustomers, metrics, initialData
         </table>
         {initialDataError && <div role="alert" className="m-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">Customer data could not be loaded: {initialDataError}</div>}
         {searchError ? <div role="alert" className="border-t border-slate-200 p-6 text-center text-sm text-amber-800 bg-amber-50/50">{searchError}</div> : customers.length === 0 && !initialDataError && !isSearching ? <div className="border-t border-slate-200 p-8 text-center text-slate-500"><FileText className="mx-auto mb-2 h-5 w-5" />{search ? t("dashboard.noCustomerFound", "No customer or PIC found") : t("dashboard.noTransactions", "No transaction records yet")}</div> : null}
+
+        <div className="border-t border-slate-100 bg-white px-6 py-3">
+          <FigmaPagination
+            page={page}
+            total={total}
+            perPage={5}
+            onPageChange={setPage}
+            itemLabel={t("dashboard.overview", "transactions")}
+            className="pt-0!"
+          />
+        </div>
       </section>
 
-      <FigmaPagination
-        page={page}
-        total={total}
-        perPage={5}
-        onPageChange={setPage}
-        itemLabel={t("dashboard.overview", "transactions")}
-      />
-
       {exportOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setExportOpen(false); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="export-title" className="w-full max-w-5xl rounded-xl bg-white px-6 py-8 shadow-2xl sm:px-11 sm:py-10 max-h-[90vh] overflow-y-auto">
-            <h2 id="export-title" className="text-2xl sm:text-4xl font-bold tracking-tight text-black">{t("dashboard.exportTitle", "Export Transaction Records")}</h2>
-            <p className="mt-1 text-sm sm:text-lg text-[#747474]">{t("dashboard.exportSubtitle", "Select a creation date range to export transaction records")}</p>
-            <div className="mt-5 grid gap-6 md:grid-cols-2">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs" onMouseDown={(event) => { if (event.target === event.currentTarget) setExportOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="export-title" className="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-2xl sm:p-6 max-h-[90vh] overflow-y-auto">
+            <h2 id="export-title" className="text-xl font-bold tracking-tight text-slate-900">{t("dashboard.exportTitle", "Export Transaction Records")}</h2>
+            <p className="mt-1 text-xs sm:text-sm text-slate-500">{t("dashboard.exportSubtitle", "Select a creation date range to export transaction records")}</p>
+            <div className="mt-5 grid gap-4 md:grid-cols-2">
               <fieldset>
-                <legend className="mb-2 text-base sm:text-lg font-medium text-[#444]">{t("common.fileFormat", "File Format")}</legend>
-                <div className="flex min-h-[140px] flex-col justify-center gap-4 rounded-lg border border-[#ccc] px-5 py-4 text-base sm:text-lg text-[#777]">
-                  <label className="flex cursor-pointer items-center gap-4">
-                    <input type="radio" name="export-format" checked={exportFormat === "xlsx"} onChange={() => setExportFormat("xlsx")} className="h-5 w-5 accent-blue-600" />
+                <legend className="mb-2 text-xs sm:text-sm font-semibold text-slate-700">{t("common.fileFormat", "File Format")}</legend>
+                <div className="flex min-h-[112px] flex-col justify-center gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700">
+                  <label className="flex cursor-pointer items-center gap-3">
+                    <input type="radio" name="export-format" checked={exportFormat === "xlsx"} onChange={() => setExportFormat("xlsx")} className="h-4 w-4 accent-blue-600" />
                     <span className="text-emerald-600">▦</span>
                     <span>Excel (.xlsx)</span>
                   </label>
-                  <label className="flex cursor-pointer items-center gap-4">
-                    <input type="radio" name="export-format" checked={exportFormat === "pdf"} onChange={() => setExportFormat("pdf")} className="h-5 w-5 accent-blue-600" />
+                  <label className="flex cursor-pointer items-center gap-3">
+                    <input type="radio" name="export-format" checked={exportFormat === "pdf"} onChange={() => setExportFormat("pdf")} className="h-4 w-4 accent-blue-600" />
                     <span className="text-rose-500">▣</span>
                     <span>PDF (.pdf)</span>
                   </label>
-                  {exportFormat === "pdf" && <p className="pl-9 text-xs text-slate-500">The browser print dialog will open. Choose “Save as PDF”.</p>}
+                  {exportFormat === "pdf" && <p className="pl-7 text-[11px] text-slate-500">{t("dashboard.pdfPrintHint", "The browser print dialog will open. Choose “Save as PDF”.")}</p>}
                 </div>
               </fieldset>
               <fieldset>
-                <legend className="mb-2 text-base sm:text-lg font-medium text-[#444]">{t("common.dateRange", "Date Range")}</legend>
-                <div className="min-h-[140px] rounded-lg border border-[#ccc] p-4">
+                <legend className="mb-2 text-xs sm:text-sm font-semibold text-slate-700">{t("common.dateRange", "Date Range")}</legend>
+                <div className="min-h-[112px] rounded-xl border border-slate-200 p-4">
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="text-xs font-medium text-slate-500">
                       {t("common.from", "From")}
-                      <input type="date" value={exportStart} onChange={(event) => setExportStart(event.target.value)} className="mt-1 h-11 w-full rounded-md border border-slate-300 px-3 text-sm text-slate-700" />
+                      <input type="date" value={exportStart} onChange={(event) => setExportStart(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-xs text-slate-700" />
                     </label>
                     <label className="text-xs font-medium text-slate-500">
                       {t("common.to", "To")}
-                      <input type="date" value={exportEnd} onChange={(event) => setExportEnd(event.target.value)} className="mt-1 h-11 w-full rounded-md border border-slate-300 px-3 text-sm text-slate-700" />
+                      <input type="date" value={exportEnd} onChange={(event) => setExportEnd(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-xs text-slate-700" />
                     </label>
                   </div>
                 </div>
               </fieldset>
             </div>
-            {exportError && <p role="alert" className="mt-3 text-sm text-rose-600">{exportError}</p>}
-            <div className="mt-6 flex flex-col-reverse justify-end gap-3 sm:flex-row sm:gap-5">
-              <button type="button" onClick={() => setExportOpen(false)} className="h-12 sm:h-14 rounded-lg border border-[#888] px-8 text-base sm:text-lg font-semibold text-[#505050] hover:bg-slate-50 sm:w-[180px]">
+            {exportError && <p role="alert" className="mt-3 text-xs text-rose-600">{exportError}</p>}
+            <div className="mt-6 flex flex-col-reverse justify-end gap-2.5 sm:flex-row">
+              <button type="button" onClick={() => setExportOpen(false)} className="h-10 rounded-xl border border-slate-200 px-5 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">
                 {t("common.cancel", "Cancel")}
               </button>
-              <button type="button" disabled={exporting} onClick={() => void runExport()} className="h-12 sm:h-14 rounded-lg bg-[#3e6df5] px-8 text-base sm:text-lg font-semibold text-white hover:bg-blue-700 disabled:opacity-60 sm:w-[260px]">
+              <button type="button" disabled={exporting} onClick={() => void runExport()} className="h-10 rounded-xl bg-[#3e6df5] px-6 text-xs sm:text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60 cursor-pointer">
                 {exporting ? t("common.preparing", "Preparing...") : t("common.export", "Export")}
               </button>
             </div>
@@ -524,42 +556,42 @@ export function SalesExecutiveDashboard({ initialCustomers, metrics, initialData
       )}
 
       {detailOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetailOpen(false); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="transaction-detail-title" className="my-auto w-full max-w-7xl rounded-xl bg-white p-6 shadow-2xl sm:px-12 sm:py-10 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-xs" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetailOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="transaction-detail-title" className="my-auto w-full max-w-3xl rounded-2xl bg-white p-5 shadow-2xl sm:p-7 max-h-[90vh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-start justify-between gap-4">
-              <h2 id="transaction-detail-title" className="text-2xl sm:text-4xl font-bold tracking-tight text-black">
+              <h2 id="transaction-detail-title" className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
                 {t("dashboard.companyDetails", "Company Details")}
               </h2>
-              <button type="button" aria-label="Close" onClick={() => setDetailOpen(false)} className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
-                <X className="h-6 w-6" />
+              <button type="button" aria-label="Close" onClick={() => setDetailOpen(false)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer">
+                <X className="h-5 w-5" />
               </button>
             </div>
             {detailLoading ? (
-              <div className="mt-7 space-y-5" aria-busy="true">
-                <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                  {[0, 1, 2].map((i) => <Skeleton key={i} className="h-16 w-full" />)}
+              <div className="mt-6 space-y-4" aria-busy="true">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 w-full" />)}
                 </div>
-                <div className="grid gap-5 lg:grid-cols-2">
-                  {[0, 1].map((i) => <Skeleton key={i} className="h-56 w-full" />)}
+                <div className="grid gap-4 lg:grid-cols-2">
+                  {[0, 1].map((i) => <Skeleton key={i} className="h-48 w-full" />)}
                 </div>
               </div>
             ) : detailError ? (
-              <p role="alert" className="mt-8 rounded-lg bg-rose-50 p-4 text-sm text-rose-700">{detailError}</p>
+              <p role="alert" className="mt-6 rounded-lg bg-rose-50 p-4 text-sm text-rose-700">{detailError}</p>
             ) : detailCustomer && (
               <>
-                <div className="mt-6 grid gap-5 border-b border-slate-100 pb-6 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="mt-5 grid gap-4 border-b border-slate-100 pb-5 sm:grid-cols-2 lg:grid-cols-3">
                   {[
                     [t("customer.company", "Company"), detailCustomer.companyName],
                     [t("customer.pic", "PIC"), detailCustomer.primaryPic?.fullName],
                     [t("customer.picNumber", "PIC Phone Number"), detailCustomer.primaryPic?.phoneNumber]
                   ].map(([label, value]) => (
-                    <div key={label}>
-                      <h3 className="text-sm sm:text-base text-[#707070]">{label}</h3>
-                      <p className="mt-1 break-words text-sm sm:text-base font-medium text-[#303030]">{value || "—"}</p>
+                    <div key={label} className="min-w-0">
+                      <h3 className="text-xs font-medium text-slate-400">{label}</h3>
+                      <p className="mt-1 break-words [overflow-wrap:anywhere] text-sm font-semibold text-[#303030]">{value || "—"}</p>
                     </div>
                   ))}
                 </div>
-                <div className="mt-6 grid gap-5 lg:grid-cols-2">
+                <div className="mt-5 grid gap-4 lg:grid-cols-2">
                   <DetailInfoCard
                     title={t("dashboard.companyInfo", "Company Information")}
                     rows={[
@@ -567,23 +599,58 @@ export function SalesExecutiveDashboard({ initialCustomers, metrics, initialData
                       [t("customer.pic", "PIC"), detailCustomer.primaryPic?.fullName],
                       [t("customer.picNumber", "PIC Phone Number"), detailCustomer.primaryPic?.phoneNumber],
                       [t("customer.createdBy", "Created By"), detailCustomer.createdBy],
-                      [t("customer.createdDate", "Created Date"), detailCustomer.createdAt]
+                      [t("customer.createdDate", "Created Date"), formatDetailDate(detailCustomer.createdAt, language === "id" ? "id-ID" : "en-GB")]
                     ]}
                   />
-                  <DetailInfoCard
-                    title={t("customer.meetingSchedule", "Meeting Schedule")}
-                    rows={detailCustomer.meetings.length ? detailCustomer.meetings.map((meeting) => [meeting.formattedSchedule, [meeting.agenda, meeting.status].filter(Boolean).join(" · ")]) : [[t("customer.noMeetingScheduled", "No meeting scheduled"), ""]]}
-                  />
+                  <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 overflow-hidden">
+                    <h3 className="mb-3.5 text-sm font-semibold text-slate-800">
+                      {t("customer.meetingSchedule", "Meeting Schedule")}
+                    </h3>
+                    {detailCustomer.meetings.length ? (
+                      <div className="max-h-[260px] space-y-2.5 overflow-y-auto pr-1">
+                        {detailCustomer.meetings.map((meeting) => {
+                          const status = (meeting.status || "scheduled").toLowerCase();
+                          const statusClass =
+                            status === "cancelled"
+                              ? "bg-rose-50 text-rose-700 border-rose-200"
+                              : status === "completed"
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : "bg-blue-50 text-blue-700 border-blue-200";
+                          return (
+                            <article key={meeting.id} className="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="text-xs font-semibold text-slate-800 leading-snug">
+                                  {meeting.formattedSchedule}
+                                </p>
+                                <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold capitalize ${statusClass}`}>
+                                  {meeting.status || "Scheduled"}
+                                </span>
+                              </div>
+                              {meeting.agenda && (
+                                <p className="mt-1.5 text-xs text-slate-600 break-words [overflow-wrap:anywhere] leading-relaxed">
+                                  {meeting.agenda}
+                                </p>
+                              )}
+                            </article>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-400 italic">
+                        {t("customer.noMeetingScheduled", "No meeting scheduled")}
+                      </p>
+                    )}
+                  </section>
                 </div>
               </>
             )}
-            <div className="mt-7 flex flex-wrap items-center justify-end gap-3">
+            <div className="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-4">
               {detailCustomer && (
-                <Link href={`/dashboard/company-list/${detailCustomer.id}`} className="inline-flex h-11 sm:h-12 items-center gap-2 rounded-lg border border-blue-600 px-5 text-sm font-semibold text-blue-600 hover:bg-blue-50">
+                <Link href={`/dashboard/company-list/${detailCustomer.id}`} className="inline-flex h-10 items-center gap-2 rounded-xl border border-blue-600 px-4 text-xs sm:text-sm font-semibold text-blue-600 hover:bg-blue-50 transition-colors">
                   {t("dashboard.openExternalDetail", "Open External Detail")}
                 </Link>
               )}
-              <button type="button" onClick={() => setDetailOpen(false)} className="h-11 sm:h-12 rounded-lg bg-[#3e6df5] px-6 sm:px-8 text-sm sm:text-base font-semibold text-white hover:bg-blue-700">
+              <button type="button" onClick={() => setDetailOpen(false)} className="h-10 rounded-xl bg-[#3e6df5] px-6 text-xs sm:text-sm font-semibold text-white hover:bg-blue-700 transition-colors cursor-pointer">
                 {t("common.close", "Close")}
               </button>
             </div>

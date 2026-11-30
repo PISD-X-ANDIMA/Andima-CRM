@@ -80,7 +80,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
       {/* 3-column overview */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
         {/* Company Info */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+        <div className="min-w-0 overflow-hidden bg-white border border-slate-200 rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
           <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-4">
             <Building2 className="w-4 h-4 text-blue-600" />
             <span>Company Profile</span>
@@ -88,13 +88,13 @@ export default async function CustomerDetailPage({ params }: PageProps) {
           <dl className="space-y-3">
             <div>
               <dt className="text-[11px] text-slate-400 font-medium">Company Name</dt>
-              <dd className="text-sm font-semibold text-slate-800 mt-0.5">
+              <dd className="text-sm font-semibold text-slate-800 mt-0.5 break-words [overflow-wrap:anywhere]">
                 {customer.companyName}
               </dd>
             </div>
             <div>
               <dt className="text-[11px] text-slate-400 font-medium">Address</dt>
-              <dd className="text-sm text-slate-700 mt-0.5">
+              <dd className="text-sm text-slate-700 mt-0.5 break-words [overflow-wrap:anywhere]">
                 {customer.address || <span className="text-slate-400 italic">Not provided</span>}
               </dd>
             </div>
@@ -106,7 +106,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
         </div>
 
         {/* Contact PIC */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+        <div className="min-w-0 overflow-hidden bg-white border border-slate-200 rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
           <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-4">
             <Users className="w-4 h-4 text-emerald-600" />
             <span>Company PIC</span>
@@ -133,18 +133,18 @@ export default async function CustomerDetailPage({ params }: PageProps) {
         </div>
 
         {/* Meeting Schedule */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+        <div className="min-w-0 overflow-hidden bg-white border border-slate-200 rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
           <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-4">
             <Calendar className="w-4 h-4 text-purple-600" />
             <span>Meeting Schedule</span>
           </div>
           {customer.meetings.length ? (
             <div className="space-y-2.5">
-              {customer.meetings.map((meeting) => <div key={meeting.id} className="rounded-xl border border-purple-100 bg-purple-50 p-3">
-                <div className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /><span className="text-xs font-semibold text-slate-800">{meeting.status || "Scheduled"}</span></div>
-                <p className="mt-1 text-sm font-semibold text-purple-800">{meeting.formattedSchedule}</p>
-                <p className="mt-1 flex items-center gap-1 text-[11px] text-purple-600"><Clock className="h-3 w-3" />{meeting.startTime.slice(0, 5)} – {meeting.endTime.slice(0, 5)}</p>
-                {meeting.agenda && <p className="mt-1 text-xs text-slate-600">{meeting.agenda}</p>}
+              {customer.meetings.map((meeting) => <div key={meeting.id} className="min-w-0 rounded-xl border border-purple-100 bg-purple-50 p-3">
+                <div className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" /><span className="text-xs font-semibold text-slate-800">{meeting.status || "Scheduled"}</span></div>
+                <p className="mt-1 text-sm font-semibold text-purple-800 break-words [overflow-wrap:anywhere]">{meeting.formattedSchedule}</p>
+                <p className="mt-1 flex items-center gap-1 text-[11px] text-purple-600"><Clock className="h-3 w-3 shrink-0" />{meeting.startTime.slice(0, 5)} – {meeting.endTime.slice(0, 5)}</p>
+                {meeting.agenda && <p className="mt-1 text-xs text-slate-600 break-words [overflow-wrap:anywhere]">{meeting.agenda}</p>}
               </div>)}
             </div>
           ) : (

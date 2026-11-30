@@ -4,7 +4,7 @@ Sistem CRM berbasis **Next.js (App Router)** dan **Supabase** untuk PT Andima Tr
 
 ---
 
-## 📌 Pembagian Modul & Arsitektur Direktori
+## Pembagian Modul & Arsitektur Direktori
 
 Untuk menghindari konflik kode (*merge conflict*) antar squad, struktur modul telah dipisahkan secara ketat:
 
@@ -12,29 +12,31 @@ Untuk menghindari konflik kode (*merge conflict*) antar squad, struktur modul te
 |---|---|---|---|
 | **Sales Executive** | **Squad A1** | `app/dashboard/sales-executive/`<br>`components/dashboard/SalesExecutiveDashboard.tsx`<br>`app/dashboard/company-list/`<br>`app/dashboard/meeting-schedule/` | **Stabil & Siap Pakai.** Terbuka untuk integrasi tombol Squad A2. |
 | **Manager Customer Success** | **Squad A1** | `app/dashboard/manager-customer-success/`<br>`components/dashboard/ManagerCustomerSuccessDashboard.tsx`<br>`app/api/v1/manager/` | ⚠️ **ISOLATED / DILARANG DIUBAH SQUAD LAIN.** Fitur role management & dashboard analitik manajer sedang dikembangkan oleh A1. |
-| **Record Conversation** | **Squad A2** | `app/dashboard/record-conversation/page.tsx` | Disiapkan kosong untuk diisi modul formulir & riwayat percakapan oleh Squad A2. |
-| **Task of Field Agent** | **Squad A2** | `app/dashboard/task-of-field-agent/page.tsx` | Disiapkan kosong untuk diisi modul worksheet lapangan oleh Squad A2. |
-| **Need Backup** | **Squad A2** | `app/dashboard/need-backup/page.tsx` | Disiapkan kosong untuk diisi modul eskalasi bantuan oleh Squad A2. |
-| **Field Agent Management** | **Squad A2** | `app/dashboard/field-agent-management/page.tsx` | Disiapkan kosong untuk diisi modul manajemen agent oleh Squad A2. |
+| **Record Conversation** | **Squad A2** | `app/dashboard/record-conversation/page.tsx` | Modul formulir dan riwayat percakapan. |
+| **Task of Field Agent** | **Squad A2** | `app/dashboard/task-of-field-agent/page.tsx` | Modul penugasan dan worksheet lapangan. |
+| **Need Backup** | **Squad A2** | `app/dashboard/need-backup/page.tsx` | Modul eskalasi bantuan. |
+| **Field Agent Management** | **Squad A2** | `app/dashboard/field-agent-management/page.tsx` | Modul manajemen field agent. |
 
 ---
 
-## 🤖 Panduan Khusus untuk Antigravity / AI Agent (Squad A2)
+## Panduan Integrasi Squad A2
 
-Jika Anda atau AI Coding Assistant Anda (seperti Google Antigravity / Claude / Cursor) bekerja di repositori ini untuk mengimplementasikan fitur **Squad A2**:
+Untuk pekerjaan pada fitur **Squad A2**:
 
 1. **Titik Masuk Integrasi Sales Executive:**
-   * Tombol **`+ Record Conversation`** di modal detail meeting (`app/dashboard/meeting-schedule/page.tsx`) akan mengirimkan query param: `customer_id`, `customer_name`, `meeting_id`, `source_meeting_id` ke rute `/dashboard/record-conversation`.
-   * Tombol **`View Task`** di tabel Company List (`components/customer/CustomerTable.tsx`) akan mengirimkan query param `company_id` ke rute `/dashboard/task-of-field-agent`.
-   * Metrik Task pada dashboard membaca baris dari tabel Supabase `a2_worksheets`.
+   * Tombol **`+ Record Conversation`** di modal detail meeting (`app/dashboard/meeting-schedule/page.tsx`) mengirimkan query param `customer_id`, `customer_name`, `meeting_id`, dan `source_meeting_id` ke rute `/dashboard/record-conversation`.
+   * Tombol **`View Task`** di tabel Company List (`components/customer/CustomerTable.tsx`) mengirimkan query param `company_id` ke rute `/dashboard/task-of-field-agent`.
+   * Kartu KPI **`Task`** pada dashboard membaca jumlah baris dari tabel `a3_tasks`.
 
 2. **Batasan Mutlak (Boundary Rule):**
    * **JANGAN PERNAH MENGUBAH** file di dalam `app/dashboard/manager-customer-success/` dan `components/dashboard/ManagerCustomerSuccessDashboard.tsx`.
-   * Bagian Manager CS diisolasi secara fisik sehingga ketika Anda melakukan push/merge integrasi Sales Executive, tim A1 dapat melakukan `git pull` tanpa khawatir fitur Manager CS tertimpa atau rusak.
+   * Bagian Manager CS diisolasi secara fisik sehingga ketika Squad A2 melakukan push/merge integrasi Sales Executive, tim A1 dapat melakukan `git pull` tanpa khawatir fitur Manager CS tertimpa atau rusak.
+
+3. **Database A2:** saat ini berada di Supabase. Rencana pemisahan ke Neon dan langkah cutover dijelaskan di `docs/integration/A2_DATABASE_SCHEMA_AND_MIGRATION.md`.
 
 ---
 
-## 🚀 Memulai Pengembangan Lokal
+## Memulai Pengembangan Lokal
 
 1. Salin konfigurasi environment ke `.env.local`:
    ```env

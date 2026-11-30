@@ -11,7 +11,7 @@ const salesExecutiveMenu = [
   { label: "Meeting Schedule", href: "/dashboard/meeting-schedule" },
   { label: "Record Conversation", href: "/dashboard/record-conversation" },
   { label: "Monitoring Task of Field Agent", href: "/dashboard/task-of-field-agent" },
-  { label: "Field Agent Management", href: "/dashboard/field-agent-management" },
+  { label: "Manage Field Agent Accounts", href: "/dashboard/field-agent-management" },
 ];
 
 const managerCustomerSuccessMenu = [

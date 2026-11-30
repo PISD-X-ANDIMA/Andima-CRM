@@ -48,8 +48,8 @@ export function DashboardHeader({ isManager = false }: { isManager?: boolean }) 
     "meeting-schedule": t("nav.meetingSchedule", "Meeting Schedule"),
     "record-conversation": t("nav.recordConversation", "Record Conversation"),
     "task-of-field-agent": t("nav.taskOfFieldAgent", "Task of Field Agent"),
-    "field-agent-management": t("nav.fieldAgentManagement", "Field Agent Management"),
-    "field-agent-access": t("nav.fieldAgentManagement", "Field Agent Management"),
+    "field-agent-management": t("nav.fieldAgentManagement", "Manage Field Agent Accounts"),
+    "field-agent-access": t("nav.fieldAgentManagement", "Manage Field Agent Accounts"),
     jobs: "Jobs",
   }), [t]);
 

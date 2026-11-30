@@ -49,3 +49,109 @@ export function DashboardSkeleton({ rows = 5 }: { rows?: number }) {
     </div>
   );
 }
+
+/** Kerangka halaman tabel (Company List, Record Conversation, Task, Field Agent Management). */
+export function TablePageSkeleton({
+  rows = 6,
+  columns = 5,
+  hasAction = false,
+}: {
+  rows?: number;
+  columns?: number;
+  hasAction?: boolean;
+}) {
+  return (
+    <div className="w-full space-y-5 pb-12" aria-busy="true">
+      {/* Header Title & Subtitle */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-2">
+          <Skeleton className="h-7 w-56 rounded-lg" />
+          <Skeleton className="h-3.5 w-80 max-w-full rounded-md" />
+        </div>
+        {hasAction && <Skeleton className="h-10 w-36 rounded-xl" />}
+      </div>
+
+      {/* Search & Filter Bar */}
+      <div className="flex items-center gap-3 rounded-2xl border border-slate-200/90 bg-white p-3 px-4 shadow-2xs">
+        <Skeleton className="h-10 flex-1 rounded-xl" />
+        <Skeleton className="h-10 w-24 rounded-xl shrink-0" />
+        <Skeleton className="h-10 w-28 rounded-xl shrink-0 hidden sm:block" />
+      </div>
+
+      {/* Table Card */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+        <div className="grid gap-4 border-b border-slate-200/80 bg-[#F5F7FF] px-6 py-4" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+          {Array.from({ length: columns }).map((_, col) => (
+            <Skeleton key={col} className="mx-auto h-4 w-20 rounded" />
+          ))}
+        </div>
+        <div className="divide-y divide-slate-100">
+          {Array.from({ length: rows }).map((_, row) => (
+            <div
+              key={row}
+              className="grid items-center gap-4 px-6 py-4"
+              style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+            >
+              {Array.from({ length: columns }).map((_, col) => (
+                <div
+                  key={col}
+                  className="mx-auto h-4 animate-pulse rounded bg-slate-200/70"
+                  style={{ width: `${WIDTHS[col % WIDTHS.length]}%`, animationDelay: `${row * 70 + col * 35}ms` }}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+        <div className="flex items-center justify-between border-t border-slate-100 px-6 py-3">
+          <Skeleton className="h-4 w-44 rounded" />
+          <Skeleton className="h-8 w-44 rounded-xl" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Kerangka halaman kalender (Meeting Schedule). */
+export function CalendarPageSkeleton() {
+  return (
+    <div className="w-full space-y-6 pb-12" aria-busy="true">
+      {/* Header Title & Create Button */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-2">
+          <Skeleton className="h-8 w-52 rounded-lg" />
+          <Skeleton className="h-4 w-72 max-w-full rounded-md" />
+        </div>
+        <Skeleton className="h-11 w-40 rounded-xl" />
+      </div>
+
+      {/* Calendar Controls Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-9 w-20 rounded-xl" />
+          <Skeleton className="h-9 w-20 rounded-xl" />
+          <Skeleton className="h-9 w-44 rounded-xl" />
+        </div>
+        <Skeleton className="h-9 w-48 rounded-xl" />
+      </div>
+
+      {/* Calendar Grid */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+        <div className="grid grid-cols-6 border-b border-slate-200 bg-[#F5F7FF] px-4 py-3 gap-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="mx-auto h-5 w-16 rounded" />
+          ))}
+        </div>
+        <div className="divide-y divide-slate-100">
+          {Array.from({ length: 7 }).map((_, row) => (
+            <div key={row} className="grid grid-cols-6 gap-3 px-4 py-4">
+              <Skeleton className="h-4 w-14 rounded" />
+              {Array.from({ length: 5 }).map((_, col) => (
+                <Skeleton key={col} className="h-10 w-full rounded-lg" />
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

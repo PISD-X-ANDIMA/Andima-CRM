@@ -11,6 +11,7 @@ import {
 import { submitNeedBackup } from '@/backend/record_conversation/worksheetService';
 import { useEscapeKey } from '@/lib/hooks/useEscapeKey';
 import { FigmaPagination } from '@/components/ui/FigmaPagination';
+import { useLanguage } from '@/lib/i18n/LanguageContext';
 
 // ==========================================
 // TYPES & INTERFACES
@@ -565,6 +566,7 @@ const EXACT_FIGMA_TASKS: FieldTaskItem[] = [
 ];
 
 export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps) {
+  const { t } = useLanguage();
   const [tasks, setTasks] = useState<FieldTaskItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [companyFilter, setCompanyFilter] = useState<string | null>(null);
@@ -1305,7 +1307,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
   }, []);
 
   useEffect(() => {
-    // Source of truth is a2_worksheets joined to a1_company_list, so company
+    // Source of truth is a3_tasks joined to a1_customers, so company
     // names match the Company List. No local dummy seed or cache fallback.
     setLoading(true);
     fetch('/api/record-conversation/tasks', { cache: 'no-store' })
@@ -1722,51 +1724,56 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       {/* 2. TITLE & SUBTITLE */}
       <div className="mb-5">
         <h1 className="text-2xl font-bold text-[#0f172a] tracking-tight leading-tight">
-          Monitoring Task Field Agent
+          {t('nav.monitoringTaskFieldAgent', 'Monitoring Task of Field Agent')}
         </h1>
         <p className="text-xs text-slate-400 font-normal mt-1">
-          Monitor progres task dan tinjau hasil inspeksi yang dikirim dari A3.
+          {t('taskOfFieldAgent.subtitle')}
         </p>
       </div>
 
       {/* 3. SEARCH & FILTER BAR (Consistent with Standard Frame) */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-3 px-4 mb-6 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[280px]">
-          {/* Search Box */}
-          <div className="relative min-w-[260px] max-w-sm">
-            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setT1Page(1);
-              }}
-              placeholder="Company Name atau Field Agent"
-              className="w-full bg-[#f4f6fa] border border-slate-200/70 rounded-xl pl-9 pr-4 py-2 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-blue-400 transition-colors"
-            />
-          </div>
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 sm:px-4 mb-6 shadow-2xs flex items-center gap-1.5 sm:gap-3">
+        {/* Search Box */}
+        <div className="relative min-w-0 flex-1">
+          <Search size={15} className="absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setT1Page(1);
+            }}
+            placeholder={t('taskOfFieldAgent.searchPlaceholder')}
+            className="h-10 w-full bg-[#f4f6fa] border border-slate-200/70 rounded-xl pl-8 sm:pl-9 pr-2.5 sm:pr-4 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-blue-400 transition-colors"
+          />
+        </div>
 
-          {/* Status Dropdown - Matching Record Conversation */}
-          <div className="relative" ref={issueDropdownRef}>
-            <button
-              type="button"
-              onClick={() => {
-                setIsIssueDropdownOpen(!isIssueDropdownOpen);
-                setIsPeriodDropdownOpen(false);
-              }}
-              className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-xs font-medium text-slate-700 flex items-center gap-2 shadow-2xs cursor-pointer transition-colors"
-            >
-              <span>{issueFilter === 'All' ? 'Status' : issueFilter}</span>
+        {/* Status Dropdown - Matching Record Conversation */}
+        <div className="relative shrink-0" ref={issueDropdownRef}>
+          <button
+            type="button"
+            onClick={() => {
+              setIsIssueDropdownOpen(!isIssueDropdownOpen);
+              setIsPeriodDropdownOpen(false);
+            }}
+            className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
+          >
+              <span>
+                {issueFilter === 'All'
+                  ? t('taskOfFieldAgent.status')
+                  : issueFilter === 'Issue'
+                    ? t('taskOfFieldAgent.issue')
+                    : t('taskOfFieldAgent.completed')}
+              </span>
               <ChevronDown size={14} className={`text-slate-400 transition-transform ${isIssueDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
             </button>
 
             {isIssueDropdownOpen && (
               <div className="absolute top-full left-0 mt-1.5 w-40 bg-white border border-slate-200 rounded-xl shadow-lg z-30 p-1.5 animate-in fade-in slide-in-from-top-1">
                 {[
-                  { label: 'Status (All)', value: 'All' },
-                  { label: 'Issue', value: 'Issue' },
-                  { label: 'Completed', value: 'Completed' },
+                  { label: t('taskOfFieldAgent.statusAll'), value: 'All' },
+                  { label: t('taskOfFieldAgent.issue'), value: 'Issue' },
+                  { label: t('taskOfFieldAgent.completed'), value: 'Completed' },
                 ].map(opt => (
                   <button
                     key={opt.value}
@@ -1789,42 +1796,54 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
           </div>
 
           {/* Period Dropdown - Matching Record Conversation */}
-          <div className="relative" ref={periodDropdownRef}>
+          <div className="relative shrink-0" ref={periodDropdownRef}>
             <button
               type="button"
               onClick={() => {
                 setIsPeriodDropdownOpen(!isPeriodDropdownOpen);
                 setIsIssueDropdownOpen(false);
               }}
-              className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-xs font-medium text-slate-700 flex items-center gap-2 shadow-2xs cursor-pointer transition-colors"
+              className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
             >
-              <span>{periodFilter === 'All' ? 'All Periods' : periodFilter}</span>
+              <span>
+                {periodFilter === 'All'
+                  ? t('taskOfFieldAgent.allPeriods')
+                  : periodFilter === 'Today'
+                    ? t('taskOfFieldAgent.today')
+                    : periodFilter === 'This Week'
+                      ? t('taskOfFieldAgent.thisWeek')
+                      : t('taskOfFieldAgent.thisMonth')}
+              </span>
               <ChevronDown size={14} className={`text-slate-400 transition-transform ${isPeriodDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
             </button>
 
             {isPeriodDropdownOpen && (
               <div className="absolute top-full left-0 mt-1.5 w-40 bg-white border border-slate-200 rounded-xl shadow-lg z-30 p-1.5 animate-in fade-in slide-in-from-top-1">
-                {['All', 'Today', 'This Week', 'This Month'].map(opt => (
+                {[
+                  { value: 'All', label: t('taskOfFieldAgent.allPeriods') },
+                  { value: 'Today', label: t('taskOfFieldAgent.today') },
+                  { value: 'This Week', label: t('taskOfFieldAgent.thisWeek') },
+                  { value: 'This Month', label: t('taskOfFieldAgent.thisMonth') },
+                ].map(opt => (
                   <button
-                    key={opt}
+                    key={opt.value}
                     type="button"
                     onClick={() => {
-                      setPeriodFilter(opt);
+                      setPeriodFilter(opt.value);
                       setT1Page(1);
                       setIsPeriodDropdownOpen(false);
                     }}
                     className={`w-full text-left px-3 py-1.5 text-xs font-medium rounded-lg flex items-center justify-between transition-colors cursor-pointer ${
-                      periodFilter === opt ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'
+                      periodFilter === opt.value ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'
                     }`}
                   >
-                    <span>{opt === 'All' ? 'All Periods' : opt}</span>
-                    {periodFilter === opt && <Check size={13} className="text-blue-600" />}
+                    <span>{opt.label}</span>
+                    {periodFilter === opt.value && <Check size={13} className="text-blue-600" />}
                   </button>
                 ))}
               </div>
             )}
           </div>
-        </div>
       </div>
 
       {/* 4. MAIN DATA TABLE CARD */}
@@ -1835,19 +1854,19 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
             <thead className="bg-[#F5F7FF] border-b border-slate-200/80">
               <tr>
                 <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[25%] first:rounded-tl-2xl">
-                  Company Name
+                  {t('taskOfFieldAgent.colCompanyName')}
                 </th>
                 <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[15%]">
-                  Date
+                  {t('taskOfFieldAgent.colDate')}
                 </th>
                 <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[13%]">
-                  Status
+                  {t('taskOfFieldAgent.colStatus')}
                 </th>
                 <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[15%]">
-                  Field Agent
+                  {t('taskOfFieldAgent.colFieldAgent')}
                 </th>
                 <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[12%] last:rounded-tr-2xl">
-                  Result
+                  {t('taskOfFieldAgent.colResult')}
                 </th>
               </tr>
             </thead>
@@ -1873,12 +1892,12 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                         <FileText size={24} />
                       </div>
                       <h3 className="text-sm font-bold text-slate-800">
-                        Tidak Ada Monitoring Task Field Agent
+                        {t('taskOfFieldAgent.emptyTitle')}
                       </h3>
                       <p className="text-xs text-slate-500 mt-1 max-w-xs">
                         {searchQuery.trim()
-                          ? `Tidak ada task yang cocok dengan pencarian "${searchQuery}".`
-                          : 'Belum ada data monitoring task Field Agent tersimpan.'}
+                          ? t('taskOfFieldAgent.emptySearch', undefined, { query: searchQuery })
+                          : t('taskOfFieldAgent.emptyDefault')}
                       </p>
                     </div>
                   </td>
@@ -1906,7 +1925,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                           title="Klik untuk melihat detail issue"
                         >
                           <span className="w-1.5 h-1.5 rounded-full bg-[#e11d48]" />
-                          <span>Issue</span>
+                          <span>{t('taskOfFieldAgent.issue')}</span>
                         </button>
                       ) : (
                         <button
@@ -1916,7 +1935,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                           title="Klik untuk melihat Detail Status"
                         >
                           <Check size={11} className="text-emerald-600 stroke-[3]" />
-                          <span>{task.review_status || 'Completed'}</span>
+                          <span>{t('taskOfFieldAgent.completed')}</span>
                         </button>
                       )}
                     </td>
@@ -1942,7 +1961,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                           onClick={() => openTaskWithDocuments(task, setResultModalTask)}
                           className="text-xs font-semibold text-[#0d6efd] hover:underline cursor-pointer transition-colors mt-0.5"
                         >
-                          See more...
+                          {t('taskOfFieldAgent.seeMore')}
                         </button>
                       </div>
                     </td>
@@ -1964,7 +1983,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
               setT1PageSize(newPerPage);
               setT1Page(1);
             }}
-            itemLabel="tasks"
+            itemLabel={t('taskOfFieldAgent.tasksLabel')}
           />
         </div>
       </div>
@@ -3292,53 +3311,32 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
             </div>
 
             {/* Bottom Actions Footer */}
-            <div className="printable-footer px-5 sm:px-6 py-3.5 bg-white border-t border-slate-200 flex flex-wrap items-center gap-3 shrink-0">
-              <span className={`rounded-full px-3 py-1 text-[11px] font-bold ${resultModalTask.review_status === 'Completed' ? 'bg-emerald-50 text-emerald-700' : resultModalTask.review_status === 'Archived' ? 'bg-slate-100 text-slate-600' : 'bg-amber-50 text-amber-700'}`}>
-                {resultModalTask.review_status || 'Review'}
-              </span>
-              {resultModalTask.review_status !== 'Archived' && (
-                <>
-                  <button
-                    type="button"
-                    disabled={reviewSaving}
-                    onClick={() => handleReviewAction('approve')}
-                    className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer text-center"
-                  >
-                    Acc
-                  </button>
-                  <button
-                    type="button"
-                    disabled={reviewSaving}
-                    onClick={() => handleReviewAction('request')}
-                    className="flex-1 py-2.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 disabled:opacity-60 text-amber-800 text-xs font-bold transition-colors cursor-pointer text-center"
-                  >
-                    Minta dilengkapi
-                  </button>
-                  <button
-                    type="button"
-                    disabled={reviewSaving}
-                    onClick={() => handleReviewAction('archive')}
-                    className="flex-1 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-600 text-xs font-bold transition-colors cursor-pointer text-center"
-                  >
-                    Arsipkan
-                  </button>
-                </>
-              )}
+            <div className="printable-footer px-5 sm:px-6 py-3.5 bg-white border-t border-slate-200 flex items-center gap-3 shrink-0">
               <button
                 type="button"
                 onClick={() => setResultModalTask(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-bold transition-colors cursor-pointer text-center"
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer text-center"
               >
-                Close Panel
+                {t('common.close', 'Close')}
               </button>
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="flex-[2] inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-bold transition-colors cursor-pointer"
+                className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#2563eb] text-xs font-bold transition-colors cursor-pointer"
               >
                 <Download size={14} />
-                Export PDF
+                {t('taskOfFieldAgent.exportPdf')}
               </button>
+              {resultModalTask.review_status !== 'Archived' && (
+                <button
+                  type="button"
+                  disabled={reviewSaving}
+                  onClick={() => handleReviewAction('approve')}
+                  className="flex-1 py-2.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer text-center"
+                >
+                  {t('taskOfFieldAgent.approve', 'Approve')}
+                </button>
+              )}
             </div>
           </div>
         </div>
