@@ -12,6 +12,7 @@ import { submitNeedBackup } from '@/backend/record_conversation/worksheetService
 import { useEscapeKey } from '@/lib/hooks/useEscapeKey';
 import { FigmaPagination } from '@/components/ui/FigmaPagination';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
+import { downloadWorksheetPdf } from '@/lib/pdfWorksheetTemplate';
 
 // ==========================================
 // TYPES & INTERFACES
@@ -580,9 +581,9 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
   const issueDropdownRef = useRef<HTMLDivElement | null>(null);
   const periodDropdownRef = useRef<HTMLDivElement | null>(null);
 
-  // Close dropdowns on outside click
+  // Close dropdowns on outside click/tap
   useEffect(() => {
-    function handleDocumentClick(e: MouseEvent) {
+    function handleDocumentClick(e: PointerEvent) {
       const target = e.target as Node;
       if (issueDropdownRef.current && !issueDropdownRef.current.contains(target)) {
         setIsIssueDropdownOpen(false);
@@ -591,9 +592,9 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
         setIsPeriodDropdownOpen(false);
       }
     }
-    document.addEventListener('mousedown', handleDocumentClick);
+    document.addEventListener('pointerdown', handleDocumentClick);
     return () => {
-      document.removeEventListener('mousedown', handleDocumentClick);
+      document.removeEventListener('pointerdown', handleDocumentClick);
     };
   }, []);
 
@@ -852,128 +853,65 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
 
   const handleDownloadResultPdf = (task: FieldTaskItem) => {
     try {
-      const jobNumber = task.job_number || '#JOB';
-      const fileName = `Task_Report_${jobNumber.replace(/[^a-zA-Z0-9._-]/g, '_')}.pdf`;
+      const jobNumber = (task.job_number || '#JOB').replace(/^#/, '');
+      const fileName = `Worksheet_${jobNumber.replace(/[^a-zA-Z0-9._-]/g, '_')}.pdf`;
       const statusText = task.has_issue || task.issue_status === 'Issue' ? 'Issue' : 'Completed';
+      const printedAt = new Date().toLocaleString('en-GB', {
+        day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
+      }).replace(',', '');
 
-      const pdfEscape = (str: string) =>
-        str.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+      const checklistRows = (task.checklists && task.checklists.length > 0
+        ? task.checklists.map((c, idx) => ({
+            no: String(idx + 1),
+            item: c.label,
+            detail: c.is_verified ? 'Verified' : 'Pending',
+          }))
+        : [
+            { no: '1', item: 'Quantity & Weight Verification', detail: 'Verified' },
+            { no: '2', item: 'Visual Cargo Condition', detail: task.has_issue ? 'Issue Detected' : 'Verified' },
+            { no: '3', item: 'Safe For Flight / Handover', detail: 'Verified' },
+          ]);
 
-      const lines: string[] = [
-        `==================================================`,
-        `FIELD AGENT INSPECTION REPORT & WORKSHEET`,
-        `==================================================`,
-        ``,
-        `JOB INFORMATION`,
-        `--------------------------------------------------`,
-        `Company         : ${task.customer_name}`,
-        `Customer         : ${task.customer_name}`,
-        `Field Agent      : ${task.field_agent_name || 'Marsel'}`,
-        `Status           : ${statusText}`,
-        `Handover Location: ${task.handover_location || 'Gate 3 Priok'}`,
-        `Handover Date    : ${formatTaskDateDisplay(task.handover_datetime)}`,
-        ``,
-        `SHIPMENT & PHYSICAL CARGO DATA`,
-        `--------------------------------------------------`,
-        `Shipper          : ${task.shipper || 'PT Example Shipper'}`,
-        `Consignee        : ${task.consignee || 'PT Example Consignee'}`,
-        `MAWB             : ${task.mawb || '123-45678901'}`,
-        `HAWB             : ${task.hawb || 'HAWB-00123'}`,
-        `Actual Pieces    : ${task.cargo_pieces || '12 Pcs'}`,
-        `Gross Weight     : ${task.gross_weight || '2,450 Kg'}`,
-        ``,
-        `FIELD INSPECTION CHECKLIST & PHOTOS`,
-        `--------------------------------------------------`,
-        `1. Foto Keseluruhan   : Verified (OK)`,
-        `2. Marking / Label    : Verified (Match)`,
-        `3. Foto Seal          : Verified (Intact)`,
-        `4. Area Kerusakan     : ${task.has_issue ? 'Issue Detected' : 'No Damage Reported'}`,
-        `5. Quantity & Weight  : Verified`,
-        `6. Visual Condition   : Verified`,
-        `7. Safe For Flight    : Verified`,
-        ``,
-        `ISSUE & OPERATIONAL NOTES`,
-        `--------------------------------------------------`,
-        `Status               : ${statusText}`,
-        `Issue Details        : ${task.has_issue ? (task.issue_note || 'Physical discrepancy detected during inspection.') : 'No operational issue detected. All parameters verified normal.'}`,
-        `Notes                : ${task.notes || 'Inspection completed according to operational standards.'}`,
-        ``,
-        `==================================================`,
-        `Report Generated: ${new Date().toLocaleString('id-ID')}`,
-        `PT. ANDIMA TRANSPORTINDO CRM`,
-        `==================================================`
-      ];
-
-      const wrappedLines: string[] = [];
-      for (const line of lines) {
-        if (line.length <= 65) {
-          wrappedLines.push(line);
-        } else {
-          const words = line.split(' ');
-          let current = '';
-          for (const w of words) {
-            if ((current + ' ' + w).length <= 65) {
-              current = current ? current + ' ' + w : w;
-            } else {
-              if (current) wrappedLines.push(current);
-              current = w;
-            }
-          }
-          if (current) wrappedLines.push(current);
-        }
-      }
-
-      let streamText = `BT\n/F1 14 Tf\n0 0 0 rg\n50 780 Td\n(${pdfEscape(`FIELD AGENT REPORT - ${jobNumber}`)}) Tj\nET\n`;
-      streamText += `BT\n/F1 10 Tf\n0.1 0.1 0.1 rg\n50 750 Td\n14 TL\n`;
-
-      for (let i = 0; i < wrappedLines.length; i++) {
-        const escaped = pdfEscape(wrappedLines[i]);
-        streamText += `(${escaped}) Tj\n`;
-        if (i < wrappedLines.length - 1) {
-          streamText += `T*\n`;
-        }
-      }
-      streamText += `ET\n`;
-
-      const encoder = new TextEncoder();
-      const streamBytes = encoder.encode(streamText);
-      const streamLen = streamBytes.length;
-
-      const header = `%PDF-1.4\n`;
-      const obj1 = `1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`;
-      const obj2 = `2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n`;
-      const obj3 = `3 0 obj\n<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /MediaBox [0 0 595.28 841.89] /Contents 5 0 R >>\nendobj\n`;
-      const obj4 = `4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n`;
-      const obj5Header = `5 0 obj\n<< /Length ${streamLen} >>\nstream\n`;
-      const obj5Footer = `\nendstream\nendobj\n`;
-
-      const part1 = encoder.encode(header + obj1 + obj2 + obj3 + obj4 + obj5Header);
-      const part2 = streamBytes;
-      const part3 = encoder.encode(obj5Footer);
-
-      const offset1 = encoder.encode(header).length;
-      const offset2 = offset1 + encoder.encode(obj1).length;
-      const offset3 = offset2 + encoder.encode(obj2).length;
-      const offset4 = offset3 + encoder.encode(obj3).length;
-      const offset5 = offset4 + encoder.encode(obj4).length;
-      const xrefOffset = offset5 + encoder.encode(obj5Header).length + streamLen + encoder.encode(obj5Footer).length;
-
-      const pad = (n: number) => String(n).padStart(10, '0');
-      const xref = `xref\n0 6\n0000000000 65535 f \n${pad(offset1)} 00000 n \n${pad(offset2)} 00000 n \n${pad(offset3)} 00000 n \n${pad(offset4)} 00000 n \n${pad(offset5)} 00000 n \n`;
-      const trailer = `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
-
-      const part4 = encoder.encode(xref + trailer);
-
-      const blob = new Blob([part1, part2, part3, part4], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast(`Laporan PDF ${jobNumber} berhasil diunduh.`);
+      downloadWorksheetPdf({
+        fileName,
+        subtitle: `Field Agent Worksheet #${jobNumber} | ${printedAt}`,
+        leftMeta: [
+          { label: 'Job No.', value: jobNumber },
+          { label: 'Shipper', value: task.shipper || '-' },
+          { label: 'Port / Location', value: task.handover_location || '-' },
+          { label: 'MAWB/OBL', value: task.mawb || '-' },
+          { label: 'HAWB/HBL', value: task.hawb || '-' },
+          { label: 'Gross Weight', value: task.gross_weight || '-' },
+          { label: 'Total Packages', value: task.cargo_pieces || '-' },
+        ],
+        rightMeta: [
+          { label: 'Reference No.', value: task.task_id_code || task.id.slice(0, 8).toUpperCase() },
+          { label: 'Date', value: formatTaskDateDisplay(task.handover_datetime) || '-' },
+          { label: 'Consignee', value: task.consignee || '-' },
+          { label: 'Field Agent', value: task.field_agent_name || '-' },
+          { label: 'Commodity', value: task.packaging_type || '-' },
+          { label: 'Review Status', value: task.review_status || statusText },
+          { label: 'Photos / Docs', value: `${task.photo_count}/4 Photos | ${task.doc_count} Docs` },
+        ],
+        companyHighlight: task.customer_name,
+        sections: [
+          {
+            title: 'Field Inspection Checklist',
+            detailHeader: 'Status',
+            rows: checklistRows,
+          },
+          {
+            title: 'Issue & Operational Notes',
+            paragraphs: [
+              `Issue Status: ${task.has_issue ? (task.issue_note || 'Physical discrepancy detected during inspection.') : 'No operational issue detected.'}`,
+              `Notes: ${task.notes || 'Inspection completed according to operational standards.'}`,
+            ],
+          },
+        ],
+        roleName: task.field_agent_name ? 'Field Agent' : (task.notes_role || activeUserRole || 'Sales Executive'),
+        createdBy: task.field_agent_name || task.notes_author || activeUserName || '-',
+      });
+      showToast(`Worksheet PDF ${jobNumber} berhasil diunduh.`);
     } catch (err) {
       console.error('Download result PDF error:', err);
       showToast('Gagal mengunduh laporan PDF.');
@@ -1732,9 +1670,9 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       </div>
 
       {/* 3. SEARCH & FILTER BAR (Consistent with Standard Frame) */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 sm:px-4 mb-6 shadow-2xs flex items-center gap-1.5 sm:gap-3">
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 sm:px-4 mb-6 shadow-2xs flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3">
         {/* Search Box */}
-        <div className="relative min-w-0 flex-1">
+        <div className="relative w-full sm:w-auto sm:flex-1 min-w-0">
           <Search size={15} className="absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           <input
             type="text"
@@ -1744,20 +1682,21 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
               setT1Page(1);
             }}
             placeholder={t('taskFieldAgent.searchPlaceholder', 'Company Name or Field Agent')}
-            className="h-10 w-full bg-[#f4f6fa] border border-slate-200/70 rounded-xl pl-8 sm:pl-9 pr-2.5 sm:pr-4 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-blue-400 transition-colors"
+            className="h-10 w-full bg-[#f4f6fa] border border-slate-200/70 rounded-xl pl-8 sm:pl-9 pr-3 sm:pr-4 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-blue-400 transition-colors"
           />
         </div>
 
-        {/* Status Dropdown - Matching Record Conversation */}
-        <div className="relative shrink-0" ref={issueDropdownRef}>
-          <button
-            type="button"
-            onClick={() => {
-              setIsIssueDropdownOpen(!isIssueDropdownOpen);
-              setIsPeriodDropdownOpen(false);
-            }}
-            className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
-          >
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto sm:flex-nowrap">
+          {/* Status Dropdown - Matching Record Conversation */}
+          <div className="relative shrink-0" ref={issueDropdownRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setIsIssueDropdownOpen(!isIssueDropdownOpen);
+                setIsPeriodDropdownOpen(false);
+              }}
+              className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
+            >
               <span>
                 {issueFilter === 'All'
                   ? t('taskFieldAgent.statusLabel', 'Status')
@@ -1769,7 +1708,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
             </button>
 
             {isIssueDropdownOpen && (
-              <div className="absolute top-full left-0 mt-1.5 w-40 bg-white border border-slate-200 rounded-xl shadow-lg z-30 p-1.5 animate-in fade-in slide-in-from-top-1">
+              <div className="absolute top-full left-0 mt-1.5 w-40 max-w-[calc(100vw-2.5rem)] bg-white border border-slate-200 rounded-xl shadow-lg z-30 p-1.5 animate-in fade-in slide-in-from-top-1">
                 {[
                   { label: t('taskFieldAgent.statusAllLabel', 'Status (All)'), value: 'All' },
                   { label: t('taskFieldAgent.issueLabel', 'Issue'), value: 'Issue' },
@@ -1820,7 +1759,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
             </button>
 
             {isPeriodDropdownOpen && (
-              <div className="absolute top-full left-0 mt-1.5 w-40 bg-white border border-slate-200 rounded-xl shadow-lg z-30 p-1.5 animate-in fade-in slide-in-from-top-1">
+              <div className="absolute top-full right-0 sm:left-0 mt-1.5 w-40 max-w-[calc(100vw-2.5rem)] bg-white border border-slate-200 rounded-xl shadow-lg z-30 p-1.5 animate-in fade-in slide-in-from-top-1">
                 {[
                   { value: 'All', label: t('taskFieldAgent.allPeriods', 'All Periods') },
                   { value: 'Today', label: t('taskFieldAgent.today', 'Today') },
@@ -1846,11 +1785,12 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
               </div>
             )}
           </div>
+        </div>
       </div>
 
       {/* 4. MAIN DATA TABLE CARD */}
-      <div className="bg-[#F5F7FF] rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-[#F5F7FF] rounded-2xl border border-slate-200/80 shadow-xs">
+        <div className="overflow-x-auto rounded-t-2xl">
           <table className="w-full min-w-[800px] border-collapse text-center">
             {/* Header: Consistent #F5F7FF matching standard */}
             <thead className="bg-[#F5F7FF] border-b border-slate-200/80">
@@ -1975,7 +1915,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
         </div>
 
         {/* 5. DYNAMIC PAGINATION FOOTER */}
-        <div className="py-3 px-6 bg-white border-t border-slate-100">
+        <div className="py-3 px-6 bg-white border-t border-slate-100 rounded-b-2xl">
           <FigmaPagination
             total={filteredTasks.length}
             page={t1ValidPage}
@@ -3348,7 +3288,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
               </button>
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => handleDownloadResultPdf(resultModalTask)}
                 className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#2563eb] text-xs font-bold transition-colors cursor-pointer"
               >
                 <Download size={14} />

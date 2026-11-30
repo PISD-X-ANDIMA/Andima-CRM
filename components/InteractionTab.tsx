@@ -10,6 +10,7 @@ import {
 import { useEscapeKey } from '@/lib/hooks/useEscapeKey';
 import { FigmaPagination } from '@/components/ui/FigmaPagination';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
+import { downloadWorksheetPdf } from '@/lib/pdfWorksheetTemplate';
 import {
   fetchApiCustomers,
   fetchApiConversations,
@@ -493,9 +494,9 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
     };
   }, [isCreateModalOpen, isDetailModalOpen, isManagerFeedbackModalOpen, previewModal?.isOpen]);
 
-  // Close dropdowns on outside click
+  // Close dropdowns on outside click/tap
   useEffect(() => {
-    function handleDocumentClick(e: MouseEvent) {
+    function handleDocumentClick(e: PointerEvent) {
       const target = e.target as Node;
       if (channelDropdownRef.current && !channelDropdownRef.current.contains(target)) {
         setIsChannelDropdownOpen(false);
@@ -510,9 +511,9 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
         setIsJobNumberDropdownOpen(false);
       }
     }
-    document.addEventListener('mousedown', handleDocumentClick);
+    document.addEventListener('pointerdown', handleDocumentClick);
     return () => {
-      document.removeEventListener('mousedown', handleDocumentClick);
+      document.removeEventListener('pointerdown', handleDocumentClick);
     };
   }, []);
 
@@ -718,92 +719,53 @@ Exported on: ${new Date().toLocaleString('id-ID')}
     }
   };
 
-  // Export Direct PDF Summary Helper Function (Only Summary, No Customer Info, Direct Download)
+  // Export PDF Summary using shared PT. ANDIMA TRANSPORTINDO worksheet template
   const handleDownloadSummaryPdf = (item: ConversationDisplayItem) => {
     try {
       const summaryText = item.summary || 'Discussed recent shipment delays. Customer requested schedule adjustment for container #2 and re-verification of documentation at Tanjung Priok Port.';
       const fileName = `Summary_${item.company.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`;
+      const docCode = item.conversation_id || item.id.slice(0, 8).toUpperCase();
+      const printedAt = new Date().toLocaleString('en-GB', {
+        day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
+      }).replace(',', '');
+      const attachments = item.evidence_attachments || [];
 
-      // Format summaryText into wrapped lines of max 65 chars
-      const rawLines = summaryText.split(/\r?\n/);
-      const wrappedLines: string[] = [];
-      for (const line of rawLines) {
-        if (!line) {
-          wrappedLines.push('');
-          continue;
-        }
-        if (line.length <= 65) {
-          wrappedLines.push(line);
-        } else {
-          const words = line.split(' ');
-          let current = '';
-          for (const w of words) {
-            if ((current + ' ' + w).length <= 65) {
-              current = current ? current + ' ' + w : w;
-            } else {
-              if (current) wrappedLines.push(current);
-              current = w;
-            }
-          }
-          if (current) wrappedLines.push(current);
-        }
-      }
-
-      const pdfEscape = (str: string) =>
-        str.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
-
-      // Build PDF Stream (Only Summary)
-      let streamText = `BT\n/F1 16 Tf\n50 780 Td\n0 0 0 rg\n(${pdfEscape(`CONVERSATION SUMMARY - ${item.company}`)}) Tj\nET\n`;
-      streamText += `BT\n/F1 12 Tf\n0.2 0.2 0.2 rg\n50 740 Td\n18 TL\n`;
-      streamText += `(SUMMARY) Tj\nT*\nT*\n`;
-
-      for (let i = 0; i < wrappedLines.length; i++) {
-        const line = pdfEscape(wrappedLines[i]);
-        streamText += `(${line}) Tj\n`;
-        if (i < wrappedLines.length - 1) {
-          streamText += `T*\n`;
-        }
-      }
-      streamText += `ET\n`;
-
-      const encoder = new TextEncoder();
-      const streamBytes = encoder.encode(streamText);
-      const streamLen = streamBytes.length;
-
-      const header = `%PDF-1.4\n`;
-      const obj1 = `1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`;
-      const obj2 = `2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n`;
-      const obj3 = `3 0 obj\n<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /MediaBox [0 0 595.28 841.89] /Contents 5 0 R >>\nendobj\n`;
-      const obj4 = `4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n`;
-      const obj5Header = `5 0 obj\n<< /Length ${streamLen} >>\nstream\n`;
-      const obj5Footer = `\nendstream\nendobj\n`;
-
-      const part1 = encoder.encode(header + obj1 + obj2 + obj3 + obj4 + obj5Header);
-      const part2 = streamBytes;
-      const part3 = encoder.encode(obj5Footer);
-
-      const offset1 = encoder.encode(header).length;
-      const offset2 = offset1 + encoder.encode(obj1).length;
-      const offset3 = offset2 + encoder.encode(obj2).length;
-      const offset4 = offset3 + encoder.encode(obj3).length;
-      const offset5 = offset4 + encoder.encode(obj4).length;
-      const xrefOffset = offset5 + encoder.encode(obj5Header).length + streamLen + encoder.encode(obj5Footer).length;
-
-      const pad = (n: number) => String(n).padStart(10, '0');
-      const xref = `xref\n0 6\n0000000000 65535 f \n${pad(offset1)} 00000 n \n${pad(offset2)} 00000 n \n${pad(offset3)} 00000 n \n${pad(offset4)} 00000 n \n${pad(offset5)} 00000 n \n`;
-      const trailer = `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
-
-      const part4 = encoder.encode(xref + trailer);
-
-      const blob = new Blob([part1, part2, part3, part4], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadWorksheetPdf({
+        fileName,
+        subtitle: `Conversation Record #${docCode} | ${printedAt}`,
+        leftMeta: [
+          { label: 'Company', value: item.company || '-' },
+          { label: 'Channel', value: item.source || '-' },
+          { label: 'Job No.', value: item.job_number || item.connected_job_numbers?.join(', ') || '-' },
+          { label: 'Status', value: item.status || 'Active' },
+        ],
+        rightMeta: [
+          { label: 'Reference No.', value: docCode },
+          { label: 'Date', value: formatDateDisplay(item.date) || '-' },
+          { label: 'Time', value: item.time || '-' },
+          { label: 'Need Backup', value: item.need_assistance ? (item.alert_status || 'Pending') : 'No' },
+        ],
+        companyHighlight: item.company,
+        sections: [
+          {
+            title: 'Conversation Summary',
+            paragraphs: [summaryText],
+          },
+          {
+            title: 'Evidence Attachments',
+            detailHeader: 'Type / Size',
+            rows: attachments.length > 0
+              ? attachments.map((att, idx) => ({
+                  no: String(idx + 1),
+                  item: att.name,
+                  detail: `${String(att.type || 'FILE').toUpperCase()} - ${att.size || '-'}`,
+                }))
+              : [{ no: '-', item: 'No file attachments', detail: '-' }],
+          },
+        ],
+        roleName: item.pic_role || activeUserRole || 'Sales Executive',
+        createdBy: item.pic || activeUserName || '-',
+      });
     } catch (err) {
       console.error('Download summary PDF error:', err);
       handleExportTextSummary(item);
@@ -1349,9 +1311,9 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       </div>
 
       {/* 2. TOP CONTROLS AND ACTION BAR CARD */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 sm:px-4 shadow-2xs flex items-center gap-1.5 sm:gap-3 mb-6">
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 sm:px-4 shadow-2xs flex flex-wrap md:flex-nowrap items-center gap-2 sm:gap-3 mb-6">
         {/* Search input */}
-        <div className="relative min-w-0 flex-1">
+        <div className="relative w-full md:w-auto md:flex-1 min-w-0">
           <Search size={15} className="absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           <input
             type="text"
@@ -1362,116 +1324,121 @@ Exported on: ${new Date().toLocaleString('id-ID')}
               setCurrentPage(1);
             }}
             placeholder={t('recordConversation.searchPlaceholder', 'Search by Company, Summary...')}
-            className="h-10 w-full bg-[#f4f6fa] border border-slate-200/70 rounded-xl pl-8 sm:pl-9 pr-2.5 sm:pr-4 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-blue-400 transition-colors"
+            className="h-10 w-full bg-[#f4f6fa] border border-slate-200/70 rounded-xl pl-8 sm:pl-9 pr-3 sm:pr-4 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-blue-400 transition-colors"
           />
         </div>
 
-        {/* Channel Type Dropdown */}
-        <div className="relative shrink-0" ref={channelDropdownRef}>
+        {/* Filters + Action Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2 w-full md:w-auto md:flex-nowrap">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {/* Channel Type Dropdown */}
+            <div className="relative shrink-0" ref={channelDropdownRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsChannelDropdownOpen(!isChannelDropdownOpen);
+                  setIsDateDropdownOpen(false);
+                }}
+                className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
+              >
+                <span>
+                  {channelFilter === 'All Channel'
+                    ? t('recordConversation.channelTypeLabel', 'Channel Type')
+                    : `${t('recordConversation.channelCol', 'Channel')}: ${channelFilter}`}
+                </span>
+                <ChevronDown size={14} className={`text-slate-400 transition-transform ${isChannelDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
+              </button>
+
+              {isChannelDropdownOpen && (
+                <div className="absolute top-full left-0 mt-1.5 w-44 max-w-[calc(100vw-2.5rem)] bg-white border border-slate-200 rounded-xl shadow-lg z-30 p-1.5 animate-in fade-in slide-in-from-top-1">
+                  {['All Channel', 'Meeting', 'WhatsApp'].map(opt => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => {
+                        setChannelFilter(opt);
+                        setCurrentPage(1);
+                        setIsChannelDropdownOpen(false);
+                      }}
+                      className={`w-full text-left px-3 py-1.5 text-xs font-medium rounded-lg flex items-center justify-between transition-colors cursor-pointer ${channelFilter === opt ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'
+                        }`}
+                    >
+                      <span>{opt === 'All Channel' ? t('recordConversation.allChannel', 'All Channel') : opt}</span>
+                      {channelFilter === opt && <Check size={13} className="text-blue-600" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Period Dropdown */}
+            <div className="relative shrink-0" ref={dateDropdownRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsDateDropdownOpen(!isDateDropdownOpen);
+                  setIsChannelDropdownOpen(false);
+                }}
+                className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
+              >
+                <span>
+                  {dateFilter === 'All Dates'
+                    ? t('recordConversation.allPeriods', 'All Periods')
+                    : dateFilter === 'Today'
+                      ? t('common.today', 'Today')
+                      : dateFilter === 'This Week'
+                        ? t('recordConversation.thisWeek', 'This Week')
+                        : dateFilter === 'This Month'
+                          ? t('recordConversation.thisMonth', 'This Month')
+                          : dateFilter}
+                </span>
+                <ChevronDown size={14} className={`text-slate-400 transition-transform ${isDateDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
+              </button>
+
+              {isDateDropdownOpen && (
+                <div className="absolute top-full right-0 sm:left-0 mt-1.5 w-40 max-w-[calc(100vw-2.5rem)] bg-white border border-slate-200 rounded-xl shadow-lg z-30 p-1.5 animate-in fade-in slide-in-from-top-1">
+                  {[
+                    { value: 'All Dates', label: t('recordConversation.allPeriods', 'All Periods') },
+                    { value: 'Today', label: t('common.today', 'Today') },
+                    { value: 'This Week', label: t('recordConversation.thisWeek', 'This Week') },
+                    { value: 'This Month', label: t('recordConversation.thisMonth', 'This Month') },
+                  ].map(opt => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        setDateFilter(opt.value);
+                        setCurrentPage(1);
+                        setIsDateDropdownOpen(false);
+                      }}
+                      className={`w-full text-left px-3 py-1.5 text-xs font-medium rounded-lg flex items-center justify-between transition-colors cursor-pointer ${dateFilter === opt.value ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'
+                        }`}
+                    >
+                      <span>{opt.label}</span>
+                      {dateFilter === opt.value && <Check size={13} className="text-blue-600" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right: + Record Conversation Button */}
           <button
             type="button"
-            onClick={() => {
-              setIsChannelDropdownOpen(!isChannelDropdownOpen);
-              setIsDateDropdownOpen(false);
-            }}
-            className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
+            onClick={handleOpenCreateModal}
+            className="crm-btn h-10 rounded-xl bg-[#1565d8] px-3 sm:px-4 text-xs text-white hover:bg-[#1257bd] shrink-0 ml-auto md:ml-0"
           >
-              <span>
-                {channelFilter === 'All Channel'
-                  ? t('recordConversation.channelTypeLabel', 'Channel Type')
-                  : `${t('recordConversation.channelCol', 'Channel')}: ${channelFilter}`}
-              </span>
-              <ChevronDown size={14} className={`text-slate-400 transition-transform ${isChannelDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
-            </button>
-
-            {isChannelDropdownOpen && (
-              <div className="absolute top-full left-0 mt-1.5 w-44 bg-white border border-slate-200 rounded-xl shadow-lg z-30 p-1.5 animate-in fade-in slide-in-from-top-1">
-                {['All Channel', 'Meeting', 'WhatsApp'].map(opt => (
-                  <button
-                    key={opt}
-                    type="button"
-                    onClick={() => {
-                      setChannelFilter(opt);
-                      setCurrentPage(1);
-                      setIsChannelDropdownOpen(false);
-                    }}
-                    className={`w-full text-left px-3 py-1.5 text-xs font-medium rounded-lg flex items-center justify-between transition-colors cursor-pointer ${channelFilter === opt ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                  >
-                    <span>{opt === 'All Channel' ? t('recordConversation.allChannel', 'All Channel') : opt}</span>
-                    {channelFilter === opt && <Check size={13} className="text-blue-600" />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Period Dropdown */}
-          <div className="relative shrink-0" ref={dateDropdownRef}>
-            <button
-              type="button"
-              onClick={() => {
-                setIsDateDropdownOpen(!isDateDropdownOpen);
-                setIsChannelDropdownOpen(false);
-              }}
-              className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
-            >
-              <span>
-                {dateFilter === 'All Dates'
-                  ? t('recordConversation.allPeriods', 'All Periods')
-                  : dateFilter === 'Today'
-                    ? t('common.today', 'Today')
-                    : dateFilter === 'This Week'
-                      ? t('recordConversation.thisWeek', 'This Week')
-                      : dateFilter === 'This Month'
-                        ? t('recordConversation.thisMonth', 'This Month')
-                        : dateFilter}
-              </span>
-              <ChevronDown size={14} className={`text-slate-400 transition-transform ${isDateDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
-            </button>
-
-            {isDateDropdownOpen && (
-              <div className="absolute top-full left-0 mt-1.5 w-40 bg-white border border-slate-200 rounded-xl shadow-lg z-30 p-1.5 animate-in fade-in slide-in-from-top-1">
-                {[
-                  { value: 'All Dates', label: t('recordConversation.allPeriods', 'All Periods') },
-                  { value: 'Today', label: t('common.today', 'Today') },
-                  { value: 'This Week', label: t('recordConversation.thisWeek', 'This Week') },
-                  { value: 'This Month', label: t('recordConversation.thisMonth', 'This Month') },
-                ].map(opt => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      setDateFilter(opt.value);
-                      setCurrentPage(1);
-                      setIsDateDropdownOpen(false);
-                    }}
-                    className={`w-full text-left px-3 py-1.5 text-xs font-medium rounded-lg flex items-center justify-between transition-colors cursor-pointer ${dateFilter === opt.value ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                  >
-                    <span>{opt.label}</span>
-                    {dateFilter === opt.value && <Check size={13} className="text-blue-600" />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-        {/* Right: + Record Conversation Button */}
-        <button
-          type="button"
-          onClick={handleOpenCreateModal}
-          className="crm-btn h-10 rounded-xl bg-[#1565d8] px-3 sm:px-4 text-xs text-white hover:bg-[#1257bd] shrink-0"
-        >
-          <Plus className="h-4 w-4" />
-          <span className="hidden sm:inline">{t('recordConversation.addButton', 'Record Conversation')}</span>
-          <span className="sm:hidden">Record</span>
-        </button>
+            <Plus className="h-4 w-4" />
+            <span className="hidden sm:inline">{t('recordConversation.addButton', 'Record Conversation')}</span>
+            <span className="sm:hidden">Record</span>
+          </button>
+        </div>
       </div>
 
       {/* 3. TABLE CARD */}
-      <div className="bg-[#F5F7FF] rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-[#F5F7FF] rounded-2xl border border-slate-200/80 shadow-xs">
+        <div className="overflow-x-auto rounded-t-2xl">
           <table className="w-full text-center border-collapse min-w-[720px]">
             {/* TABLE HEADER */}
             <thead className="bg-[#F5F7FF] border-b border-slate-200/80">
@@ -1575,7 +1542,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
         </div>
 
         {/* 4. DYNAMIC PAGINATION FOOTER */}
-        <div className="py-3 px-6 bg-white border-t border-slate-100">
+        <div className="py-3 px-6 bg-white border-t border-slate-100 rounded-b-2xl">
           <FigmaPagination
             total={filteredRows.length}
             page={validCurrentPage}

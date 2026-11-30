@@ -48,13 +48,13 @@ export default function FieldAgentManagementPage() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
+    const handleClickOutside = (e: PointerEvent) => {
       if (statusDropdownRef.current && !statusDropdownRef.current.contains(e.target as Node)) {
         setIsStatusDropdownOpen(false);
       }
     };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("pointerdown", handleClickOutside);
+    return () => document.removeEventListener("pointerdown", handleClickOutside);
   }, []);
 
   useEffect(() => {
@@ -189,9 +189,9 @@ export default function FieldAgentManagementPage() {
       </div>
 
       {/* TOP CONTROLS AND ACTION BAR CARD */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 sm:px-4 shadow-2xs flex items-center gap-2 sm:gap-3 mb-6">
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 sm:px-4 shadow-2xs flex flex-wrap items-center gap-2 sm:gap-3 mb-6">
         {/* Search Box */}
-        <div className="relative min-w-0 flex-1">
+        <div className="relative min-w-[150px] flex-1">
           <Search size={15} className="absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           <input
             type="text"
@@ -208,7 +208,7 @@ export default function FieldAgentManagementPage() {
           <button
             type="button"
             onClick={() => setIsStatusDropdownOpen(!isStatusDropdownOpen)}
-            className="h-10 bg-white border border-slate-200 rounded-xl px-3 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1.5 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50"
+            className="h-10 bg-white border border-slate-200 rounded-xl px-3 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1.5 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
           >
             <span>
               {statusFilter === "All"
@@ -253,8 +253,8 @@ export default function FieldAgentManagementPage() {
       </div>
 
       {/* DATA TABLE CONTAINER */}
-      <div className="bg-[#F5F7FF] rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-[#F5F7FF] rounded-2xl border border-slate-200/80 shadow-xs">
+        <div className="overflow-x-auto rounded-t-2xl">
           <table className="w-full min-w-[800px] border-collapse text-center">
             <thead className="bg-[#F5F7FF] border-b border-slate-200/80">
               <tr>
@@ -350,7 +350,7 @@ export default function FieldAgentManagementPage() {
         </div>
 
         {/* DYNAMIC PAGINATION FOOTER */}
-        <div className="py-3 px-6 bg-white border-t border-slate-100">
+        <div className="py-3 px-6 bg-white border-t border-slate-100 rounded-b-2xl">
           <FigmaPagination
             total={filteredAccounts.length}
             page={validPage}
