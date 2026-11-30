@@ -50,7 +50,10 @@ export function DeleteConfirmDialog({
                 {t("companyList.deleteCompany", "Delete Company")}
               </h3>
               <p className="text-sm text-slate-500 mt-1.5 leading-relaxed">
-                {t("companyList.deleteConfirmText", `You are about to delete ${companyName} from the company list. Its record will be archived, and existing history will be retained.`, { company: companyName })}
+                {t(
+                  "companyList.deleteConfirmMessage",
+                  "You are about to delete {company} from the company list. Its record will be archived, and existing history will be retained."
+                ).replace("{company}", companyName)}
               </p>
             </div>
           </div>
@@ -74,7 +77,7 @@ export function DeleteConfirmDialog({
             {isDeleting ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>{t("companyList.deleting", "Deleting...")}</span>
+                <span>{t("common.deleting", "Deleting...")}</span>
               </>
             ) : (
               <span>{t("common.delete", "Delete")}</span>

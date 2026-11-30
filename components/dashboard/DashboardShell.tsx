@@ -51,7 +51,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         toggleSidebar,
       }}
     >
-      <div className="min-h-screen bg-slate-50/50">
+      <div className="min-h-screen bg-slate-50/50 lg:flex lg:items-start">
         {/* ======================================================== */}
         {/* 1. DESKTOP SIDEBAR (Large screens >= 1024px)              */}
         {/* ======================================================== */}
@@ -59,7 +59,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           id="crm-sidebar"
           aria-hidden={!desktopSidebarVisible}
           inert={!desktopSidebarVisible}
-          className={`hidden overflow-hidden transition-[width] duration-300 ease-in-out lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:block lg:h-dvh ${
+          className={`hidden shrink-0 overflow-hidden transition-[width] duration-300 ease-in-out lg:sticky lg:top-0 lg:block lg:h-dvh ${
             desktopSidebarVisible ? "w-[260px]" : "w-0"
           }`}
         >
@@ -100,15 +100,9 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         {/* ======================================================== */}
         {/* 3. MAIN CONTENT AREA                                      */}
         {/* ======================================================== */}
-        <div
-          className={`min-w-0 transition-[padding] duration-300 ease-in-out ${
-            desktopSidebarVisible ? "lg:pl-[260px]" : "lg:pl-0"
-          }`}
-        >
-          <main className="min-w-0 px-3 py-4 sm:px-6 sm:py-6 lg:px-10 lg:py-8 pb-12 lg:pb-8">
-            {children}
-          </main>
-        </div>
+        <main className="min-w-0 flex-1 overflow-x-clip px-3 py-4 sm:px-6 sm:py-6 lg:px-10 lg:py-8 pb-12 lg:pb-8">
+          {children}
+        </main>
       </div>
     </SidebarToggleContext.Provider>
   );

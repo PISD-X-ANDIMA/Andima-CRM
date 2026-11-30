@@ -46,3 +46,4 @@ docs/*
 !docs/integration/
 docs/integration/*
 !docs/integration/A2_DATABASE_SCHEMA_AND_MIGRATION.md
+docmost/

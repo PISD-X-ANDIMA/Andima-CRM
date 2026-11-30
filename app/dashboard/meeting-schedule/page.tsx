@@ -16,6 +16,7 @@ import type { ApiResponse, CustomerListItem, MeetingDay, ScheduleType } from "@/
 import { ManagerGlobalFilterBar } from "@/components/dashboard/ManagerGlobalFilterBar";
 import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
+import { PageHeaderSkeleton, Skeleton } from "@/components/ui/Skeleton";
 
 // Hours displayed in the calendar: 08:00 to 18:00 (1 slot = 1 hour, from 08:00-09:00 until 17:00-18:00)
 const hours = Array.from({ length: 10 }, (_, index) => 8 + index);
@@ -86,6 +87,9 @@ function getMonday(dateInput: Date): Date {
 function isMeetingPast(meeting: NonNullable<CustomerListItem["meetingSchedule"]>, selectedDate: string) {
   const occurrenceDate = meeting.scheduleType === "one_day" ? meeting.meetingDate : meeting.occurrenceDate || selectedDate;
   if (!occurrenceDate) return false;
+  if (meeting.scheduleType === "weekly" && meeting.effectiveStartDate && occurrenceDate < meeting.effectiveStartDate) {
+    return false;
+  }
   const today = jakartaDateKey();
   if (occurrenceDate < today) return true;
   if (occurrenceDate > today) return false;
@@ -538,6 +542,10 @@ export default function MeetingSchedulePage() {
   // Update Status
   async function changeMeetingStatus(status: "scheduled" | "completed" | "cancelled") {
     if (!selectedMeeting || selectedMeeting.meeting.status === status) return;
+    if (status === "completed" && !isMeetingPast(selectedMeeting.meeting, selectedDateKey)) {
+      setMutationError(t("meetingSchedule.cannotCompleteFuture", "Meetings that have not occurred yet cannot be marked as completed."));
+      return;
+    }
     setSaving(true);
     setMutationError("");
     try {
@@ -548,7 +556,19 @@ export default function MeetingSchedulePage() {
       });
       const result: ApiResponse<{ meetingId: string }> = await response.json();
       if (!response.ok || !result.success) throw new Error(result.success ? t("meetingSchedule.updateStatusError", "Failed to update the meeting status.") : result.message);
-      setSelectedMeeting((current) => (current ? { ...current, meeting: { ...current.meeting, status } } : null));
+      if (status === "cancelled") {
+        const cancelledId = selectedMeeting.meeting.id;
+        setCustomers((prev) =>
+          prev.map((cust) => ({
+            ...cust,
+            meetings: (cust.meetings || []).map((m) => (m.id === cancelledId ? { ...m, status: "cancelled" } : m)),
+          }))
+        );
+        setSelectedMeeting(null);
+        setEditingMeeting(false);
+      } else {
+        setSelectedMeeting((current) => (current ? { ...current, meeting: { ...current.meeting, status } } : null));
+      }
       setSlotRefresh((value) => value + 1);
     } catch (cause) {
       setMutationError(cause instanceof Error ? cause.message : t("meetingSchedule.updateStatusError", "Failed to update the meeting status."));
@@ -591,13 +611,31 @@ export default function MeetingSchedulePage() {
   const availableCustomers = customers;
   const todayKey = jakartaDateKey();
 
+  if (loading && customers.length === 0) {
+    return (
+      <div className="space-y-6 pb-12" aria-busy="true">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <PageHeaderSkeleton titleWidth="w-64" subtitleWidth="w-80 max-w-full" />
+          <Skeleton className="h-11 w-full sm:w-44 rounded-xl" />
+        </div>
+        <Skeleton className="h-14 w-full rounded-2xl" />
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+          <Skeleton className="h-10 w-full rounded-xl" />
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="h-14 w-full rounded-lg" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 pb-12">
       {/* Toast Notice for past slot click */}
       {pastSlotNotice && (
-        <div className="fixed top-6 right-6 z-[100] flex items-center gap-2 rounded-xl bg-[#f2fef8] border border-[#a7f3d0] px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#047857] shadow-lg animate-fade-in">
+        <div className="fixed top-4 left-4 right-4 sm:left-auto sm:top-6 sm:right-6 z-[100] flex items-center justify-between gap-2 rounded-xl bg-[#f2fef8] border border-[#a7f3d0] px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#047857] shadow-lg animate-fade-in">
           <span className="text-[#064e3b]">⚠️ {pastSlotNotice}</span>
-          <button type="button" onClick={() => setPastSlotNotice("")} className="ml-2 text-[#047857]/60 hover:text-[#064e3b]">
+          <button type="button" onClick={() => setPastSlotNotice("")} className="ml-2 shrink-0 text-[#047857]/60 hover:text-[#064e3b]">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -615,7 +653,7 @@ export default function MeetingSchedulePage() {
       )}
 
       {/* Header with Title and Create Meeting Button */}
-      <header className="flex flex-wrap items-center justify-between gap-4">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">{t("nav.meetingSchedule", "Meeting Schedule")}</h1>
           <p className="mt-1 text-sm sm:text-base text-slate-500">{t("meetingSchedule.subtitle", "Manage and view scheduled meetings with customers.")}</p>
@@ -630,7 +668,7 @@ export default function MeetingSchedulePage() {
                 : "09:00";
             beginAdd(selectedDateKey >= todayKey ? selectedDateKey : todayKey, firstAvailable);
           }}
-          className="inline-flex items-center gap-2 rounded-xl !bg-[#1565d8] hover:!bg-[#0f52b8] px-5 py-3 text-sm font-semibold !text-white shadow-xs transition-all disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+          className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl !bg-[#1565d8] hover:!bg-[#0f52b8] px-5 py-3 text-sm font-semibold !text-white shadow-xs transition-all disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
         >
           <Plus className="h-4 w-4 text-white" />
           <span>{t("meetingSchedule.createMeeting", "Create Meeting")}</span>
@@ -706,7 +744,7 @@ export default function MeetingSchedulePage() {
         </div>
 
         {/* Right Side: View Mode Switcher */}
-        <div className="flex items-center rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+        <div className="grid grid-cols-3 sm:flex w-full sm:w-auto items-center rounded-xl bg-slate-100 p-1 text-xs font-semibold">
           <button
             type="button"
             onClick={() => setViewMode("day")}
@@ -843,7 +881,8 @@ export default function MeetingSchedulePage() {
                                   key={meeting.id}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setSelectedMeeting({ customer, meeting });
+                                    setSelectedDateKey(dKey);
+                                    setSelectedMeeting({ customer, meeting: { ...meeting, occurrenceDate: dKey } });
                                     setEditingMeeting(false);
                                     setMutationError("");
                                   }}
@@ -1013,6 +1052,7 @@ export default function MeetingSchedulePage() {
               </MeetingField>
               <MeetingField label={t("meetingSchedule.andimaRepresentative", "Andima Representative")} required>
                 <input
+                  maxLength={100}
                   value={form.representative}
                   onChange={(event) => updateForm("representative", event.target.value)}
                   placeholder={t("meetingSchedule.representativePlaceholder", "Representative name")}
@@ -1038,6 +1078,7 @@ export default function MeetingSchedulePage() {
               {form.meetingType === "offline" ? (
                 <MeetingField label={t("meetingSchedule.location", "Location")} required error={fieldErrors.location}>
                   <input
+                    maxLength={150}
                     value={form.location}
                     onChange={(event) => updateForm("location", event.target.value)}
                     placeholder={t("meetingSchedule.enterLocation", "Enter location")}
@@ -1048,6 +1089,7 @@ export default function MeetingSchedulePage() {
                 <MeetingField label={t("meetingSchedule.meetingLink", "Meeting Link")} required error={fieldErrors.meetingLink}>
                   <input
                     type="url"
+                    maxLength={300}
                     value={form.meetingLink}
                     onChange={(event) => updateForm("meetingLink", event.target.value)}
                     placeholder="https://"
@@ -1192,6 +1234,7 @@ export default function MeetingSchedulePage() {
                 </MeetingField>
                 <MeetingField label={t("meetingSchedule.andimaRepresentative", "Andima Representative")} required>
                   <input
+                    maxLength={100}
                     value={form.representative}
                     onChange={(event) => updateForm("representative", event.target.value)}
                     className={inputClass}
@@ -1216,6 +1259,7 @@ export default function MeetingSchedulePage() {
                 {form.meetingType === "offline" ? (
                   <MeetingField label={t("meetingSchedule.location", "Location")} required error={fieldErrors.location}>
                     <input
+                      maxLength={150}
                       value={form.location}
                       onChange={(event) => updateForm("location", event.target.value)}
                       className={`${inputClass} ${fieldErrors.location ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
@@ -1225,6 +1269,7 @@ export default function MeetingSchedulePage() {
                   <MeetingField label={t("meetingSchedule.meetingLink", "Meeting Link")} required error={fieldErrors.meetingLink}>
                     <input
                       type="url"
+                      maxLength={300}
                       value={form.meetingLink}
                       onChange={(event) => updateForm("meetingLink", event.target.value)}
                       className={`${inputClass} ${fieldErrors.meetingLink ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
@@ -1355,9 +1400,11 @@ export default function MeetingSchedulePage() {
                             : "bg-blue-50 text-blue-700"
                         }`}
                       >
-                        <option value="scheduled">Scheduled</option>
-                        <option value="completed">Completed</option>
-                        <option value="cancelled">Canceled</option>
+                        <option value="scheduled">{t("common.scheduled", "Scheduled")}</option>
+                        {isMeetingPast(selectedMeeting.meeting, selectedDateKey) && (
+                          <option value="completed">{t("common.completed", "Completed")}</option>
+                        )}
+                        <option value="cancelled">{t("common.canceled", "Canceled")}</option>
                       </select>
                     )}
                   </dd>
