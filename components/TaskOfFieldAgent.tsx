@@ -1818,9 +1818,8 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
               {loading ? (
                 Array.from({ length: 5 }).map((_, idx) => (
                   <tr key={`task-skeleton-${idx}`} className="animate-pulse border-b border-slate-100">
-                    <td className="py-4 px-4"><div className="h-4 bg-slate-200/70 rounded-md w-28 mx-auto" /></td>
-                    <td className="py-4 px-4"><div className="h-4 bg-slate-200/70 rounded-md w-40 mx-auto" /></td>
-                    <td className="py-4 px-4"><div className="h-4 bg-slate-200/70 rounded-md w-20 mx-auto" /></td>
+                    <td className="py-4 px-4"><div className="h-4 bg-slate-200/70 rounded-md w-36 mx-auto" /></td>
+                    <td className="py-4 px-4"><div className="h-4 bg-slate-200/70 rounded-md w-24 mx-auto" /></td>
                     <td className="py-4 px-4"><div className="h-6 bg-slate-200/70 rounded-full w-24 mx-auto" /></td>
                     <td className="py-4 px-4"><div className="h-4 bg-slate-200/70 rounded-md w-24 mx-auto" /></td>
                     <td className="py-4 px-4"><div className="h-7 bg-slate-200/70 rounded-xl w-24 mx-auto" /></td>

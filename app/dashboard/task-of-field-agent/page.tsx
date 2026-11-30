@@ -6,7 +6,7 @@ import { ManagerGlobalFilterBar } from "@/components/dashboard/ManagerGlobalFilt
 import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
 import TaskOfFieldAgent from "@/components/TaskOfFieldAgent";
 import { supabase } from "@/lib/supabaseClient";
-import { DashboardSkeleton, PageHeaderSkeleton, Skeleton, TableSkeleton } from "@/components/ui/Skeleton";
+import { PageHeaderSkeleton, Skeleton, TablePageSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { FigmaPagination } from "@/components/ui/FigmaPagination";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 
@@ -191,7 +191,7 @@ export default function TaskOfFieldAgentPage() {
   }, [filteredTasks, page, perPage]);
 
   if (isManager === null) {
-    return <DashboardSkeleton rows={4} />;
+    return <TablePageSkeleton columns={5} filters={2} />;
   }
 
   // Jika Sales Executive, tampilkan antarmuka operasional TaskOfFieldAgent A2

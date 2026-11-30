@@ -15,7 +15,7 @@ import {
 import { ManagerGlobalFilterBar } from "@/components/dashboard/ManagerGlobalFilterBar";
 import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
 import InteractionTab from "@/components/InteractionTab";
-import { DashboardSkeleton, PageHeaderSkeleton, Skeleton, TableSkeleton } from "@/components/ui/Skeleton";
+import { PageHeaderSkeleton, Skeleton, TablePageSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { FigmaPagination } from "@/components/ui/FigmaPagination";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 
@@ -238,7 +238,7 @@ export default function RecordConversationPage() {
   };
 
   if (isManager === null) {
-    return <DashboardSkeleton rows={5} />;
+    return <TablePageSkeleton columns={4} filters={2} hasToolbarAction />;
   }
 
   if (!isManager) {
