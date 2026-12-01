@@ -284,6 +284,9 @@ export const en = {
     readOnlyHiddenNotice: "Edit Info and Reassign Agent are hidden for Manager (Read-Only).",
     markOnProgress: "Mark On Progress",
     resolveBackup: "Resolve",
+    managerNotesLabel: "Manager Response / Notes",
+    managerNotesPlaceholder: "Write a response or instructions for the Sales Executive...",
+    saveNote: "Save Response",
   },
   // Record Conversation (Squad A2)
   recordConversation: {
@@ -337,6 +340,8 @@ export const en = {
     previousAwaitingBadge: "Previous: Awaiting Response",
     managerNotesLabel: "MANAGER NOTES & INSTRUCTIONS",
     respondedByLabel: "Responded by:",
+    noManagerNotesYet: "No response or notes from Manager yet.",
+    noAdditionalNotes: "Handled by Manager with no additional notes.",
     modalCreateTitle: "Record Conversation",
     modalCreateSubtitle: "Log WhatsApp threads or meeting documents and declare assistance requirement.",
     selectCustomerLabel: "Select Customer",

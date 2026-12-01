@@ -7,8 +7,11 @@ export const dynamic = 'force-dynamic';
 interface AlertRow {
   id: string;
   conversation_id: string;
+  manager_id?: string | null;
   status: string;
   alerted_at: string | null;
+  manager_notes?: string | null;
+  responded_at?: string | null;
 }
 
 interface ConversationRow {
@@ -70,11 +73,22 @@ export async function GET(request: NextRequest) {
 
   let alertQuery = supabase
     .from('a2_conversation_alerts')
-    .select('id, conversation_id, status, alerted_at')
+    .select('id, conversation_id, manager_id, status, alerted_at, manager_notes, responded_at')
     .order('alerted_at', { ascending: false });
   if (!includeAll) alertQuery = alertQuery.in('status', ['Pending', 'In Progress']);
 
-  const { data: alertData, error: alertError } = await alertQuery;
+  let { data: alertData, error: alertError } = await alertQuery;
+  // Fallback when migration 202612010001 has not been applied yet.
+  if (alertError) {
+    let fallbackQuery = supabase
+      .from('a2_conversation_alerts')
+      .select('id, conversation_id, manager_id, status, alerted_at')
+      .order('alerted_at', { ascending: false });
+    if (!includeAll) fallbackQuery = fallbackQuery.in('status', ['Pending', 'In Progress']);
+    const fallbackRes = await fallbackQuery;
+    alertData = fallbackRes.data as any;
+    alertError = fallbackRes.error;
+  }
   if (alertError) {
     return NextResponse.json({ success: false, error: alertError.message }, { status: 500 });
   }
@@ -97,7 +111,12 @@ export async function GET(request: NextRequest) {
   const conversations = (conversationData || []) as ConversationRow[];
   const conversationMap = new Map(conversations.map((row) => [row.id, row]));
   const customerIds = Array.from(new Set(conversations.map((row) => row.customer_id).filter((id): id is string => Boolean(id))));
-  const employeeIds = Array.from(new Set(conversations.map((row) => row.created_by).filter((id): id is string => Boolean(id))));
+  const employeeIds = Array.from(
+    new Set([
+      ...conversations.map((row) => row.created_by).filter((id): id is string => Boolean(id)),
+      ...alerts.map((row) => row.manager_id).filter((id): id is string => Boolean(id)),
+    ])
+  );
 
   const [companyRes, employeeRes] = await Promise.all([
     customerIds.length > 0
@@ -121,6 +140,9 @@ export async function GET(request: NextRequest) {
       alerted_at: alert.alerted_at,
       company_name: (conversation.customer_id ? companyMap.get(conversation.customer_id) : null) || 'Company',
       sales_name: (conversation.created_by ? employeeMap.get(conversation.created_by) : null) || 'Sales Executive',
+      manager_name: (alert.manager_id ? employeeMap.get(alert.manager_id) : null) || null,
+      manager_notes: alert.manager_notes ?? null,
+      responded_at: alert.responded_at ?? null,
       conversation_date: conversation.conversation_date,
       summary: conversation.summary || '',
     }];
@@ -131,7 +153,7 @@ export async function GET(request: NextRequest) {
 
 /**
  * PATCH /api/record-conversation/alerts
- * Body: { conversationId } atau { id }, plus optional { status } (Pending|In Progress|Reviewed).
+ * Body: { conversationId } atau { id }, plus optional { status, manager_notes }.
  * Default Reviewed. Manager only.
  */
 export async function PATCH(request: NextRequest) {
@@ -148,7 +170,7 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ success: false, error: 'Only a Manager of Customer Success can resolve a need backup.' }, { status: 403 });
   }
 
-  let body: { conversationId?: string; id?: string; status?: string };
+  let body: { conversationId?: string; id?: string; status?: string; manager_notes?: string };
   try {
     body = await request.json();
   } catch {
@@ -165,17 +187,40 @@ export async function PATCH(request: NextRequest) {
   }
 
   const managerId = await resolveManagerId(supabase, { id: scope.user.id, email: scope.email });
-  const updateFields = {
-    status: body.status || 'Reviewed',
+  const trimmedNote = typeof body.manager_notes === 'string' ? body.manager_notes.trim() : undefined;
+  const targetStatus = body.status || 'Reviewed';
+  const updateFields: Record<string, any> = {
+    status: targetStatus,
     manager_id: managerId,
   };
+  if (trimmedNote !== undefined) {
+    updateFields.manager_notes = trimmedNote || null;
+  }
+  if (targetStatus !== 'Pending' || trimmedNote) {
+    updateFields.responded_at = new Date().toISOString();
+  }
 
   let query = supabase.from('a2_conversation_alerts').update(updateFields);
   query = body.conversationId
     ? query.eq('conversation_id', body.conversationId)
     : query.eq('id', body.id as string);
 
-  const { data, error } = await query.select('id, conversation_id, status').maybeSingle();
+  let { data, error } = await query
+    .select('id, conversation_id, status, manager_id, manager_notes, responded_at')
+    .maybeSingle();
+
+  if (error && trimmedNote === undefined) {
+    let fallbackQuery = supabase
+      .from('a2_conversation_alerts')
+      .update({ status: targetStatus, manager_id: managerId });
+    fallbackQuery = body.conversationId
+      ? fallbackQuery.eq('conversation_id', body.conversationId)
+      : fallbackQuery.eq('id', body.id as string);
+    const fallbackRes = await fallbackQuery.select('id, conversation_id, status').maybeSingle();
+    data = fallbackRes.data as any;
+    error = fallbackRes.error;
+  }
+
   if (error) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }

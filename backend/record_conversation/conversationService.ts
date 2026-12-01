@@ -303,21 +303,78 @@ export async function getConversations(options?: {
     });
   });
 
-  // Need-assist alert status lets the UI know whether a ticket is still open.
+  // Need-assist alert status & manager response lets the UI show manager feedback.
   const conversationIds = data.map((item: any) => item.id).filter(Boolean);
-  const alertRes = conversationIds.length > 0
-    ? await db.from('a2_conversation_alerts').select('conversation_id, status').in('conversation_id', conversationIds)
-    : { data: [] as { conversation_id: string; status: string }[] };
-  const alertMap = new Map<string, 'Pending' | 'In Progress' | 'Reviewed'>();
+  let alertRes: { data: any[] | null; error: any } = conversationIds.length > 0
+    ? await db
+        .from('a2_conversation_alerts')
+        .select('conversation_id, status, manager_id, manager_notes, responded_at')
+        .in('conversation_id', conversationIds)
+    : { data: [], error: null };
+  // Fallback when migration 202612010001 has not been applied yet.
+  if (alertRes.error && conversationIds.length > 0) {
+    alertRes = await db
+      .from('a2_conversation_alerts')
+      .select('conversation_id, status, manager_id')
+      .in('conversation_id', conversationIds);
+  }
+
+  const missingManagerIds = Array.from(
+    new Set(
+      (alertRes.data || [])
+        .map((a: any) => a.manager_id)
+        .filter((id: any): id is string => Boolean(id) && !employeeMap.has(String(id)))
+    )
+  );
+  if (missingManagerIds.length > 0) {
+    const { data: mgrData } = await db
+      .from('b2_register')
+      .select('id, full_name, position_id')
+      .in('id', missingManagerIds);
+    const mgrPosIds = Array.from(
+      new Set((mgrData || []).map((m: any) => m.position_id).filter((pid: any) => pid && !positionMap.has(String(pid))))
+    );
+    if (mgrPosIds.length > 0) {
+      const { data: posData } = await db.from('d3_positions').select('id, title').in('id', mgrPosIds);
+      (posData || []).forEach((p: any) => {
+        if (p?.id && p?.title) positionMap.set(String(p.id), String(p.title).trim());
+      });
+    }
+    (mgrData || []).forEach((m: any) => {
+      employeeMap.set(String(m.id), {
+        full_name: m.full_name,
+        role: m.position_id ? positionMap.get(String(m.position_id)) : undefined,
+      });
+    });
+  }
+
+  const alertMap = new Map<
+    string,
+    {
+      status: 'Pending' | 'In Progress' | 'Reviewed';
+      manager_notes: string | null;
+      manager_name: string | null;
+      manager_role: string | null;
+      responded_at: string | null;
+    }
+  >();
   (alertRes.data || []).forEach((alert: any) => {
     const status = alert.status === 'Reviewed' ? 'Reviewed' : alert.status === 'In Progress' ? 'In Progress' : 'Pending';
-    alertMap.set(alert.conversation_id, status);
+    const mgr = alert.manager_id ? employeeMap.get(String(alert.manager_id)) : undefined;
+    alertMap.set(alert.conversation_id, {
+      status,
+      manager_notes: alert.manager_notes ?? null,
+      manager_name: mgr?.full_name || null,
+      manager_role: mgr?.role || null,
+      responded_at: alert.responded_at ?? null,
+    });
   });
 
   // Rows whose company was removed from the Company List are not shown.
   const mappedData = data.filter((item: any) => companyMap.has(item.customer_id)).map((item: any) => {
     const comp = companyMap.get(item.customer_id);
     const emp = employeeMap.get(item.created_by);
+    const alertInfo = alertMap.get(item.id);
     const documentUrls = parseAttachmentUrls(item.attachment_url);
     return {
       id: String(item.id),
@@ -329,7 +386,11 @@ export async function getConversations(options?: {
       conversation_date: item.conversation_date || (item.created_at ? item.created_at.slice(0, 10) : ''),
       summary: item.summary || '',
       need_assistance: Boolean(item.need_assist),
-      alert_status: alertMap.get(item.id) || null,
+      alert_status: alertInfo?.status || null,
+      manager_notes: alertInfo?.manager_notes ?? null,
+      manager_name: alertInfo?.manager_name ?? null,
+      manager_role: alertInfo?.manager_role ?? null,
+      responded_at: alertInfo?.responded_at ?? null,
       urgency_level: item.need_assist ? 'high_priority' : 'standard',
       synced_to_ctrack: true,
       document_urls: documentUrls.length > 0 ? documentUrls : null,

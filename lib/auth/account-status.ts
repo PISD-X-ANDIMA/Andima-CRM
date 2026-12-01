@@ -87,14 +87,12 @@ export async function isRegisterAccountActive(
     } catch (err) {
       console.warn("[isRegisterAccountActive] Failed to read Auth user state:", err);
     }
-  } else if (inlineAuthFlag !== null) {
-    return inlineAuthFlag;
   }
 
-  // Fallback to b2_register.is_active when Auth metadata hasn't been toggled yet.
+  // Fallback to b2_register.is_active when Auth metadata hasn't been toggled or admin client is unavailable.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = (admin || fallbackClient) as any;
-  if (!db) return true;
+  if (!db) return inlineAuthFlag ?? true;
 
   try {
     const { data: byId } = await db

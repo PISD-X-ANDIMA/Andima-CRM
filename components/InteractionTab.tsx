@@ -55,6 +55,10 @@ interface ConversationDisplayItem {
   urgency_level?: string;
   need_assistance?: boolean;
   alert_status?: 'Pending' | 'In Progress' | 'Reviewed' | null;
+  manager_notes?: string | null;
+  manager_name?: string | null;
+  manager_role?: string | null;
+  responded_at?: string | null;
   document_urls?: string[];
   connected_job_numbers?: string[];
   evidence_attachments?: EvidenceAttachmentItem[];
@@ -240,7 +244,7 @@ interface InteractionTabProps {
 }
 
 export default function InteractionTab({ currentUser }: InteractionTabProps = {}) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   // State nama akun aktif & role untuk PIC & Hak Akses
   const [activeUserName, setActiveUserName] = useState<string>(() => {
     if (currentUser?.name && currentUser.name.trim()) return currentUser.name.trim();
@@ -647,6 +651,10 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
             urgency_level: c.urgency_level || 'standard',
             need_assistance: c.need_assistance,
             alert_status: c.alert_status ?? null,
+            manager_notes: c.manager_notes ?? null,
+            manager_name: c.manager_name ?? null,
+            manager_role: c.manager_role ?? null,
+            responded_at: c.responded_at ?? null,
             document_urls: c.document_urls || [],
             connected_job_numbers: displayJob !== '-' ? [displayJob] : [],
             evidence_attachments: attachments,
@@ -1972,7 +1980,10 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                 <div className="border border-slate-200/90 rounded-2xl divide-y divide-slate-100 bg-white overflow-hidden shadow-2xs">
                   {selectedConversation.need_assistance ? (
                     <div
-                      onClick={() => setIsManagerFeedbackModalOpen(true)}
+                      onClick={() => {
+                        setIsDetailModalOpen(false);
+                        setIsManagerFeedbackModalOpen(true);
+                      }}
                       className="p-3.5 flex items-center justify-between bg-blue-50/20 hover:bg-blue-50/60 border-l-4 border-blue-600 transition-all cursor-pointer group"
                     >
                       <div className="flex items-center gap-3">
@@ -2124,14 +2135,28 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-2">
                   {t('recordConversation.resolutionStatusLabel', 'RESOLUTION STATUS')}
                 </span>
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#e6f9ed] text-[#16a34a] border border-[#bbf7d0]">
-                    <span className="text-[10px]">●</span>
-                    <span>{t('recordConversation.respondedBadge', 'Responded / Answered')}</span>
-                  </span>
-                  <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-[#f1f5f9] text-slate-500">
-                    {t('recordConversation.previousAwaitingBadge', 'Previous: Awaiting Response')}
-                  </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedConversation.alert_status === 'Reviewed' ? (
+                    <>
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#e6f9ed] text-[#16a34a] border border-[#bbf7d0]">
+                        <span className="text-[10px]">●</span>
+                        <span>{t('recordConversation.respondedBadge', 'Responded / Answered')}</span>
+                      </span>
+                      <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-[#f1f5f9] text-slate-500">
+                        {t('recordConversation.previousAwaitingBadge', 'Previous: Awaiting Response')}
+                      </span>
+                    </>
+                  ) : selectedConversation.alert_status === 'In Progress' ? (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                      <span className="text-[10px]">●</span>
+                      <span>{t('recordConversation.inProgressByManager', 'Being handled by Manager')}</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                      <span className="text-[10px]">●</span>
+                      <span>{t('recordConversation.waitingManagerResponse', 'Waiting for Manager response')}</span>
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -2141,15 +2166,34 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                   {t('recordConversation.managerNotesLabel', 'MANAGER NOTES & INSTRUCTIONS')}
                 </span>
                 <div className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words bg-[#f8fafc] border border-slate-200/90 rounded-2xl p-4 text-xs text-slate-700 leading-relaxed font-normal shadow-2xs">
-                  {selectedConversation.summary || 'Discussed recent shipment delays. Customer requested schedule adjustment for container #2 and re-verification of documentation at Tanjung Priok Port.'}
+                  {selectedConversation.manager_notes?.trim()
+                    ? selectedConversation.manager_notes
+                    : selectedConversation.alert_status === 'Reviewed'
+                      ? t('recordConversation.noAdditionalNotes', 'Handled by Manager with no additional notes.')
+                      : t('recordConversation.noManagerNotesYet', 'No response or notes from Manager yet.')}
                 </div>
-                <div className="mt-2.5 flex items-center justify-between text-[11px]">
-                  <div className="flex items-center gap-1.5 text-slate-600 font-medium">
-                    <CheckCircle size={14} className="text-blue-600 shrink-0" />
-                    <span>{t('recordConversation.respondedByLabel', 'Responded by:')} <strong className="text-slate-900 font-bold">Mr. Bambang</strong> (Sales Manager)</span>
+                {(selectedConversation.manager_name || selectedConversation.responded_at || selectedConversation.alert_status === 'Reviewed' || selectedConversation.alert_status === 'In Progress') && (
+                  <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-center gap-1.5 text-slate-600 font-medium">
+                      <CheckCircle size={14} className="text-blue-600 shrink-0" />
+                      <span>
+                        {t('recordConversation.respondedByLabel', 'Responded by:')}{' '}
+                        <strong className="text-slate-900 font-bold">
+                          {selectedConversation.manager_name || 'Manager of Customer Success'}
+                        </strong>
+                        {selectedConversation.manager_role ? ` (${selectedConversation.manager_role})` : ''}
+                      </span>
+                    </div>
+                    {selectedConversation.responded_at && (
+                      <span className="text-slate-400 font-normal shrink-0">
+                        {new Date(selectedConversation.responded_at).toLocaleString(
+                          language === 'id' ? 'id-ID' : 'en-GB',
+                          { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }
+                        )}
+                      </span>
+                    )}
                   </div>
-                  <span className="text-slate-400 font-normal">10 Oct 2026, 15:00 WIB</span>
-                </div>
+                )}
               </div>
             </div>
 

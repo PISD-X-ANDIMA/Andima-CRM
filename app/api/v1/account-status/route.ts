@@ -31,8 +31,8 @@ async function resolveScope() {
     return { error: NextResponse.json({ success: false, error: 'Your account is currently inactive.' }, { status: 403 }) };
   }
 
-  if (scope.isManager) return { scope, manageableRoles: ['sales_executive', 'field_agent'] as const };
-  if (scope.role === 'sales_executive') return { scope, manageableRoles: ['field_agent'] as const };
+  if (scope.isManager) return { supabase, scope, manageableRoles: ['sales_executive', 'field_agent'] as const };
+  if (scope.role === 'sales_executive') return { supabase, scope, manageableRoles: ['field_agent'] as const };
 
   return { error: NextResponse.json({ success: false, error: 'Access denied.' }, { status: 403 }) };
 }
@@ -41,7 +41,7 @@ export async function GET() {
   const resolved = await resolveScope();
   if ('error' in resolved) return resolved.error;
 
-  const { manageableRoles } = resolved;
+  const { supabase, manageableRoles } = resolved;
   const scopedRoster = CRM_SHEET_ROSTER.filter((entry) =>
     (manageableRoles as readonly string[]).includes(entry.role)
   );
@@ -50,17 +50,16 @@ export async function GET() {
   const admin = createAdminSupabaseClient();
   const authByEmail = admin ? await listAuthUsersByEmail(admin, rosterEmails) : new Map();
 
-  // Optional best-effort metadata lookup from b2_register (only for employee_id/phone/fallback flag)
+  // Best-effort lookup from b2_register using admin or signed-in server client.
   const regByEmail = new Map<string, any>();
   try {
-    const db = admin || getA3Client();
+    const db = admin || supabase || getA3Client();
     const { data: registers } = await db
       .from('b2_register')
-      .select('id, employee_id, email, phone, is_active')
-      .in('email', Array.from(rosterEmails));
+      .select('id, employee_id, email, phone, is_active');
     for (const row of registers || []) {
       const key = String(row.email || '').trim().toLowerCase();
-      if (key) regByEmail.set(key, row);
+      if (key && rosterEmails.has(key)) regByEmail.set(key, row);
     }
   } catch {
     // Non-fatal: CRM roster + Auth remains authoritative
@@ -111,7 +110,7 @@ export async function PATCH(request: NextRequest) {
   const resolved = await resolveScope();
   if ('error' in resolved) return resolved.error;
 
-  const { manageableRoles } = resolved;
+  const { supabase, manageableRoles } = resolved;
 
   let body: { id?: string; is_active?: boolean };
   try {
@@ -125,35 +124,30 @@ export async function PATCH(request: NextRequest) {
   }
 
   const admin = createAdminSupabaseClient();
-  if (!admin) {
-    return NextResponse.json(
-      { success: false, error: 'Supabase admin client is unavailable to update account status.' },
-      { status: 503 }
-    );
-  }
-
+  const db = admin || supabase;
   const targetKey = body.id.trim().toLowerCase();
   const rosterEmails = new Set(CRM_SHEET_ROSTER.map((entry) => entry.email.toLowerCase()));
-  const authByEmail = await listAuthUsersByEmail(admin, rosterEmails);
+  const authByEmail = admin ? await listAuthUsersByEmail(admin, rosterEmails) : new Map();
 
   // Match roster entry by email, Auth user ID, or b2_register ID
   let matchedAuthUser = Array.from(authByEmail.values()).find(
     (u) => u.id === body.id || String(u.email || '').trim().toLowerCase() === targetKey
   );
 
+  let matchedRegEmail = '';
   if (!matchedAuthUser && !targetKey.includes('@')) {
-    const { data: regMatch } = await admin
+    const { data: regMatch } = await db
       .from('b2_register')
       .select('email')
       .eq('id', body.id)
       .limit(1);
-    const regEmail = String(regMatch?.[0]?.email || '').trim().toLowerCase();
-    if (regEmail) {
-      matchedAuthUser = authByEmail.get(regEmail);
+    matchedRegEmail = String(regMatch?.[0]?.email || '').trim().toLowerCase();
+    if (matchedRegEmail) {
+      matchedAuthUser = authByEmail.get(matchedRegEmail);
     }
   }
 
-  const resolvedEmail = String(matchedAuthUser?.email || targetKey).trim().toLowerCase();
+  const resolvedEmail = String(matchedAuthUser?.email || matchedRegEmail || targetKey).trim().toLowerCase();
   const targetEntry = CRM_SHEET_ROSTER.find((entry) => entry.email.toLowerCase() === resolvedEmail);
 
   if (!targetEntry) {
@@ -167,48 +161,82 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
-  if (!matchedAuthUser) {
+  if (admin && !matchedAuthUser) {
     matchedAuthUser = authByEmail.get(targetEntry.email.toLowerCase());
   }
 
-  if (!matchedAuthUser) {
-    return NextResponse.json(
-      { success: false, error: `Auth account not found in Supabase Auth for ${targetEntry.email}.` },
-      { status: 404 }
+  if (admin && matchedAuthUser) {
+    const nextMetadata = {
+      ...(matchedAuthUser.app_metadata || {}),
+      crm_is_active: body.is_active,
+    };
+    let { data: updatedAuth, error: authUpdateError } = await admin.auth.admin.updateUserById(
+      matchedAuthUser.id,
+      {
+        ban_duration: body.is_active ? 'none' : '876000h',
+        app_metadata: nextMetadata,
+      }
     );
-  }
 
-  const { data: updatedAuth, error: authUpdateError } = await admin.auth.admin.updateUserById(
-    matchedAuthUser.id,
-    {
-      ban_duration: body.is_active ? 'none' : '876000h',
-      app_metadata: {
-        ...(matchedAuthUser.app_metadata || {}),
-        crm_is_active: body.is_active,
-      },
+    // Some GoTrue configurations reject long ban_duration strings; fall back to app_metadata flag.
+    if (authUpdateError && !body.is_active) {
+      const retry = await admin.auth.admin.updateUserById(matchedAuthUser.id, {
+        app_metadata: nextMetadata,
+      });
+      updatedAuth = retry.data;
+      authUpdateError = retry.error;
     }
-  );
 
-  if (authUpdateError) {
-    return NextResponse.json({ success: false, error: authUpdateError.message }, { status: 500 });
+    if (authUpdateError) {
+      return NextResponse.json({ success: false, error: authUpdateError.message }, { status: 500 });
+    }
+
+    // Best-effort sync to b2_register if a matching row already exists (never create rows).
+    try {
+      await admin
+        .from('b2_register')
+        .update({ is_active: body.is_active })
+        .ilike('email', targetEntry.email);
+    } catch {
+      // Non-fatal
+    }
+
+    return NextResponse.json({
+      success: true,
+      data: {
+        id: updatedAuth.user?.id || matchedAuthUser.id,
+        full_name: targetEntry.name,
+        is_active: body.is_active,
+      },
+    });
   }
 
-  // Best-effort sync to b2_register if a matching row already exists (never create rows).
-  try {
-    await admin
-      .from('b2_register')
-      .update({ is_active: body.is_active })
-      .ilike('email', targetEntry.email);
-  } catch {
-    // Non-fatal
+  // Fallback: update b2_register directly when Auth user is absent or service-role key is unset locally.
+  const { data: regUpdated, error: regUpdateError } = await db
+    .from('b2_register')
+    .update({ is_active: body.is_active })
+    .ilike('email', targetEntry.email)
+    .select('id, full_name, is_active')
+    .maybeSingle();
+
+  if (regUpdated) {
+    return NextResponse.json({
+      success: true,
+      data: {
+        id: regUpdated.id,
+        full_name: targetEntry.name,
+        is_active: body.is_active,
+      },
+    });
   }
 
-  return NextResponse.json({
-    success: true,
-    data: {
-      id: updatedAuth.user?.id || matchedAuthUser.id,
-      full_name: targetEntry.name,
-      is_active: body.is_active,
+  return NextResponse.json(
+    {
+      success: false,
+      error: !admin
+        ? 'SUPABASE_SERVICE_ROLE_KEY is missing on the server and b2_register could not be updated.'
+        : regUpdateError?.message || `Auth account not found in Supabase Auth for ${targetEntry.email}.`,
     },
-  });
+    { status: !admin ? 503 : regUpdateError ? 500 : 404 }
+  );
 }

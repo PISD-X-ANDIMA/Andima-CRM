@@ -34,6 +34,8 @@ interface ConversationRecord {
   attachmentName?: string;
   alertId?: string;
   backupStatus?: BackupStatus;
+  managerNotes?: string | null;
+  respondedAt?: string | null;
 }
 
 function renderSourceBadge(source: ConversationRecord["source"]) {
@@ -80,6 +82,7 @@ export default function RecordConversationPage() {
   const [backupFilter, setBackupFilter] = useState<"all" | "need">("all");
   const [search, setSearch] = useState("");
   const [selectedRecord, setSelectedRecord] = useState<ConversationRecord | null>(null);
+  const [managerNoteInput, setManagerNoteInput] = useState("");
   const [updatingAlertId, setUpdatingAlertId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
@@ -116,6 +119,7 @@ export default function RecordConversationPage() {
         );
         if (found) {
           setSelectedRecord(found);
+          setManagerNoteInput(found.managerNotes || "");
         }
       }
     } catch {
@@ -132,7 +136,7 @@ export default function RecordConversationPage() {
           fetch("/api/record-conversation/conversations?limit=500", { cache: "no-store" })
             .then((res) => res.json())
             .catch(() => ({ success: false, data: [] })),
-          fetch("/api/record-conversation/alerts", { cache: "no-store" })
+          fetch("/api/record-conversation/alerts?status=all", { cache: "no-store" })
             .then((res) => res.json())
             .catch(() => ({ items: [] })),
         ]);
@@ -140,10 +144,18 @@ export default function RecordConversationPage() {
         if (!active) return;
 
         const rows = Array.isArray(convRes?.data) ? convRes.data : [];
-        const backupByConversation = new Map<string, { id: string; status: BackupStatus }>(
+        const backupByConversation = new Map<
+          string,
+          { id: string; status: BackupStatus; managerNotes: string | null; respondedAt: string | null }
+        >(
           (alertsRes?.items || []).map((item: any) => [
             String(item.conversation_id),
-            { id: String(item.id), status: item.status as BackupStatus },
+            {
+              id: String(item.id),
+              status: item.status as BackupStatus,
+              managerNotes: item.manager_notes ?? null,
+              respondedAt: item.responded_at ?? null,
+            },
           ])
         );
 
@@ -168,6 +180,8 @@ export default function RecordConversationPage() {
               attachmentName,
               alertId: alertInfo?.id,
               backupStatus: alertStatus,
+              managerNotes: alertInfo?.managerNotes ?? c.manager_notes ?? null,
+              respondedAt: alertInfo?.respondedAt ?? c.responded_at ?? null,
             };
           })
         );
@@ -222,14 +236,24 @@ export default function RecordConversationPage() {
       const response = await fetch("/api/record-conversation/alerts", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: record.alertId, status }),
+        body: JSON.stringify({ id: record.alertId, status, manager_notes: managerNoteInput }),
       });
       const result = await response.json();
       if (!result?.success) throw new Error(result?.error || "Failed to update status");
+      const savedNotes = result.data?.manager_notes ?? (managerNoteInput.trim() || null);
+      const savedAt = result.data?.responded_at ?? new Date().toISOString();
       setConversations((prev) =>
-        prev.map((item) => (item.alertId === record.alertId ? { ...item, backupStatus: status } : item))
+        prev.map((item) =>
+          item.alertId === record.alertId
+            ? { ...item, backupStatus: status, managerNotes: savedNotes, respondedAt: savedAt }
+            : item
+        )
       );
-      setSelectedRecord((prev) => (prev && prev.alertId === record.alertId ? { ...prev, backupStatus: status } : prev));
+      setSelectedRecord((prev) =>
+        prev && prev.alertId === record.alertId
+          ? { ...prev, backupStatus: status, managerNotes: savedNotes, respondedAt: savedAt }
+          : prev
+      );
     } catch (err) {
       alert(err instanceof Error ? err.message : String(err));
     } finally {
@@ -386,7 +410,10 @@ export default function RecordConversationPage() {
                       <td className="px-5 py-4 text-center whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => setSelectedRecord(r)}
+                          onClick={() => {
+                            setSelectedRecord(r);
+                            setManagerNoteInput(r.managerNotes || "");
+                          }}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-[#2563eb] transition-colors hover:bg-blue-50/60"
                         >
                           <Eye className="h-4 w-4" /> {t("common.seeMore", "See more")}
@@ -471,26 +498,41 @@ export default function RecordConversationPage() {
               </div>
 
               {selectedRecord.alertId && (
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    {t("manager.backupStatus", "Backup Status")}
-                  </p>
-                  <p className="mt-1">
-                    {selectedRecord.backupStatus === "Pending" ? (
-                      <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
-                        {t("manager.needBackup", "Need Backup")}
-                      </span>
-                    ) : selectedRecord.backupStatus === "In Progress" ? (
-                      <span className="rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-800">
-                        {t("manager.onProgress", "On Progress")}
-                      </span>
-                    ) : (
-                      <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
-                        {t("manager.reviewed", "Reviewed")}
-                      </span>
-                    )}
-                  </p>
-                </div>
+                <>
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      {t("manager.backupStatus", "Backup Status")}
+                    </p>
+                    <p className="mt-1">
+                      {selectedRecord.backupStatus === "Pending" ? (
+                        <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
+                          {t("manager.needBackup", "Need Backup")}
+                        </span>
+                      ) : selectedRecord.backupStatus === "In Progress" ? (
+                        <span className="rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-800">
+                          {t("manager.onProgress", "On Progress")}
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
+                          {t("manager.reviewed", "Reviewed")}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      {t("manager.managerNotesLabel", "Manager Response / Notes")}
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={managerNoteInput}
+                      onChange={(e) => setManagerNoteInput(e.target.value)}
+                      placeholder={t("manager.managerNotesPlaceholder", "Write a response or instructions for the Sales Executive...")}
+                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-hidden"
+                    />
+                  </div>
+                </>
               )}
 
               {selectedRecord.attachmentName && (
@@ -538,6 +580,18 @@ export default function RecordConversationPage() {
                   className="rounded-lg border border-emerald-200 bg-emerald-50 px-5 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-60"
                 >
                   {t("manager.resolveBackup", "Resolve")}
+                </button>
+              )}
+              {selectedRecord.alertId && selectedRecord.backupStatus === "Reviewed" && (
+                <button
+                  type="button"
+                  onClick={() => updateBackupStatus(selectedRecord, "Reviewed")}
+                  disabled={updatingAlertId === selectedRecord.alertId}
+                  className="rounded-lg border border-blue-200 bg-blue-50 px-5 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-60"
+                >
+                  {updatingAlertId === selectedRecord.alertId
+                    ? t("common.saving", "Saving...")
+                    : t("manager.saveNote", "Save Response")}
                 </button>
               )}
               <button
