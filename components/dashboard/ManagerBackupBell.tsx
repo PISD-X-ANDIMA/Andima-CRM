@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Bell } from "lucide-react";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { useLanguage } from "@/lib/i18n/LanguageContext";
 
 interface BackupAlertItem {
   id: string;
@@ -179,6 +180,8 @@ export function ManagerBackupBell() {
 
   if (!viewerRole) return null;
 
+  const { language } = useLanguage();
+  const isId = language === "id";
   const isSales = viewerRole === "sales";
 
   return (
@@ -205,12 +208,16 @@ export function ManagerBackupBell() {
               <span className="text-xs font-bold text-slate-900">Need Assistance</span>
               {!isLoading && unreadCount > 0 && (
                 <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold leading-none text-white">
-                  {unreadCount} unread
+                  {unreadCount} {isId ? "belum dibaca" : "unread"}
                 </span>
               )}
             </div>
             <span className="text-[11px] font-medium text-slate-500">
-              {isLoading ? "Loading..." : isSales ? `${awaitingCount} awaiting` : `${totalCount} open`}
+              {isLoading
+                ? isId ? "Memuat..." : "Loading..."
+                : isSales
+                  ? `${awaitingCount} ${isId ? "menunggu" : "awaiting"}`
+                  : `${totalCount} ${isId ? "terbuka" : "open"}`}
             </span>
           </div>
 
@@ -220,17 +227,21 @@ export function ManagerBackupBell() {
             </div>
           ) : loadFailed ? (
             <div className="px-4 py-6 text-center">
-              <p className="text-xs text-slate-600">Failed to load Need Assistance notifications.</p>
+              <p className="text-xs text-slate-600">
+                {isId ? "Gagal memuat notifikasi Need Assistance." : "Failed to load Need Assistance notifications."}
+              </p>
               <button
                 type="button"
                 onClick={() => { setIsLoading(true); void load(); }}
                 className="mt-2 cursor-pointer rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
               >
-                Try again
+                {isId ? "Coba lagi" : "Try again"}
               </button>
             </div>
           ) : totalCount === 0 ? (
-            <p className="px-4 py-6 text-center text-xs text-slate-500">No need assistance notifications.</p>
+            <p className="px-4 py-6 text-center text-xs text-slate-500">
+              {isId ? "Tidak ada notifikasi Need Assistance." : "No need assistance notifications."}
+            </p>
           ) : (
             <ul className="max-h-96 overflow-y-auto divide-y divide-slate-100">
               {enrichedItems.map((item) => {
@@ -276,17 +287,17 @@ export function ManagerBackupBell() {
                             {isResponded ? (
                               <span className="inline-flex items-center gap-1 rounded-full border border-[#bbf7d0] bg-[#e6f9ed] px-2 py-0.5 text-[10px] font-semibold text-[#16a34a]">
                                 <span>●</span>
-                                <span>Responded</span>
+                                <span>{isId ? "Sudah Direspons" : "Responded"}</span>
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
                                 <span>●</span>
-                                <span>Awaiting Response</span>
+                                <span>{isId ? "Menunggu Respons" : "Awaiting Response"}</span>
                               </span>
                             )}
                             {isResponded && item.manager_name && (
                               <span className="truncate text-[10px] text-slate-400">
-                                by {item.manager_name}
+                                {isId ? `oleh ${item.manager_name}` : `by ${item.manager_name}`}
                               </span>
                             )}
                           </div>
@@ -321,7 +332,7 @@ export function ManagerBackupBell() {
               onClick={() => setIsOpen(false)}
               className="block border-t border-slate-100 px-4 py-2.5 text-center text-xs font-semibold text-blue-600 transition-colors hover:bg-blue-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"
             >
-              Open all need assistance
+              {isId ? "Buka semua Need Assistance" : "Open all need assistance"}
             </Link>
           )}
         </div>
