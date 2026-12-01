@@ -3,6 +3,7 @@ import { getFieldAgentTasks, saveFieldTaskNote } from '@/backend/record_conversa
 import { getCompanyScope } from '@/lib/services/access-scope';
 import { createAdminSupabaseClient, createServerSupabaseClient } from '@/lib/supabase/server';
 import { getA3WriteClient } from '@/lib/a3';
+import { getCurrentUserScope } from '@/lib/auth/roles';
 import { prisma } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
@@ -32,7 +33,23 @@ export async function GET() {
       serverSupabase ||
       undefined;
     // Managers see every task; a sales executive only sees their own companies.
-    const tasks = await getFieldAgentTasks(scope.isManager ? null : scope.companyIds, dbClient);
+    let tasks = await getFieldAgentTasks(scope.isManager ? null : scope.companyIds, dbClient);
+    if (!scope.isManager) {
+      // Sales juga dibatasi ke task milik field agent di bawahnya (a3_field_agent_sales).
+      const userSupabase = await createServerSupabaseClient();
+      const userScope = userSupabase ? await getCurrentUserScope(userSupabase) : null;
+      if (userScope?.role === 'sales_executive') {
+        const mappings = await prisma.a3_field_agent_sales.findMany({
+          where: { sales_id: userScope.user.id },
+          select: { field_agent_id: true },
+        });
+        const allowedAgentIds = new Set(mappings.map((row) => row.field_agent_id));
+        // Task tanpa agen tetap tampil agar sales masih bisa menugaskan.
+        tasks = (tasks ?? []).filter(
+          (task: any) => !task.field_agent_id || allowedAgentIds.has(task.field_agent_id)
+        );
+      }
+    }
     const response = NextResponse.json({ success: true, data: tasks ?? [] });
     response.headers.set('Cache-Control', 'private, no-cache, must-revalidate');
     return response;
