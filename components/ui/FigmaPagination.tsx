@@ -160,7 +160,7 @@ export function FigmaPagination({
 
       {/* Right: Page navigation capsule with ellipsis & jump input */}
       <nav
-        className="flex max-w-full overflow-x-auto items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs"
+        className="relative flex max-w-full flex-wrap items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-1 shadow-2xs"
         aria-label="Page navigation"
       >
         <button
@@ -180,15 +180,17 @@ export function FigmaPagination({
                 <form
                   key={token}
                   onSubmit={handleJumpSubmit}
-                  className="inline-flex items-center gap-1 px-1"
+                  className="relative inline-flex items-center gap-1 px-1"
                 >
+                  <span className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-white shadow-md">
+                    Type a page number (1–{totalPages})
+                  </span>
                   <input
                     ref={jumpInputRef}
-                    type="number"
-                    min={1}
-                    max={totalPages}
+                    type="text"
+                    inputMode="numeric"
                     value={jumpInput}
-                    onChange={(e) => setJumpInput(e.target.value)}
+                    onChange={(e) => setJumpInput(e.target.value.replace(/\D/g, ""))}
                     onKeyDown={(e) => {
                       if (e.key === "Escape") {
                         setActiveEllipsis(null);
@@ -198,7 +200,7 @@ export function FigmaPagination({
                     placeholder={`1–${totalPages}`}
                     title={`Type a page number (1–${totalPages})`}
                     aria-label={`Type a page number (1–${totalPages})`}
-                    className="h-6 w-12 rounded-md border border-blue-400 bg-white px-1.5 text-center text-[11px] font-medium text-slate-800 outline-none focus:ring-1 focus:ring-blue-500"
+                    className="h-6 w-12 rounded-md border border-blue-400 bg-white px-1.5 text-center text-[12px] font-medium text-slate-800 outline-none focus:ring-1 focus:ring-blue-500"
                   />
                   <button
                     type="submit"
