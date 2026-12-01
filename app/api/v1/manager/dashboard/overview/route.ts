@@ -153,7 +153,7 @@ export async function GET(_request: NextRequest) {
       executive_name: compOwnerMap.get(c.customer_id) || regNameMap.get(c.sales_pic_id) || regNameMap.get(c.created_by) || c.sales_executive || c.created_by || "Sales Executive",
       meeting_date: c.conversation_date || c.meeting_date || c.date || "-",
       meeting_time: c.conversation_time || c.meeting_time || c.time || "-",
-      badge: "Need backup",
+      badge: "Need Assistance",
     }));
 
     return createSuccessResponse({
