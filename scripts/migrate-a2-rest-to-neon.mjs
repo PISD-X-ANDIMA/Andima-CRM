@@ -34,7 +34,7 @@ const TABLES = [
   },
   {
     name: 'a2_conversation_alerts',
-    columns: ['id', 'conversation_id', 'manager_id', 'status', 'alerted_at'],
+    columns: ['id', 'conversation_id', 'manager_id', 'status', 'alerted_at', 'manager_notes', 'responded_at', 'is_read'],
   },
   {
     name: 'a2_field_task_notes',
@@ -63,8 +63,14 @@ CREATE TABLE IF NOT EXISTS "a2_conversation_alerts" (
     "manager_id" UUID,
     "status" TEXT NOT NULL DEFAULT 'Pending',
     "alerted_at" TIMESTAMPTZ(6) NOT NULL DEFAULT timezone('utc'::text, now()),
+    "manager_notes" TEXT,
+    "responded_at" TIMESTAMPTZ(6),
+    "is_read" BOOLEAN NOT NULL DEFAULT false,
     CONSTRAINT "a2_conversation_alerts_pkey" PRIMARY KEY ("id")
 );
+ALTER TABLE "a2_conversation_alerts" ADD COLUMN IF NOT EXISTS "manager_notes" TEXT;
+ALTER TABLE "a2_conversation_alerts" ADD COLUMN IF NOT EXISTS "responded_at" TIMESTAMPTZ(6);
+ALTER TABLE "a2_conversation_alerts" ADD COLUMN IF NOT EXISTS "is_read" BOOLEAN NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS "a2_field_task_notes" (
     "id" UUID NOT NULL DEFAULT gen_random_uuid(),
     "task_id" UUID NOT NULL,

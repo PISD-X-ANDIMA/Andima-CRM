@@ -8,7 +8,6 @@ import {
   Lock, Shield, User, RefreshCw, Building2, Truck, Box, Tag, AlertCircle,
   ExternalLink, Image as ImageIcon, MessageCircle
 } from 'lucide-react';
-import { submitNeedBackup } from '@/backend/record_conversation/worksheetService';
 import { useEscapeKey } from '@/lib/hooks/useEscapeKey';
 import { FigmaPagination } from '@/components/ui/FigmaPagination';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
@@ -1173,17 +1172,22 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       });
       saveTasks(updated);
 
-      // Asynchronously log to Supabase if connected
-      submitNeedBackup({
-        taskId: backupModalTask.id,
-        jobNumber: backupModalTask.job_number,
-        customerName: backupModalTask.customer_name,
-        category: backupCategory,
-        priority: backupPriority === 'urgent' ? 'High / Urgent' : 'Normal',
-        description: note,
-        requestedBy: activeUserName
+      // Kirim tiket Need Backup ke API server (tabel A2 di Neon).
+      fetch('/api/record-conversation/backup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          taskId: backupModalTask.id,
+          jobNumber: backupModalTask.job_number,
+          customerName: backupModalTask.customer_name,
+          customerId: backupModalTask.customer_id,
+          category: backupCategory,
+          priority: backupPriority === 'urgent' ? 'High / Urgent' : 'Normal',
+          description: note,
+          requestedBy: activeUserName,
+        }),
       }).catch((err) => {
-        console.error('Supabase backup submission:', err);
+        console.error('Need backup submission:', err);
       });
 
       fetch('/api/record-conversation/tasks', {

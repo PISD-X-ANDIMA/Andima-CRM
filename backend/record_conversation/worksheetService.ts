@@ -1,4 +1,6 @@
 import { supabase } from './supabaseClient';
+import { prisma } from '@/lib/prisma';
+import { toIsoString } from '@/lib/prisma-helpers';
 import {
   WorksheetItem,
   PaginatedResult,
@@ -53,19 +55,24 @@ export async function getWorksheets(options?: {
   const jobIds = tasks.map((t: any) => t.job_id).filter(Boolean);
   const agentIds = tasks.map((t: any) => t.field_agent_id).filter(Boolean);
 
-  const [jobsRes, usersRes] = await Promise.all([
+  const [jobsRes, users] = await Promise.all([
     jobIds.length > 0 ? (supabase as any).from('corp_jobs').select('id, job_number, customer_id').in('id', jobIds) : Promise.resolve({ data: [] }),
-    agentIds.length > 0 ? (supabase as any).from('b2_register').select('id, full_name').in('id', agentIds) : Promise.resolve({ data: [] }),
+    agentIds.length > 0
+      ? prisma.b2_register.findMany({ where: { id: { in: agentIds } }, select: { id: true, full_name: true } })
+      : Promise.resolve([]),
   ]);
 
   const jobMap = new Map<string, any>((jobsRes.data || []).map((j: any) => [j.id, j]));
-  const userMap = new Map<string, any>((usersRes.data || []).map((u: any) => [u.id, u.full_name]));
+  const userMap = new Map<string, any>((users || []).map((u) => [u.id, u.full_name]));
 
   const custIds = (jobsRes.data || []).map((j: any) => j.customer_id).filter(Boolean);
-  const { data: custs } = custIds.length > 0
-    ? await (supabase as any).from('a1_customers').select('id, company_name, created_by_name').in('id', custIds)
-    : { data: [] };
-  const custMap = new Map<string, any>((custs || []).map((c: any) => [c.id, c]));
+  const custs = custIds.length > 0
+    ? await prisma.a1_customers.findMany({
+        where: { id: { in: custIds } },
+        select: { id: true, company_name: true, created_by_name: true },
+      })
+    : [];
+  const custMap = new Map<string, any>((custs || []).map((c) => [c.id, c]));
 
   const total = count || 0;
   const totalPages = Math.ceil(total / limit) || 1;
@@ -121,12 +128,12 @@ export async function getWorksheetDetail(worksheetId: number | string, visibleCo
 
   if (wsError || !t) return null;
 
-  const [jobRes, agentRes, docsRes, handoverRes, notesRes] = await Promise.all([
+  const [jobRes, agent, docsRes, handoverRes, latestNote] = await Promise.all([
     t.job_id ? (supabase as any).from('corp_jobs').select('id, job_number, customer_id, origin, destination, job_type').eq('id', t.job_id).maybeSingle() : Promise.resolve({ data: null }),
-    t.field_agent_id ? (supabase as any).from('b2_register').select('id, full_name').eq('id', t.field_agent_id).maybeSingle() : Promise.resolve({ data: null }),
+    t.field_agent_id ? prisma.b2_register.findUnique({ where: { id: t.field_agent_id }, select: { full_name: true } }) : Promise.resolve(null),
     (supabase as any).from('a3_task_documents').select('*').eq('task_id', t.id),
     (supabase as any).from('a3_task_handovers').select('*').eq('task_id', t.id).maybeSingle(),
-    (supabase as any).from('a2_field_task_notes').select('*').eq('task_id', t.id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+    t.id ? prisma.a2_field_task_notes.findFirst({ where: { task_id: String(t.id) }, orderBy: { created_at: 'desc' } }) : Promise.resolve(null),
   ]);
 
   const job = jobRes.data;
@@ -137,17 +144,19 @@ export async function getWorksheetDetail(worksheetId: number | string, visibleCo
   let companyName = '-';
   let salesPicName = 'Sales Executive';
   if (job?.customer_id) {
-    const { data: cust } = await (supabase as any).from('a1_customers').select('company_name, created_by_name').eq('id', job.customer_id).maybeSingle();
+    const cust = await prisma.a1_customers.findUnique({
+      where: { id: job.customer_id },
+      select: { company_name: true, created_by_name: true },
+    });
     if (cust) {
       companyName = cust.company_name;
       salesPicName = cust.created_by_name || salesPicName;
     }
   }
 
-  const agentName = String(agentRes.data?.full_name || 'Field Agent');
+  const agentName = String(agent?.full_name || 'Field Agent');
   const initials = agentName.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase() || 'FA';
   const handover = handoverRes.data;
-  const latestNote = notesRes.data;
 
   return {
     worksheet_id: t.id,
@@ -205,16 +214,23 @@ export async function getFieldAgentTasks(
     const jobIds = tasks.map((t: any) => t.job_id).filter(Boolean);
     const agentIds = tasks.map((t: any) => t.field_agent_id).filter(Boolean);
 
-    const [jobsRes, usersRes, handoversRes, docsRes, notesRes] = await Promise.all([
+    const [jobsRes, users, handoversRes, docsRes, notes] = await Promise.all([
       jobIds.length > 0 ? db.from('corp_jobs').select('id, job_number, customer_id, origin, destination, job_type').in('id', jobIds) : Promise.resolve({ data: [] }),
-      agentIds.length > 0 ? db.from('b2_register').select('id, full_name').in('id', agentIds) : Promise.resolve({ data: [] }),
+      agentIds.length > 0
+        ? prisma.b2_register.findMany({ where: { id: { in: agentIds } }, select: { id: true, full_name: true } })
+        : Promise.resolve([]),
       taskIds.length > 0 ? db.from('a3_task_handovers').select('*').in('task_id', taskIds) : Promise.resolve({ data: [] }),
       taskIds.length > 0 ? db.from('a3_task_documents').select('*').in('task_id', taskIds) : Promise.resolve({ data: [] }),
-      taskIds.length > 0 ? db.from('a2_field_task_notes').select('*').in('task_id', taskIds).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
+      taskIds.length > 0
+        ? prisma.a2_field_task_notes.findMany({
+            where: { task_id: { in: taskIds } },
+            orderBy: { created_at: 'desc' },
+          })
+        : Promise.resolve([]),
     ]);
 
     const jobMap = new Map<string, any>((jobsRes.data || []).map((j: any) => [j.id, j]));
-    const userMap = new Map<string, any>((usersRes.data || []).map((u: any) => [u.id, u.full_name]));
+    const userMap = new Map<string, any>((users || []).map((u) => [u.id, u.full_name]));
     const handoverMap = new Map<string, any>((handoversRes.data || []).map((h: any) => [h.task_id, h]));
 
     const docsByTask = new Map<string, any[]>();
@@ -225,15 +241,20 @@ export async function getFieldAgentTasks(
     });
 
     const latestNoteMap = new Map<string, any>();
-    (notesRes.data || []).forEach((n: any) => {
+    (notes || []).forEach((n) => {
       if (!latestNoteMap.has(n.task_id)) {
         latestNoteMap.set(n.task_id, n);
       }
     });
 
     const custIds = (jobsRes.data || []).map((j: any) => j.customer_id).filter(Boolean);
-    const { data: custs } = custIds.length > 0 ? await db.from('a1_customers').select('id, company_name, created_by_name').in('id', custIds) : { data: [] };
-    const custMap = new Map<string, any>((custs || []).map((c: any) => [c.id, c]));
+    const custs = custIds.length > 0
+      ? await prisma.a1_customers.findMany({
+          where: { id: { in: custIds } },
+          select: { id: true, company_name: true, created_by_name: true },
+        })
+      : [];
+    const custMap = new Map<string, any>((custs || []).map((c) => [c.id, c]));
 
     const allowedCompanyIds = Array.isArray(visibleCompanyIds) ? new Set(visibleCompanyIds) : null;
 
@@ -280,7 +301,7 @@ export async function getFieldAgentTasks(
           result_photos: photoDocs.map((p: any) => p.file_url),
           result_docs: regularDocs.map((d: any) => ({ name: d.doc_type, size: 'PDF', url: d.file_url })),
           notes: latestNote?.notes || undefined,
-          notes_timestamp: latestNote?.created_at || undefined,
+          notes_timestamp: toIsoString(latestNote?.created_at) || undefined,
           notes_author: latestNote?.sales_id ? userMap.get(latestNote.sales_id) || 'Sales Executive' : 'Sales Executive',
           notes_role: 'Sales Executive',
         };
@@ -300,10 +321,8 @@ export async function saveFieldTaskNote(payload: {
   notes: string;
   salesId?: string | null;
   salesName?: string | null;
-  client?: any;
 }): Promise<{ success: boolean; data?: any; error?: string }> {
   try {
-    const db = payload.client || (supabase as any);
     const cleanId = payload.taskId.replace(/^tsk-/, '');
     const trimmed = payload.notes.trim();
     if (!trimmed) {
@@ -320,32 +339,22 @@ export async function saveFieldTaskNote(payload: {
 
     let salesUuid = payload.salesId || null;
     if (!salesUuid && payload.salesName) {
-      const { data: userMatch } = await db
-        .from('b2_register')
-        .select('id')
-        .ilike('full_name', `%${payload.salesName.trim()}%`)
-        .limit(1)
-        .maybeSingle();
+      const userMatch = await prisma.b2_register.findFirst({
+        where: { full_name: { contains: payload.salesName.trim(), mode: 'insensitive' } },
+        select: { id: true },
+      });
       if (userMatch?.id) salesUuid = userMatch.id;
     }
 
-    const { data, error } = await db
-      .from('a2_field_task_notes')
-      .insert({
+    const data = await prisma.a2_field_task_notes.create({
+      data: {
         task_id: cleanId,
         sales_id: salesUuid,
         notes: trimmed,
-        created_at: new Date().toISOString(),
-      })
-      .select()
-      .single();
+      },
+    });
 
-    if (error) {
-      console.error('Error inserting into a2_field_task_notes:', error);
-      return { success: false, error: error.message };
-    }
-
-    return { success: true, data };
+    return { success: true, data: { ...data, created_at: toIsoString(data.created_at) } };
   } catch (err: any) {
     console.error('Unexpected error in saveFieldTaskNote:', err);
     return { success: false, error: err.message || 'Gagal menyimpan catatan lapangan.' };
@@ -353,63 +362,67 @@ export async function saveFieldTaskNote(payload: {
 }
 
 /**
- * Menyimpan tiket Need Backup ke tabel a2_record_conversations di Supabase
+ * Menyimpan tiket Need Backup ke tabel a2_record_conversations di Neon
  */
 export async function submitNeedBackup(payload: {
   taskId: string;
   jobNumber: string;
   customerName: string;
+  customerId?: string | null;
   category: string;
   priority: 'Normal' | 'High / Urgent';
   description: string;
   requestedBy: string;
 }) {
   try {
-    const { data, error } = await (supabase as any)
-      .from('a2_record_conversations')
-      .insert([
-        {
-          channel: payload.category || 'Ticket',
-          summary: payload.description,
-          need_assist: true,
-          created_at: new Date().toISOString(),
-        }
-      ]);
-    return { data, error };
+    let customerId = payload.customerId || null;
+    if (!customerId) {
+      const { data: job } = await (supabase as any)
+        .from('corp_jobs')
+        .select('customer_id')
+        .eq('job_number', payload.jobNumber)
+        .maybeSingle();
+      customerId = job?.customer_id || null;
+    }
+    if (!customerId) throw new Error('Customer untuk tugas ini tidak ditemukan.');
+
+    const data = await prisma.a2_record_conversations.create({
+      data: {
+        customer_id: customerId,
+        channel: payload.category || 'Ticket',
+        summary: payload.description,
+        need_assist: true,
+      },
+    });
+    return { data: { ...data, created_at: toIsoString(data.created_at) }, error: null };
   } catch (err) {
     return { data: null, error: err };
   }
 }
 
 /**
- * Mengambil tiket Need Backup dari tabel a2_record_conversations di Supabase (need_assist = true)
+ * Mengambil tiket Need Backup dari tabel a2_record_conversations di Neon (need_assist = true)
  */
 export async function getNeedBackupTickets(): Promise<NeedBackupTicket[] | null> {
   try {
-    const [{ data, error }, { data: companies }, { data: users }, { data: jobs }] = await Promise.all([
-      (supabase as any)
-        .from('a2_record_conversations')
-        .select('*')
-        .eq('need_assist', true)
-        .order('created_at', { ascending: false }),
-      (supabase as any)
-        .from('a1_customers')
-        .select('id, company_name'),
-      (supabase as any)
-        .from('b2_register')
-        .select('id, full_name'),
-      (supabase as any)
-        .from('corp_jobs')
-        .select('id, job_number, customer_id'),
+    const [data, companies, users, jobsRes] = await Promise.all([
+      prisma.a2_record_conversations.findMany({
+        where: { need_assist: true },
+        orderBy: { created_at: 'desc' },
+      }),
+      prisma.a1_customers.findMany({ select: { id: true, company_name: true } }),
+      prisma.b2_register.findMany({ select: { id: true, full_name: true } }),
+      (supabase as any).from('corp_jobs').select('id, job_number, customer_id'),
     ]);
 
-    if (error || !data) return null;
+    if (!data) return null;
+    const jobs = jobsRes?.data || [];
 
-    const compMap = new Map<string, any>((companies || []).map((c: any) => [c.id, c.company_name]));
-    const userMap = new Map<string, any>((users || []).map((u: any) => [u.id, u.full_name]));
+    const compMap = new Map<string, any>((companies || []).map((c) => [c.id, c.company_name]));
+    const userMap = new Map<string, any>((users || []).map((u) => [u.id, u.full_name]));
     const jobByCust = new Map<string, any>((jobs || []).map((j: any) => [j.customer_id, j.job_number]));
 
-    return data.map((item: any, idx: number) => {
+    return data.map((item, idx: number) => {
       const d = item.conversation_date ? new Date(item.conversation_date) : item.created_at ? new Date(item.created_at) : new Date();
       const day = String(d.getDate()).padStart(2, '0');
       const month = String(d.getMonth() + 1).padStart(2, '0');
@@ -426,8 +439,8 @@ export async function getNeedBackupTickets(): Promise<NeedBackupTicket[] | null>
         status: 'Open',
         sla_description: 'SLA Respon < 4 Jam',
         description: item.summary || '',
-        requested_by: userMap.get(item.created_by) || 'Sales Executive',
-        created_at: item.created_at,
+        requested_by: (item.created_by ? userMap.get(item.created_by) : null) || 'Sales Executive',
+        created_at: toIsoString(item.created_at) || undefined,
       };
     });
   } catch (err) {
@@ -442,11 +455,11 @@ export async function getNeedBackupTickets(): Promise<NeedBackupTicket[] | null>
 export async function updateNeedBackupStatus(ticketId: string, status: 'Open' | 'Inprogress' | 'Resolved') {
   try {
     const isResolved = status === 'Resolved';
-    const { data, error } = await (supabase as any)
-      .from('a2_record_conversations')
-      .update({ need_assist: !isResolved, updated_at: new Date().toISOString() })
-      .eq('id', ticketId);
-    return { data, error };
+    const data = await prisma.a2_record_conversations.update({
+      where: { id: ticketId },
+      data: { need_assist: !isResolved, updated_at: new Date() },
+    });
+    return { data, error: null };
   } catch (err) {
     return { data: null, error: err };
   }
