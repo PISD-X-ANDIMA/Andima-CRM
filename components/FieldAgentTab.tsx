@@ -10,8 +10,8 @@ import {
 import {
   fetchApiWorksheets,
   fetchApiWorksheetDetail,
-  WorksheetItem,
-} from '../backend/record_conversation';
+} from '../backend/record_conversation/apiClient';
+import type { WorksheetItem } from '../backend/record_conversation/types';
 import { Skeleton, TableSkeleton } from '@/components/ui/Skeleton';
 
 // --- Shared Helpers ---

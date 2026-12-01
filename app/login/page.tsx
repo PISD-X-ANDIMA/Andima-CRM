@@ -3,6 +3,7 @@
 import React, { useState, useEffect, FormEvent, ChangeEvent } from 'react';
 import Link from 'next/link';
 import { hasSupabaseConfig, supabase } from '@/lib/supabaseClient';
+import { getCrmRosterEntry } from '@/lib/auth/crm-role-map';
 
 export default function LoginPage() {
   const [email, setEmail] = useState<string>('');
@@ -17,12 +18,30 @@ export default function LoginPage() {
   const [countdown, setCountdown] = useState<number>(0);
   const [greeting, setGreeting] = useState<string>('Good Morning');
   const [existingSessionEmail, setExistingSessionEmail] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string>('');
+  const [passwordError, setPasswordError] = useState<string>('');
 
-  // Show the current session but keep the form usable, so another account can sign in.
+  // Automatically clear invalid refresh tokens or inactive sessions on load
   useEffect(() => {
     if (!hasSupabaseConfig) return;
     let active = true;
     void (async () => {
+      const searchParams = new URLSearchParams(window.location.search);
+      const isInactiveRedirect = searchParams.get('inactive') === '1';
+      if (isInactiveRedirect) {
+        await supabase.auth.signOut({ scope: 'local' });
+        try {
+          localStorage.removeItem('andima_user');
+        } catch {
+          // Ignore storage error
+        }
+        if (active) {
+          setExistingSessionEmail(null);
+          setErrorMessage('Your account is currently inactive. Please contact your Sales Executive or Manager.');
+        }
+        return;
+      }
+
       const { data: { user }, error } = await supabase.auth.getUser();
       if (!active) return;
 
@@ -30,24 +49,39 @@ export default function LoginPage() {
         const invalidRefreshToken = error.code === 'refresh_token_not_found' ||
           /invalid refresh token|refresh token not found/i.test(error.message);
         if (invalidRefreshToken) {
-          // Remove only this browser's unusable session. No role is checked here.
           await supabase.auth.signOut({ scope: 'local' });
           if (active) setErrorMessage('Your previous login session expired. Please sign in again.');
         }
         return;
       }
 
-      if (user) setExistingSessionEmail(user.email ?? 'akun aktif');
+      if (user) {
+        try {
+          const res = await fetch('/api/v1/account-status/me', { cache: 'no-store' });
+          if (res.ok) {
+            const statusJson = await res.json();
+            if (statusJson?.is_active === false) {
+              await supabase.auth.signOut({ scope: 'local' });
+              try {
+                localStorage.removeItem('andima_user');
+              } catch {
+                // Ignore storage error
+              }
+              if (active) {
+                setExistingSessionEmail(null);
+                setErrorMessage('Your account is currently inactive. Please contact your Sales Executive or Manager.');
+              }
+              return;
+            }
+          }
+        } catch {
+          // Ignore status probe error
+        }
+        if (active) setExistingSessionEmail(user.email ?? null);
+      }
     })();
     return () => { active = false; };
   }, []);
-
-  const handleSignOutExisting = async () => {
-    await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
-    try { localStorage.removeItem('andima_user'); } catch {}
-    setExistingSessionEmail(null);
-    setErrorMessage('');
-  };
 
   useEffect(() => {
     const hour = new Date().getHours();
@@ -101,6 +135,8 @@ export default function LoginPage() {
     e.preventDefault();
     setErrorMessage('');
     setSuccessMessage('');
+    setEmailError('');
+    setPasswordError('');
 
     if (isLocked || isPermanentlyBlocked) return;
 
@@ -109,15 +145,21 @@ export default function LoginPage() {
       return;
     }
 
-    if (!email.trim() || !password.trim()) {
-      setErrorMessage('Email and Password are required.');
-      return;
+    let hasError = false;
+    if (!email.trim()) {
+      setEmailError('Email is required');
+      hasError = true;
+    } else if (!validateEmailFormat(email)) {
+      setEmailError('Invalid email format (example: name@andima.co.id)');
+      hasError = true;
     }
 
-    if (!validateEmailFormat(email)) {
-      setErrorMessage('Invalid email format (example: name@andima.co.id).');
-      return;
+    if (!password.trim()) {
+      setPasswordError('Password is required');
+      hasError = true;
     }
+
+    if (hasError) return;
 
     setIsSigningIn(true);
 
@@ -137,6 +179,12 @@ export default function LoginPage() {
         const normalizedMessage = error.message.toLowerCase();
         if (normalizedMessage.includes('invalid login credentials')) {
           handleFailedAttempt('Email or password is incorrect.');
+        } else if (
+          normalizedMessage.includes('banned') ||
+          normalizedMessage.includes('inactive') ||
+          normalizedMessage.includes('disabled')
+        ) {
+          setErrorMessage('Your account is currently inactive. Please contact your Sales Executive or Manager.');
         } else if (normalizedMessage.includes('email not confirmed')) {
           setErrorMessage('Your email has not been confirmed. Confirm it using the link sent to your inbox.');
         } else {
@@ -154,12 +202,13 @@ export default function LoginPage() {
       let positionName = '';
       let targetDashboard = '/dashboard';
 
+      let profileIsActive = true;
       try {
         let profile: any = null;
         if (authData?.user?.id) {
           const { data: profileById } = await supabase
             .from('b2_register')
-            .select('id, full_name, employment_status, position_id, departement_id, email')
+            .select('id, full_name, employment_status, position_id, departement_id, email, is_active')
             .eq('id', authData.user.id)
             .maybeSingle();
           profile = profileById;
@@ -169,10 +218,14 @@ export default function LoginPage() {
         if (!profile && normalizedEmail) {
           const { data: profileByEmail } = await supabase
             .from('b2_register')
-            .select('id, full_name, employment_status, position_id, departement_id, email')
+            .select('id, full_name, employment_status, position_id, departement_id, email, is_active')
             .ilike('email', normalizedEmail)
             .maybeSingle();
           profile = profileByEmail;
+        }
+
+        if (profile && profile.is_active === false) {
+          profileIsActive = false;
         }
 
         if (profile) {
@@ -225,6 +278,44 @@ export default function LoginPage() {
         console.warn('Profile fetch warning:', fetchErr);
       }
 
+      // Override with authoritative CRM spreadsheet roster when matched
+      const rosterEntry = getCrmRosterEntry(authData?.user?.email || email);
+      if (rosterEntry) {
+        displayName = rosterEntry.name;
+        displayRole = rosterEntry.positionTitle;
+        targetDashboard =
+          rosterEntry.role === 'manager_customer_success'
+            ? '/dashboard/manager-customer-success'
+            : rosterEntry.role === 'field_agent'
+              ? '/dashboard/field-agent'
+              : '/dashboard/sales-executive';
+      }
+
+      let isAccountActive = profileIsActive;
+      try {
+        const statusRes = await fetch('/api/v1/account-status/me', { cache: 'no-store' });
+        if (statusRes.ok) {
+          const statusJson = await statusRes.json();
+          if (typeof statusJson?.is_active === 'boolean') {
+            isAccountActive = statusJson.is_active;
+          }
+        }
+      } catch {
+        // Fallback to profileIsActive and server-side layout guards
+      }
+
+      if (!isAccountActive) {
+        await supabase.auth.signOut({ scope: 'local' });
+        try {
+          localStorage.removeItem('andima_user');
+        } catch {
+          // Ignore storage error
+        }
+        setErrorMessage('Your account is currently inactive. Please contact your Sales Executive or Manager.');
+        setIsSigningIn(false);
+        return;
+      }
+
       // Simpan data user ke localStorage
       try {
         localStorage.setItem('andima_user', JSON.stringify({
@@ -250,7 +341,7 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="relative min-h-screen w-full overflow-x-hidden bg-[#07111F] text-[#0D1B2A] selection:bg-[#3B6FF5] selection:text-white font-[family-name:var(--font-montserrat)]">
+    <main className="relative min-h-screen w-full overflow-x-hidden bg-[#07111F] text-[#0D1B2A] selection:bg-[#3B6FF5] selection:text-white font-sans">
       {/* 1. BACKGROUND GAMBAR LOGISTIK FULL SCREEN */}
       <div className="absolute inset-0 z-0">
         <img
@@ -278,9 +369,9 @@ export default function LoginPage() {
             className="h-20 w-auto object-contain drop-shadow-[0_4px_20px_rgba(0,0,0,0.6)]"
           />
         </div>
-        <h1 className="font-[family-name:var(--font-syne)] text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-wider text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.9)] leading-tight">
+        <h1 className="font-heading text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-wider text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.9)] leading-tight">
           PT. ANDIMA<br />
-          <span className="font-[family-name:var(--font-syne)] text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-wider text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.9)] leading-tight">TRANSPORTINDO</span>
+          <span className="font-heading text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-wider text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.9)] leading-tight">TRANSPORTINDO</span>
         </h1>
       </div>
 
@@ -296,43 +387,39 @@ export default function LoginPage() {
 
             {/* Greeting */}
             <div className="mb-7 text-left relative z-10">
-              <h2 className="font-[family-name:var(--font-syne)] text-xl sm:text-2xl font-bold text-[#0D1B2A] tracking-tight">
+              <h2 className="font-heading text-xl sm:text-2xl font-bold text-[#0D1B2A] tracking-tight">
                 {greeting},
               </h2>
-              <p className="font-[family-name:var(--font-montserrat)] text-sm text-[#334155] mt-1.5 font-medium">
+              <p className="font-sans text-sm text-[#334155] mt-1.5 font-medium">
                 Please sign in with your registered account to access the dashboard.
               </p>
             </div>
 
-            {existingSessionEmail && (
-              <div className="relative z-10 mb-6 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-                <span>
-                  Masih masuk sebagai <strong>{existingSessionEmail}</strong>. Isi form di bawah untuk masuk sebagai akun lain.
-                </span>
-                <button
-                  type="button"
-                  onClick={handleSignOutExisting}
-                  className="cursor-pointer rounded-md border border-amber-300 bg-white px-3 py-1 font-semibold text-amber-800 hover:bg-amber-100"
-                >
-                  Keluar
-                </button>
-              </div>
-            )}
-
             {/* Form Fields */}
-            <form onSubmit={handleSubmit} className="space-y-6 font-[family-name:var(--font-montserrat)] relative z-10" noValidate>
+            <form onSubmit={handleSubmit} className="space-y-6 font-sans relative z-10" noValidate>
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-[#0F172A] mb-2.5">
                   Email
                 </label>
                 <input
                   type="email"
+                  maxLength={100}
                   placeholder="username@andima.co.id"
                   value={email}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                    setEmail(e.target.value);
+                    if (emailError) setEmailError('');
+                  }}
                   disabled={isLocked || isPermanentlyBlocked}
-                  className="w-full px-4.5 py-3.5 rounded-xl bg-white/70 backdrop-blur-md text-[#0D1B2A] placeholder-[#64748B] text-sm focus:outline-none transition-all disabled:opacity-50 border border-white/90 shadow-[inset_0_2px_4px_rgba(0,0,0,0.04)] focus:bg-white focus:border-[#3B6FF5] focus:ring-2 focus:ring-[#3B6FF5]/30 font-medium"
+                  className={`w-full px-4.5 py-3.5 rounded-xl bg-white/70 backdrop-blur-md text-[#0D1B2A] placeholder-[#64748B] text-sm focus:outline-none transition-all disabled:opacity-50 border shadow-[inset_0_2px_4px_rgba(0,0,0,0.04)] focus:bg-white font-medium ${
+                    emailError
+                      ? '!border-rose-400 focus:!border-rose-500 focus:!ring-2 focus:!ring-rose-200'
+                      : 'border-white/90 focus:border-[#3B6FF5] focus:ring-2 focus:ring-[#3B6FF5]/30'
+                  }`}
                 />
+                {emailError && (
+                  <p className="mt-1.5 text-xs font-medium text-rose-600">{emailError}</p>
+                )}
               </div>
 
               <div>
@@ -342,11 +429,19 @@ export default function LoginPage() {
                 <div className="relative">
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    maxLength={128}
                     placeholder="••••••••••••"
                     value={password}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                      setPassword(e.target.value);
+                      if (passwordError) setPasswordError('');
+                    }}
                     disabled={isLocked || isPermanentlyBlocked}
-                    className="w-full pl-4.5 pr-12 py-3.5 rounded-xl bg-white/70 backdrop-blur-md text-[#0D1B2A] placeholder-[#64748B] text-sm focus:outline-none transition-all disabled:opacity-50 border border-white/90 shadow-[inset_0_2px_4px_rgba(0,0,0,0.04)] focus:bg-white focus:border-[#3B6FF5] focus:ring-2 focus:ring-[#3B6FF5]/30 font-medium"
+                    className={`w-full pl-4.5 pr-12 py-3.5 rounded-xl bg-white/70 backdrop-blur-md text-[#0D1B2A] placeholder-[#64748B] text-sm focus:outline-none transition-all disabled:opacity-50 border shadow-[inset_0_2px_4px_rgba(0,0,0,0.04)] focus:bg-white font-medium ${
+                      passwordError
+                        ? '!border-rose-400 focus:!border-rose-500 focus:!ring-2 focus:!ring-rose-200'
+                        : 'border-white/90 focus:border-[#3B6FF5] focus:ring-2 focus:ring-[#3B6FF5]/30'
+                    }`}
                   />
 
                   <button
@@ -372,6 +467,9 @@ export default function LoginPage() {
                     )}
                   </button>
                 </div>
+                {passwordError && (
+                  <p className="mt-1.5 text-xs font-medium text-rose-600">{passwordError}</p>
+                )}
               </div>
 
               {errorMessage && (
@@ -396,7 +494,7 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={isLocked || isPermanentlyBlocked || isSigningIn}
-                className="w-full py-4 px-5 text-white font-extrabold rounded-xl text-sm tracking-wider uppercase transition-all mt-2 disabled:opacity-50 bg-[#3B6FF5] hover:bg-[#2B5CE5] shadow-[0_8px_25px_rgba(59,111,245,0.4)] active:scale-[0.99] cursor-pointer disabled:cursor-not-allowed font-[family-name:var(--font-montserrat)]"
+                className="w-full py-4 px-5 text-white font-extrabold rounded-xl text-sm tracking-wider uppercase transition-all mt-2 disabled:opacity-50 bg-[#3B6FF5] hover:bg-[#2B5CE5] shadow-[0_8px_25px_rgba(59,111,245,0.4)] active:scale-[0.99] cursor-pointer disabled:cursor-not-allowed font-sans"
               >
                 {isPermanentlyBlocked
                   ? 'ACCOUNT BLOCKED'

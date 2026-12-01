@@ -3,7 +3,8 @@ import { createErrorResponse, createSuccessResponse } from "@/lib/api-response";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { cancelExpiredOneTimeMeetings } from "@/lib/services/meeting-service";
 import { getCurrentUserScope } from "@/lib/auth/roles";
-import { buildCustomerOwnerFilter } from "@/lib/services/access-scope";
+import { prisma } from "@/lib/prisma";
+import { buildPrismaCustomerOwnerWhere, toDateString, toTimeString } from "@/lib/prisma-helpers";
 
 export const dynamic = "force-dynamic";
 
@@ -37,45 +38,86 @@ export async function GET(request: NextRequest) {
   const now = jakartaNow();
   if (date < now.date) return createErrorResponse("SCH_004", "Past dates do not have bookable slots", undefined, 400);
   const supabase = await createServerSupabaseClient();
-  if (!supabase) return createErrorResponse("DATABASE_001", "Database client unavailable", undefined, 503);
 
   try {
     await cancelExpiredOneTimeMeetings();
-    const userScope = await getCurrentUserScope(supabase);
-    let meetingQuery = (supabase as any)
-      .from("a1_meetings")
-      .select("id, customer_id, meeting_day, schedule_type, meeting_date, effective_start_date, start_time, end_time, status, representative_name, a1_customers!inner(company_name, created_by, created_by_name)")
-      .eq("is_active", true)
-      .is("deleted_at", null)
-      .neq("status", "cancelled");
+    const userScope = supabase ? await getCurrentUserScope(supabase) : null;
+
+    let customerFilter: any = undefined;
+    let repOrOwnerFilter: any = undefined;
 
     const assignedTo = request.nextUrl.searchParams.get("assigned_to");
     if (assignedTo && assignedTo !== "all") {
-      meetingQuery = meetingQuery.or(`a1_customers.created_by_name.ilike.%${assignedTo}%,representative_name.ilike.%${assignedTo}%`);
+      repOrOwnerFilter = {
+        OR: [
+          { customer: { created_by_name: { contains: assignedTo, mode: "insensitive" } } },
+          { creator: { full_name: { contains: assignedTo, mode: "insensitive" } } },
+        ],
+      };
     } else if (userScope && !userScope.isManager) {
-      const { data: ownedCustomers } = await (supabase as any)
-        .from("a1_customers")
-        .select("id")
-        .is("deleted_at", null)
-        .or(buildCustomerOwnerFilter(userScope.identifiers, userScope.user.id));
-      const ownedIds = (ownedCustomers || []).map((c: any) => c.id);
-      meetingQuery = meetingQuery.in("customer_id", ownedIds.length ? ownedIds : ["00000000-0000-0000-0000-000000000000"]);
+      const ownerWhere = buildPrismaCustomerOwnerWhere(userScope.identifiers, userScope.user.id);
+      const ownedCustomers = await prisma.a1_customers.findMany({
+        where: { deleted_at: null, ...(ownerWhere ?? {}) },
+        select: { id: true },
+      });
+      const ownedIds = ownedCustomers.map((c) => c.id);
+      customerFilter = {
+        customer_id: {
+          in: ownedIds.length ? ownedIds : ["00000000-0000-0000-0000-000000000000"],
+        },
+      };
     }
 
-    const { data, error } = await meetingQuery;
-    if (error) throw error;
-    const matching = (data || []).filter((meeting: any) => {
-      if (meeting.schedule_type === "one_day") return meeting.meeting_date === date;
+    const data = await prisma.a1_meetings.findMany({
+      where: {
+        is_active: true,
+        deleted_at: null,
+        status: { not: "cancelled" },
+        ...(customerFilter ?? {}),
+        ...(repOrOwnerFilter ?? {}),
+      },
+      select: {
+        id: true,
+        customer_id: true,
+        meeting_day: true,
+        schedule_type: true,
+        meeting_date: true,
+        effective_start_date: true,
+        start_time: true,
+        end_time: true,
+        status: true,
+        created_by: true,
+        creator: {
+          select: {
+            full_name: true,
+          },
+        },
+        customer: {
+          select: {
+            company_name: true,
+            created_by: true,
+            created_by_name: true,
+          },
+        },
+      },
+    });
+
+    const matching = data.filter((meeting) => {
+      const mDate = toDateString(meeting.meeting_date);
+      const mEffStart = toDateString(meeting.effective_start_date);
+      if (meeting.schedule_type === "one_day") return mDate === date;
       return meeting.schedule_type === "weekly"
         && meeting.meeting_day === weekdays[parsed.getUTCDay()]
-        && (!meeting.effective_start_date || date >= meeting.effective_start_date);
+        && (!mEffStart || date >= mEffStart);
     });
     const result = slots.map((slot) => {
       const startMinutes = Number(slot.start_time.slice(0, 2)) * 60;
       const endMinutes = startMinutes + 60;
-      const meeting = matching.find((item: any) => {
-        const meetingStart = Number(String(item.start_time).slice(0, 2)) * 60 + Number(String(item.start_time).slice(3, 5));
-        const meetingEnd = Number(String(item.end_time).slice(0, 2)) * 60 + Number(String(item.end_time).slice(3, 5));
+      const meeting = matching.find((item) => {
+        const sTime = toTimeString(item.start_time, "00:00:00");
+        const eTime = toTimeString(item.end_time, "00:00:00");
+        const meetingStart = Number(sTime.slice(0, 2)) * 60 + Number(sTime.slice(3, 5));
+        const meetingEnd = Number(eTime.slice(0, 2)) * 60 + Number(eTime.slice(3, 5));
         return meetingStart < endMinutes && meetingEnd > startMinutes;
       });
       const past = date === now.date && startMinutes <= now.minutes;
@@ -86,9 +128,9 @@ export async function GET(request: NextRequest) {
         meeting: meeting ? {
           id: meeting.id,
           company_id: meeting.customer_id,
-          company_name: meeting.a1_customers?.company_name || null,
-          start_time: String(meeting.start_time).slice(0, 5),
-          end_time: String(meeting.end_time).slice(0, 5),
+          company_name: meeting.customer?.company_name || null,
+          start_time: toTimeString(meeting.start_time, "00:00:00").slice(0, 5),
+          end_time: toTimeString(meeting.end_time, "00:00:00").slice(0, 5),
           status: meeting.status,
         } : null,
       };

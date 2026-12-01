@@ -16,6 +16,7 @@ interface BackupTicket {
   reporter: string;
   dateTime: string;
   problemDescription: string;
+  managerNotes?: string | null;
 }
 
 export default function NeedBackupPage() {
@@ -27,6 +28,7 @@ export default function NeedBackupPage() {
   const [isResolving, setIsResolving] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedTicket, setSelectedTicket] = useState<BackupTicket | null>(null);
+  const [managerNoteInput, setManagerNoteInput] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -63,6 +65,7 @@ export default function NeedBackupPage() {
           sales_name: string;
           conversation_date: string | null;
           summary: string;
+          manager_notes?: string | null;
         }) => ({
           alertId: item.id,
           ticketId: `TKT-${String(item.id).slice(0, 8).toUpperCase()}`,
@@ -72,6 +75,7 @@ export default function NeedBackupPage() {
           reporter: item.sales_name,
           dateTime: item.conversation_date || "-",
           problemDescription: item.summary || "-",
+          managerNotes: item.manager_notes ?? null,
         }))
       );
     } catch {
@@ -101,7 +105,7 @@ export default function NeedBackupPage() {
       const response = await fetch("/api/record-conversation/alerts", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: selectedTicket.alertId }),
+        body: JSON.stringify({ id: selectedTicket.alertId, manager_notes: managerNoteInput }),
       });
       const result = await response.json();
       if (result?.success) {
@@ -238,7 +242,10 @@ export default function NeedBackupPage() {
                   <td className="px-4 py-3.5 text-center">
                     <button
                       type="button"
-                      onClick={() => setSelectedTicket(t)}
+                      onClick={() => {
+                        setSelectedTicket(t);
+                        setManagerNoteInput(t.managerNotes || "");
+                      }}
                       className="rounded-md border border-slate-200 px-3 py-1 font-semibold text-blue-600 hover:bg-slate-50"
                     >
                       Detail
@@ -302,6 +309,20 @@ export default function NeedBackupPage() {
                 <p className="mt-1 text-sm text-slate-700 leading-relaxed bg-rose-50/60 border border-rose-100 rounded-lg p-3">
                   {selectedTicket.problemDescription}
                 </p>
+              </div>
+
+              <div>
+                <label className="block font-semibold uppercase tracking-wider text-slate-500">
+                  Tanggapan / Catatan Manajer
+                </label>
+                <textarea
+                  rows={3}
+                  value={managerNoteInput}
+                  onChange={(e) => setManagerNoteInput(e.target.value)}
+                  disabled={selectedTicket.status === "Resolved"}
+                  placeholder="Tulis tanggapan atau instruksi untuk Sales Executive..."
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-hidden disabled:bg-slate-50 disabled:text-slate-500"
+                />
               </div>
             </div>
 

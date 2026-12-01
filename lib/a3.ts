@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { resolveServiceRoleKey } from "@/lib/supabase/service-key";
 import { getCurrentUserScope, type UserScope } from "@/lib/auth/roles";
+import { isRegisterAccountActive } from "@/lib/auth/account-status";
 
 // Polyfill native WebSocket constructor on Node < 22 runtimes to prevent RealtimeClient crashes
 if (typeof globalThis !== 'undefined' && typeof (globalThis as any).WebSocket === 'undefined') {
@@ -40,6 +41,9 @@ export async function requireA3User(): Promise<UserScope> {
   if (!supabase) throw new A3HttpError(503, "Database client unavailable");
   const scope = await getCurrentUserScope(supabase);
   if (!scope) throw new A3HttpError(401, "Please sign in to continue.");
+  if (!(await isRegisterAccountActive(scope.user, supabase))) {
+    throw new A3HttpError(403, "Your account is currently inactive. Please contact your Sales Executive or Manager.");
+  }
   return scope;
 }
 

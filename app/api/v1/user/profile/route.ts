@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { createErrorResponse, createSuccessResponse } from "@/lib/api-response";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
@@ -12,14 +13,22 @@ export async function GET(request: NextRequest) {
   let profile: any = null;
   let role = String(user.app_metadata?.role || user.user_metadata?.role || "").trim();
   try {
-    let { data } = await (supabase as any).from("b2_register").select("id, full_name, position_id, departement_id").eq("id", user.id).maybeSingle();
+    let data = await prisma.b2_register.findUnique({
+      where: { id: user.id },
+      select: { id: true, full_name: true, position_id: true, departement_id: true },
+    });
     if (!data && user.email) {
-      const { data: byEmail } = await (supabase as any).from("b2_register").select("id, full_name, position_id, departement_id").ilike("email", user.email.trim()).maybeSingle();
-      data = byEmail;
+      data = await prisma.b2_register.findFirst({
+        where: { email: { equals: user.email.trim(), mode: "insensitive" } },
+        select: { id: true, full_name: true, position_id: true, departement_id: true },
+      });
     }
     profile = data;
     if (profile?.position_id) {
-      const { data: position } = await (supabase as any).from("d3_positions").select("code, title").eq("id", profile.position_id).maybeSingle();
+      const position = await prisma.d3_positions.findUnique({
+        where: { id: profile.position_id },
+        select: { code: true, title: true },
+      });
       if (position?.title) {
         role = String(position.title).trim();
       }

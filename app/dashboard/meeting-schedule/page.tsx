@@ -15,6 +15,8 @@ import {
 import type { ApiResponse, CustomerListItem, MeetingDay, ScheduleType } from "@/types/customer";
 import { ManagerGlobalFilterBar } from "@/components/dashboard/ManagerGlobalFilterBar";
 import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
+import { useLanguage } from "@/lib/i18n/LanguageContext";
+import { PageHeaderSkeleton, Skeleton } from "@/components/ui/Skeleton";
 
 // Hours displayed in the calendar: 08:00 to 18:00 (1 slot = 1 hour, from 08:00-09:00 until 17:00-18:00)
 const hours = Array.from({ length: 10 }, (_, index) => 8 + index);
@@ -85,6 +87,9 @@ function getMonday(dateInput: Date): Date {
 function isMeetingPast(meeting: NonNullable<CustomerListItem["meetingSchedule"]>, selectedDate: string) {
   const occurrenceDate = meeting.scheduleType === "one_day" ? meeting.meetingDate : meeting.occurrenceDate || selectedDate;
   if (!occurrenceDate) return false;
+  if (meeting.scheduleType === "weekly" && meeting.effectiveStartDate && occurrenceDate < meeting.effectiveStartDate) {
+    return false;
+  }
   const today = jakartaDateKey();
   if (occurrenceDate < today) return true;
   if (occurrenceDate > today) return false;
@@ -133,6 +138,7 @@ function getMeetingColorStyle(agenda: string, status?: string) {
 
 export default function MeetingSchedulePage() {
   const router = useRouter();
+  const { t, language } = useLanguage();
   const { selectedExecutive } = useManagerFilter();
   const [isManager, setIsManager] = useState(() => {
     try {
@@ -147,6 +153,13 @@ export default function MeetingSchedulePage() {
   const [anchorDate, setAnchorDate] = useState(() => dateForInput(jakartaDateKey()));
   const [selectedDateKey, setSelectedDateKey] = useState(() => jakartaDateKey());
   const [viewMode, setViewMode] = useState<CalendarViewMode>("work_week");
+
+  // On mobile screens, automatically default to Day view for optimal touch experience
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setViewMode("day");
+    }
+  }, []);
 
   // Date jump picker popover state
   const [showDatePicker, setShowDatePicker] = useState(false);
@@ -169,6 +182,7 @@ export default function MeetingSchedulePage() {
     meeting: NonNullable<CustomerListItem["meetingSchedule"]>;
   } | null>(null);
   const [editingMeeting, setEditingMeeting] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [multiMeetingSlot, setMultiMeetingSlot] = useState<{
     date: string;
     hour: number;
@@ -220,7 +234,7 @@ export default function MeetingSchedulePage() {
       const response = await fetch(`/api/v1/customers?${params}`, { cache: "no-store" });
       const result: ApiResponse<CustomerListItem[]> = await response.json();
       if (!response.ok || !result.success) {
-        throw new Error(result.success ? "Failed to load the schedule." : result.message);
+        throw new Error(result.success ? t("meetingSchedule.loadError", "Failed to load the schedule.") : result.message);
       }
       const allCustomers = [...result.data];
       if ((result.meta?.totalPages || 1) > 1) {
@@ -241,7 +255,7 @@ export default function MeetingSchedulePage() {
       }
       setCustomers(allCustomers);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Failed to load the schedule.");
+      setError(cause instanceof Error ? cause.message : t("meetingSchedule.loadError", "Failed to load the schedule."));
     } finally {
       setLoading(false);
     }
@@ -267,8 +281,9 @@ export default function MeetingSchedulePage() {
 
   // Formatted date range label for the top control bar
   const dateRangeLabel = useMemo(() => {
+    const locale = language === "id" ? "id-ID" : "en-GB";
     const formatFull = (d: Date) =>
-      d.toLocaleDateString("en-GB", {
+      d.toLocaleDateString(locale, {
         weekday: "short",
         day: "numeric",
         month: "short",
@@ -281,7 +296,7 @@ export default function MeetingSchedulePage() {
     const first = displayedDays[0];
     const last = displayedDays[displayedDays.length - 1];
     return `${formatFull(first)} – ${formatFull(last)}`;
-  }, [displayedDays, viewMode]);
+  }, [displayedDays, viewMode, language]);
 
   // Navigate dates
   const handleNavPrev = () => {
@@ -353,13 +368,13 @@ export default function MeetingSchedulePage() {
   const beginAdd = (dateStr: string, timeStr: string) => {
     const today = jakartaDateKey();
     if (dateStr < today) {
-      setPastSlotNotice("Tanggal sudah terlewat, tidak dapat menjadwalkan meeting.");
+      setPastSlotNotice(t("meetingSchedule.pastDateNotice", "This date has passed, cannot schedule a meeting."));
       setTimeout(() => setPastSlotNotice(""), 3500);
       return;
     }
     const hourNum = Number(timeStr.slice(0, 2));
     if (dateStr === today && hourNum * 60 <= jakartaMinutes()) {
-      setPastSlotNotice("Jam ini sudah terlewat, tidak dapat menjadwalkan meeting.");
+      setPastSlotNotice(t("meetingSchedule.pastHourNotice", "This time slot has passed, cannot schedule a meeting."));
       setTimeout(() => setPastSlotNotice(""), 3500);
       return;
     }
@@ -410,33 +425,51 @@ export default function MeetingSchedulePage() {
   // Save / Update Meeting
   const handleSaveMeeting = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const errors: Record<string, string> = {};
+    if (!form.companyId) errors.companyId = t("meetingSchedule.companyRequired", "Company is required");
+    if (!form.date) errors.date = t("meetingSchedule.dateRequired", "Date is required");
+    else if (form.date < jakartaDateKey()) errors.date = t("meetingSchedule.pastDateError", "Meetings cannot be scheduled on a past date");
+    if (!form.startTime) errors.startTime = t("meetingSchedule.timeRequired", "Time is required");
+    if (!form.agenda.trim()) errors.agenda = t("meetingSchedule.agendaRequired", "Agenda is required");
+    if (form.meetingType === "offline" && !form.location.trim()) {
+      errors.location = t("meetingSchedule.locationRequired", "Location is required for an offline meeting");
+    }
+    if (form.meetingType === "online" && !form.meetingLink.trim()) {
+      errors.meetingLink = t("meetingSchedule.linkRequired", "A meeting link is required for an online meeting");
+    }
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      return;
+    }
+    setFieldErrors({});
+
     const customer = customers.find((item) => item.id === form.companyId);
     if (!customer) {
-      setMutationError("Select a company.");
+      setMutationError(t("meetingSchedule.selectCompanyError", "Select a company."));
       return;
     }
     if (form.meetingType === "offline" && !form.location.trim()) {
-      setMutationError("Location is required for an offline meeting.");
+      setMutationError(t("meetingSchedule.locationRequired", "Location is required for an offline meeting."));
       return;
     }
     if (form.meetingType === "online" && !form.meetingLink.trim()) {
-      setMutationError("A meeting link is required for an online meeting.");
+      setMutationError(t("meetingSchedule.linkRequired", "A meeting link is required for an online meeting."));
       return;
     }
     if (form.endTime <= form.startTime) {
-      setMutationError("End time must be after start time.");
+      setMutationError(t("meetingSchedule.endTimeAfterStart", "End time must be after start time."));
       return;
     }
     if (form.date < jakartaDateKey()) {
-      setMutationError("Meetings cannot be scheduled on a past date.");
+      setMutationError(t("meetingSchedule.pastDateError", "Meetings cannot be scheduled on a past date."));
       return;
     }
     if (!meetingSlots.some((slot) => slot.start === form.startTime && slot.end === form.endTime)) {
-      setMutationError("Select an available one-hour slot between 08:00 and 18:00.");
+      setMutationError(t("meetingSchedule.slotRangeError", "Select an available one-hour slot between 08:00 and 18:00."));
       return;
     }
     if (form.date === jakartaDateKey() && Number(form.startTime.slice(0, 2)) * 60 <= jakartaMinutes()) {
-      setMutationError("Meetings cannot be scheduled in a time slot that has already started.");
+      setMutationError(t("meetingSchedule.pastSlotError", "Meetings cannot be scheduled in a time slot that has already started."));
       return;
     }
 
@@ -467,7 +500,7 @@ export default function MeetingSchedulePage() {
         body: JSON.stringify(editMeeting ? { meetingId: editMeeting.meeting.id, ...payload } : payload),
       });
       const result: ApiResponse<{ meetingId: string }> = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.success ? "Failed to save the meeting." : result.message);
+      if (!response.ok || !result.success) throw new Error(result.success ? t("meetingSchedule.saveError", "Failed to save the meeting.") : result.message);
 
       setSelectedDateKey(form.date);
       setAnchorDate(dateForInput(form.date));
@@ -476,7 +509,7 @@ export default function MeetingSchedulePage() {
       setSelectedMeeting(null);
       setSlotRefresh((value) => value + 1);
     } catch (cause) {
-      setMutationError(cause instanceof Error ? cause.message : "Failed to save the meeting.");
+      setMutationError(cause instanceof Error ? cause.message : t("meetingSchedule.saveError", "Failed to save the meeting."));
     } finally {
       setSaving(false);
     }
@@ -494,13 +527,13 @@ export default function MeetingSchedulePage() {
         body: JSON.stringify({ meetingId: selectedMeeting.meeting.id }),
       });
       const result: ApiResponse<{ meetingId: string }> = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.success ? "Failed to delete the meeting." : result.message);
+      if (!response.ok || !result.success) throw new Error(result.success ? t("meetingSchedule.deleteError", "Failed to delete the meeting.") : result.message);
       setSelectedMeeting(null);
       setEditingMeeting(false);
       setDeleteConfirmOpen(false);
       setSlotRefresh((value) => value + 1);
     } catch (cause) {
-      setMutationError(cause instanceof Error ? cause.message : "Failed to delete the meeting.");
+      setMutationError(cause instanceof Error ? cause.message : t("meetingSchedule.deleteError", "Failed to delete the meeting."));
     } finally {
       setSaving(false);
     }
@@ -509,6 +542,10 @@ export default function MeetingSchedulePage() {
   // Update Status
   async function changeMeetingStatus(status: "scheduled" | "completed" | "cancelled") {
     if (!selectedMeeting || selectedMeeting.meeting.status === status) return;
+    if (status === "completed" && !isMeetingPast(selectedMeeting.meeting, selectedDateKey)) {
+      setMutationError(t("meetingSchedule.cannotCompleteFuture", "Meetings that have not occurred yet cannot be marked as completed."));
+      return;
+    }
     setSaving(true);
     setMutationError("");
     try {
@@ -518,17 +555,30 @@ export default function MeetingSchedulePage() {
         body: JSON.stringify({ meetingId: selectedMeeting.meeting.id, status }),
       });
       const result: ApiResponse<{ meetingId: string }> = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.success ? "Failed to update the meeting status." : result.message);
-      setSelectedMeeting((current) => (current ? { ...current, meeting: { ...current.meeting, status } } : null));
+      if (!response.ok || !result.success) throw new Error(result.success ? t("meetingSchedule.updateStatusError", "Failed to update the meeting status.") : result.message);
+      if (status === "cancelled") {
+        const cancelledId = selectedMeeting.meeting.id;
+        setCustomers((prev) =>
+          prev.map((cust) => ({
+            ...cust,
+            meetings: (cust.meetings || []).map((m) => (m.id === cancelledId ? { ...m, status: "cancelled" } : m)),
+          }))
+        );
+        setSelectedMeeting(null);
+        setEditingMeeting(false);
+      } else {
+        setSelectedMeeting((current) => (current ? { ...current, meeting: { ...current.meeting, status } } : null));
+      }
       setSlotRefresh((value) => value + 1);
     } catch (cause) {
-      setMutationError(cause instanceof Error ? cause.message : "Failed to update the meeting status.");
+      setMutationError(cause instanceof Error ? cause.message : t("meetingSchedule.updateStatusError", "Failed to update the meeting status."));
     } finally {
       setSaving(false);
     }
   }
 
-  const updateForm = (field: keyof MeetingFormState, value: string) =>
+  const updateForm = (field: keyof MeetingFormState, value: string) => {
+    setFieldErrors((prev) => ({ ...prev, [field]: "" }));
     setForm((current) => {
       if (field === "startTime") {
         const slot = meetingSlots.find((item) => item.start === value);
@@ -552,6 +602,7 @@ export default function MeetingSchedulePage() {
       }
       return { ...current, [field]: value };
     });
+  };
 
   const selectableSlots = meetingSlots.filter(
     (slot) => form.date !== jakartaDateKey() || Number(slot.start.slice(0, 2)) * 60 > jakartaMinutes()
@@ -560,40 +611,41 @@ export default function MeetingSchedulePage() {
   const availableCustomers = customers;
   const todayKey = jakartaDateKey();
 
+  if (loading && customers.length === 0) {
+    return (
+      <div className="space-y-6 pb-12" aria-busy="true">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <PageHeaderSkeleton titleWidth="w-64" subtitleWidth="w-80 max-w-full" />
+          <Skeleton className="h-11 w-full sm:w-44 rounded-xl" />
+        </div>
+        <Skeleton className="h-14 w-full rounded-2xl" />
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+          <Skeleton className="h-10 w-full rounded-xl" />
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="h-14 w-full rounded-lg" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 pb-12">
       {/* Toast Notice for past slot click */}
       {pastSlotNotice && (
-        <div className="fixed top-5 right-5 z-50 flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-xl animate-fade-in">
-          <span>⚠️ {pastSlotNotice}</span>
-          <button type="button" onClick={() => setPastSlotNotice("")} className="ml-2 text-slate-400 hover:text-white">
+        <div className="fixed top-4 left-4 right-4 sm:left-auto sm:top-6 sm:right-6 z-[100] flex items-center justify-between gap-2 rounded-xl bg-[#f2fef8] border border-[#a7f3d0] px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#047857] shadow-lg animate-fade-in">
+          <span className="text-[#064e3b]">⚠️ {pastSlotNotice}</span>
+          <button type="button" onClick={() => setPastSlotNotice("")} className="ml-2 shrink-0 text-[#047857]/60 hover:text-[#064e3b]">
             <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
-      {/* Manager Scoping Banner */}
-      {isManager && <ManagerGlobalFilterBar />}
-      {isManager && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-xs font-medium text-amber-900 leading-relaxed shadow-2xs">
-          Manager sees meetings of the selected Sales Executive plus his or her own. Add, edit, delete, and status change are only for the Manager&apos;s own meetings. A time slot is blocked only by the Manager&apos;s own meetings.
-        </div>
-      )}
-
-      {/* Breadcrumb Navigation */}
-      <nav className="text-xs font-medium text-slate-500">
-        <span className="text-slate-400">ANDIMA CRM</span>
-        <span className="mx-2 text-slate-300">/</span>
-        <span className="text-slate-400">Sales Executive</span>
-        <span className="mx-2 text-slate-300">/</span>
-        <span className="text-slate-800 font-semibold">Meeting Calendar</span>
-      </nav>
-
       {/* Header with Title and Create Meeting Button */}
-      <header className="flex flex-wrap items-center justify-between gap-4">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">Meeting Calendar</h1>
-          <p className="mt-1 text-sm sm:text-base text-slate-500">Kelola dan lihat jadwal meeting dengan customer.</p>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">{t("nav.meetingSchedule", "Meeting Schedule")}</h1>
+          <p className="mt-1 text-sm sm:text-base text-slate-500">{t("meetingSchedule.subtitle", "Manage and view scheduled meetings with customers.")}</p>
         </div>
         <button
           type="button"
@@ -605,12 +657,23 @@ export default function MeetingSchedulePage() {
                 : "09:00";
             beginAdd(selectedDateKey >= todayKey ? selectedDateKey : todayKey, firstAvailable);
           }}
-          className="inline-flex items-center gap-2 rounded-xl bg-[#0b5796] hover:bg-[#084577] px-5 py-3 text-sm font-semibold text-white shadow-sm transition-all disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl !bg-[#1565d8] hover:!bg-[#0f52b8] px-5 py-3 text-sm font-semibold !text-white shadow-xs transition-all disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
         >
-          <Plus className="h-4 w-4" />
-          <span>Create Meeting</span>
+          <Plus className="h-4 w-4 text-white" />
+          <span>{t("meetingSchedule.createMeeting", "Create Meeting")}</span>
         </button>
       </header>
+
+      {/* Manager Scoping Banner */}
+      {isManager && <ManagerGlobalFilterBar />}
+      {isManager && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-xs font-medium text-amber-900 leading-relaxed shadow-2xs">
+          {t(
+            "meetingSchedule.managerBanner",
+            "Manager sees meetings of the selected Sales Executive plus his or her own. Add, edit, delete, and status change are only for the Manager's own meetings. A time slot is blocked only by the Manager's own meetings."
+          )}
+        </div>
+      )}
 
       {/* Calendar Controls Bar: Today, Navigation, Date Range, and View Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
@@ -621,7 +684,7 @@ export default function MeetingSchedulePage() {
             onClick={handleNavToday}
             className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs"
           >
-            Today
+            {t("common.today", "Today")}
           </button>
 
           <div className="flex items-center rounded-xl border border-slate-200 bg-white shadow-2xs">
@@ -659,7 +722,9 @@ export default function MeetingSchedulePage() {
             {/* Date jump popover */}
             {showDatePicker && (
               <div className="absolute left-0 top-full z-40 mt-2 w-64 rounded-xl border border-slate-200 bg-white p-4 shadow-xl">
-                <label className="block text-xs font-semibold text-slate-700 mb-2">Pilih Tanggal Acuan:</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-2">
+                  {t("meetingSchedule.selectAnchorDate", "Select Reference Date:")}
+                </label>
                 <input
                   type="date"
                   value={dateKey(anchorDate)}
@@ -679,7 +744,7 @@ export default function MeetingSchedulePage() {
         </div>
 
         {/* Right Side: View Mode Switcher */}
-        <div className="flex items-center rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+        <div className="grid grid-cols-3 sm:flex w-full sm:w-auto items-center rounded-xl bg-slate-100 p-1 text-xs font-semibold">
           <button
             type="button"
             onClick={() => setViewMode("day")}
@@ -689,7 +754,7 @@ export default function MeetingSchedulePage() {
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            Day
+            {t("meetingSchedule.day", "Day")}
           </button>
           <button
             type="button"
@@ -700,7 +765,7 @@ export default function MeetingSchedulePage() {
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            Work Week
+            {t("meetingSchedule.workWeek", "Work Week")}
           </button>
           <button
             type="button"
@@ -711,24 +776,27 @@ export default function MeetingSchedulePage() {
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            Week
+            {t("meetingSchedule.week", "Week")}
           </button>
         </div>
       </div>
 
       {/* Main Calendar Grid Matrix */}
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
-        <div className="min-w-[760px]">
+        <div className={viewMode === "day" ? "w-full min-w-0" : "min-w-[760px]"}>
           {/* Header row with Days */}
           <div
             className="grid border-b border-slate-200 bg-slate-50/50 text-slate-700"
             style={{
-              gridTemplateColumns: `80px repeat(${displayedDays.length}, minmax(130px, 1fr))`,
+              gridTemplateColumns:
+                viewMode === "day"
+                  ? "64px 1fr"
+                  : `80px repeat(${displayedDays.length}, minmax(130px, 1fr))`,
             }}
           >
             {/* Blank corner above time labels */}
             <div className="flex items-center justify-center border-r border-slate-200 p-3 text-center text-xs font-semibold text-slate-400">
-              Time
+              {t("meetingSchedule.time", "Time")}
             </div>
 
             {/* Day columns */}
@@ -753,11 +821,11 @@ export default function MeetingSchedulePage() {
                     }`}
                   >
                     <span className={`text-xs font-bold uppercase tracking-wider ${isSelected ? "text-blue-900" : "text-slate-700"}`}>
-                      {dayShortNames[d.getDay()]}
+                      {d.toLocaleDateString(language === "id" ? "id-ID" : "en-GB", { weekday: "short" })}
                     </span>
                     <span className={`mt-0.5 text-sm ${isSelected ? "font-bold text-blue-950" : "font-medium text-slate-600"}`}>
                       {d.getDate()}{" "}
-                      {d.toLocaleDateString("en-GB", { month: "short" })}
+                      {d.toLocaleDateString(language === "id" ? "id-ID" : "en-GB", { month: "short" })}
                     </span>
                   </div>
                 </div>
@@ -775,7 +843,10 @@ export default function MeetingSchedulePage() {
                   key={hour}
                   className="group/hour grid min-h-[74px] border-b border-slate-200 transition-colors hover:bg-slate-50/25 last:border-b-0"
                   style={{
-                    gridTemplateColumns: `80px repeat(${displayedDays.length}, minmax(130px, 1fr))`,
+                    gridTemplateColumns:
+                      viewMode === "day"
+                        ? "64px 1fr"
+                        : `80px repeat(${displayedDays.length}, minmax(130px, 1fr))`,
                   }}
                 >
                   {/* Y-Axis Hour Label */}
@@ -810,7 +881,8 @@ export default function MeetingSchedulePage() {
                                   key={meeting.id}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setSelectedMeeting({ customer, meeting });
+                                    setSelectedDateKey(dKey);
+                                    setSelectedMeeting({ customer, meeting: { ...meeting, occurrenceDate: dKey } });
                                     setEditingMeeting(false);
                                     setMutationError("");
                                   }}
@@ -844,7 +916,13 @@ export default function MeetingSchedulePage() {
                           /* Past Empty Slot: Disabled with Hover Tooltip Notification */
                           <div
                             onClick={() => {
-                              setPastSlotNotice(`Waktu ${timeStr} pada tanggal ini sudah terlewat.`);
+                              setPastSlotNotice(
+                                t(
+                                  "meetingSchedule.pastTimeSlotNotice",
+                                  `Time ${timeStr} on this date has already passed.`,
+                                  { time: timeStr }
+                                )
+                              );
                               setTimeout(() => setPastSlotNotice(""), 3500);
                             }}
                             className="group/past relative flex h-full min-h-[56px] w-full cursor-not-allowed items-center justify-center rounded-lg bg-slate-50/50 p-1 transition-colors hover:bg-slate-100/70"
@@ -855,7 +933,7 @@ export default function MeetingSchedulePage() {
                             {/* Hover Notification Tooltip */}
                             <div className="pointer-events-none absolute -top-9 left-1/2 z-30 -translate-x-1/2 opacity-0 group-hover/past:opacity-100 transition-opacity duration-150">
                               <div className="whitespace-nowrap rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white shadow-xl">
-                                ⚠️ Waktu sudah terlewat
+                                ⚠️ {t("meetingSchedule.pastSlotWarning", "Time has already passed")}
                               </div>
                               <div className="mx-auto h-1.5 w-1.5 -translate-y-1 rotate-45 bg-slate-900" />
                             </div>
@@ -891,10 +969,11 @@ export default function MeetingSchedulePage() {
         >
           <form
             onSubmit={handleSaveMeeting}
-            className="my-auto w-full max-w-5xl rounded-2xl bg-white px-6 py-6 shadow-2xl sm:px-8"
+            noValidate
+            className="my-auto w-full max-w-2xl rounded-2xl bg-white px-6 py-5 shadow-2xl sm:px-7 max-h-[90vh] overflow-y-auto"
           >
-            <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
-              <h2 className="text-2xl font-bold text-slate-900">Add Meeting</h2>
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3.5">
+              <h2 className="text-xl font-bold text-slate-900">{t("meetingSchedule.createMeeting", "Add Meeting")}</h2>
               <button
                 type="button"
                 aria-label="Close"
@@ -911,18 +990,17 @@ export default function MeetingSchedulePage() {
                   No assigned companies found. Please add a company in Company List first before scheduling meetings.
                 </div>
               )}
-              <MeetingField label="Company" required>
+              <MeetingField label={t("dashboard.company", "Company")} required error={fieldErrors.companyId}>
                 <select
-                  required
                   value={form.companyId}
                   onChange={(event) => {
                     const customer = customers.find((item) => item.id === event.target.value);
                     updateForm("companyId", event.target.value);
                     if (customer) updateForm("picName", customer.primaryPic?.fullName || "");
                   }}
-                  className={inputClass}
+                  className={`${inputClass} ${fieldErrors.companyId ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                 >
-                  <option value="">Select company</option>
+                  <option value="">{t("meetingSchedule.selectCompany", "Select company")}</option>
                   {availableCustomers.map((customer) => (
                     <option key={customer.id} value={customer.id}>
                       {customer.companyName}
@@ -930,25 +1008,23 @@ export default function MeetingSchedulePage() {
                   ))}
                 </select>
               </MeetingField>
-              <MeetingField label="Date" required>
+              <MeetingField label={t("meetingSchedule.date", "Date")} required error={fieldErrors.date}>
                 <input
-                  required
                   type="date"
                   min={jakartaDateKey()}
                   value={form.date}
                   onChange={(event) => updateForm("date", event.target.value)}
-                  className={inputClass}
+                  className={`${inputClass} ${fieldErrors.date ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                 />
               </MeetingField>
-              <MeetingField label="Time" required>
+              <MeetingField label={t("meetingSchedule.time", "Time")} required error={fieldErrors.startTime}>
                 <select
-                  required
                   value={form.startTime}
                   onChange={(event) => updateForm("startTime", event.target.value)}
-                  className={inputClass}
+                  className={`${inputClass} ${fieldErrors.startTime ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                 >
                   <option value="" disabled>
-                    Select a time slot
+                    {t("meetingSchedule.timeSlot", "Select a time slot")}
                   </option>
                   {selectableSlots.map((slot) => (
                     <option key={slot.start} value={slot.start}>
@@ -957,96 +1033,93 @@ export default function MeetingSchedulePage() {
                   ))}
                 </select>
               </MeetingField>
-              <MeetingField label="Agenda / Topic" required>
+              <MeetingField label={t("meetingSchedule.agendaTopic", "Agenda / Topic")} required error={fieldErrors.agenda}>
                 <input
-                  required
                   maxLength={200}
                   value={form.agenda}
                   onChange={(event) => updateForm("agenda", event.target.value)}
-                  placeholder="Enter agenda (e.g. Follow Up, Meeting, Discussion)"
-                  className={inputClass}
+                  placeholder={t("meetingSchedule.enterAgenda", "Enter agenda (e.g. Follow Up, Meeting, Discussion)")}
+                  className={`${inputClass} ${fieldErrors.agenda ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                 />
               </MeetingField>
-              <MeetingField label="PIC Name" required>
+              <MeetingField label={t("meetingSchedule.picName", "PIC Name")} required>
                 <input
-                  required
                   readOnly
                   value={form.picName}
-                  placeholder="Select a company first"
+                  placeholder={t("meetingSchedule.selectCompanyFirst", "Select a company first")}
                   className={`${inputClass} cursor-not-allowed bg-slate-50`}
                 />
               </MeetingField>
-              <MeetingField label="Andima Representative" required>
+              <MeetingField label={t("meetingSchedule.andimaRepresentative", "Andima Representative")} required>
                 <input
-                  required
+                  readOnly
                   value={form.representative}
-                  onChange={(event) => updateForm("representative", event.target.value)}
-                  placeholder="Representative name"
-                  className={inputClass}
+                  placeholder={t("meetingSchedule.representativePlaceholder", "Representative name")}
+                  className={`${inputClass} cursor-not-allowed bg-slate-50`}
                 />
               </MeetingField>
-              <MeetingField label="Meeting Type" required>
+              <MeetingField label={t("meetingSchedule.meetingType", "Meeting Type")} required>
                 <div className="flex flex-wrap gap-6 pt-2">
                   <RadioChoice
                     name="meeting-type"
                     checked={form.meetingType === "offline"}
                     onChange={() => updateForm("meetingType", "offline")}
-                    label="Offline (Location)"
+                    label={t("meetingSchedule.offlineLabel", "Offline (Location)")}
                   />
                   <RadioChoice
                     name="meeting-type"
                     checked={form.meetingType === "online"}
                     onChange={() => updateForm("meetingType", "online")}
-                    label="Online (Link)"
+                    label={t("meetingSchedule.onlineLabel", "Online (Link)")}
                   />
                 </div>
               </MeetingField>
               {form.meetingType === "offline" ? (
-                <MeetingField label="Location" required>
+                <MeetingField label={t("meetingSchedule.location", "Location")} required error={fieldErrors.location}>
                   <input
-                    required
+                    maxLength={150}
                     value={form.location}
                     onChange={(event) => updateForm("location", event.target.value)}
-                    placeholder="Enter location"
-                    className={inputClass}
+                    placeholder={t("meetingSchedule.enterLocation", "Enter location")}
+                    className={`${inputClass} ${fieldErrors.location ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                   />
                 </MeetingField>
               ) : (
-                <MeetingField label="Meeting Link" required>
+                <MeetingField label={t("meetingSchedule.meetingLink", "Meeting Link")} required error={fieldErrors.meetingLink}>
                   <input
-                    required
                     type="url"
+                    maxLength={300}
                     value={form.meetingLink}
                     onChange={(event) => updateForm("meetingLink", event.target.value)}
                     placeholder="https://"
-                    className={inputClass}
+                    className={`${inputClass} ${fieldErrors.meetingLink ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                   />
                 </MeetingField>
               )}
-              <MeetingField label="Frequency" required>
+              <MeetingField label={t("meetingSchedule.frequency", "Frequency")} required>
                 <div className="flex flex-wrap gap-6 pt-2">
                   <RadioChoice
                     name="meeting-frequency"
                     checked={form.frequency === "one_day"}
                     onChange={() => updateForm("frequency", "one_day")}
-                    label="One-time"
+                    label={t("meetingSchedule.oneTimeLabel", "One-time")}
                   />
                   <RadioChoice
                     name="meeting-frequency"
                     checked={form.frequency === "weekly"}
                     onChange={() => updateForm("frequency", "weekly")}
-                    label="Weekly (repeats until canceled)"
+                    label={t("meetingSchedule.weeklyLabel", "Weekly (repeats until canceled)")}
                   />
                 </div>
               </MeetingField>
-              <MeetingField label="Notes">
+              <MeetingField label={t("meetingSchedule.notes", "Notes")}>
                 <div>
                   <textarea
                     maxLength={500}
                     rows={3}
                     value={form.notes}
                     onChange={(event) => updateForm("notes", event.target.value)}
-                    placeholder="Enter notes (optional)"
+                    placeholder={t("meetingSchedule.notesPlaceholder", "Enter notes (optional)")}
                     className={`${inputClass} resize-y`}
                   />
                   <p className="mt-1 text-right text-xs text-slate-400">{form.notes.length}/500</p>
@@ -1066,14 +1139,14 @@ export default function MeetingSchedulePage() {
                 onClick={() => setSlotToBook(null)}
                 className="rounded-lg border border-slate-300 px-6 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50"
               >
-                Cancel
+                {t("common.cancel", "Cancel")}
               </button>
               <button
                 type="submit"
                 disabled={saving || availableCustomers.length === 0}
                 className="rounded-lg bg-blue-600 px-8 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
               >
-                {saving ? "Saving..." : "Save Meeting"}
+                {saving ? t("customer.saving", "Saving...") : t("common.save", "Save Meeting")}
               </button>
             </div>
           </form>
@@ -1094,10 +1167,11 @@ export default function MeetingSchedulePage() {
           {editingMeeting ? (
             <form
               onSubmit={handleSaveMeeting}
-              className="my-auto w-full max-w-5xl rounded-2xl bg-white px-6 py-6 shadow-2xl sm:px-8"
+              noValidate
+              className="my-auto w-full max-w-2xl rounded-2xl bg-white px-6 py-5 shadow-2xl sm:px-7 max-h-[90vh] overflow-y-auto"
             >
-              <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
-                <h2 className="text-2xl font-bold text-slate-900">Edit Meeting</h2>
+              <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3.5">
+                <h2 className="text-xl font-bold text-slate-900">{t("meetingSchedule.editMeeting", "Edit Meeting")}</h2>
                 <button
                   type="button"
                   aria-label="Close"
@@ -1109,9 +1183,8 @@ export default function MeetingSchedulePage() {
               </div>
 
               <div className="space-y-4">
-                <MeetingField label="Company" required>
+                <MeetingField label={t("dashboard.company", "Company")} required>
                   <select
-                    required
                     disabled
                     value={form.companyId}
                     className={`${inputClass} cursor-not-allowed bg-slate-50`}
@@ -1121,21 +1194,19 @@ export default function MeetingSchedulePage() {
                     </option>
                   </select>
                 </MeetingField>
-                <MeetingField label="Date" required>
+                <MeetingField label={t("meetingSchedule.date", "Date")} required error={fieldErrors.date}>
                   <input
-                    required
                     type="date"
                     value={form.date}
                     onChange={(event) => updateForm("date", event.target.value)}
-                    className={inputClass}
+                    className={`${inputClass} ${fieldErrors.date ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                   />
                 </MeetingField>
-                <MeetingField label="Time" required>
+                <MeetingField label={t("meetingSchedule.time", "Time")} required error={fieldErrors.startTime}>
                   <select
-                    required
                     value={form.startTime}
                     onChange={(event) => updateForm("startTime", event.target.value)}
-                    className={inputClass}
+                    className={`${inputClass} ${fieldErrors.startTime ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                   >
                     {meetingSlots.map((slot) => (
                       <option key={slot.start} value={slot.start}>
@@ -1144,92 +1215,89 @@ export default function MeetingSchedulePage() {
                     ))}
                   </select>
                 </MeetingField>
-                <MeetingField label="Agenda / Topic" required>
+                <MeetingField label={t("meetingSchedule.agendaTopic", "Agenda / Topic")} required error={fieldErrors.agenda}>
                   <input
-                    required
                     maxLength={200}
                     value={form.agenda}
                     onChange={(event) => updateForm("agenda", event.target.value)}
-                    placeholder="Enter agenda"
-                    className={inputClass}
+                    placeholder={t("meetingSchedule.enterAgenda", "Enter agenda")}
+                    className={`${inputClass} ${fieldErrors.agenda ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                   />
                 </MeetingField>
-                <MeetingField label="PIC Name" required>
+                <MeetingField label={t("meetingSchedule.picName", "PIC Name")} required>
                   <input
-                    required
                     readOnly
                     value={form.picName}
                     className={`${inputClass} cursor-not-allowed bg-slate-50`}
                   />
                 </MeetingField>
-                <MeetingField label="Andima Representative" required>
+                <MeetingField label={t("meetingSchedule.andimaRepresentative", "Andima Representative")} required>
                   <input
-                    required
+                    readOnly
                     value={form.representative}
-                    onChange={(event) => updateForm("representative", event.target.value)}
-                    className={inputClass}
+                    className={`${inputClass} cursor-not-allowed bg-slate-50`}
                   />
                 </MeetingField>
-                <MeetingField label="Meeting Type" required>
+                <MeetingField label={t("meetingSchedule.meetingType", "Meeting Type")} required>
                   <div className="flex flex-wrap gap-6 pt-2">
                     <RadioChoice
                       name="edit-meeting-type"
                       checked={form.meetingType === "offline"}
                       onChange={() => updateForm("meetingType", "offline")}
-                      label="Offline (Location)"
+                      label={t("meetingSchedule.offlineLabel", "Offline (Location)")}
                     />
                     <RadioChoice
                       name="edit-meeting-type"
                       checked={form.meetingType === "online"}
                       onChange={() => updateForm("meetingType", "online")}
-                      label="Online (Link)"
+                      label={t("meetingSchedule.onlineLabel", "Online (Link)")}
                     />
                   </div>
                 </MeetingField>
                 {form.meetingType === "offline" ? (
-                  <MeetingField label="Location" required>
+                  <MeetingField label={t("meetingSchedule.location", "Location")} required error={fieldErrors.location}>
                     <input
-                      required
+                      maxLength={150}
                       value={form.location}
                       onChange={(event) => updateForm("location", event.target.value)}
-                      className={inputClass}
+                      className={`${inputClass} ${fieldErrors.location ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                     />
                   </MeetingField>
                 ) : (
-                  <MeetingField label="Meeting Link" required>
+                  <MeetingField label={t("meetingSchedule.meetingLink", "Meeting Link")} required error={fieldErrors.meetingLink}>
                     <input
-                      required
                       type="url"
+                      maxLength={300}
                       value={form.meetingLink}
                       onChange={(event) => updateForm("meetingLink", event.target.value)}
-                      className={inputClass}
+                      className={`${inputClass} ${fieldErrors.meetingLink ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
                     />
                   </MeetingField>
                 )}
-                <MeetingField label="Frequency" required>
+                <MeetingField label={t("meetingSchedule.frequency", "Frequency")} required>
                   <div className="flex flex-wrap gap-6 pt-2">
                     <RadioChoice
                       name="edit-meeting-frequency"
                       checked={form.frequency === "one_day"}
                       onChange={() => updateForm("frequency", "one_day")}
-                      label="One-time"
+                      label={t("meetingSchedule.oneTimeLabel", "One-time")}
                     />
                     <RadioChoice
                       name="edit-meeting-frequency"
                       checked={form.frequency === "weekly"}
                       onChange={() => updateForm("frequency", "weekly")}
-                      label="Weekly (repeats until canceled)"
+                      label={t("meetingSchedule.weeklyLabel", "Weekly (repeats until canceled)")}
                     />
                   </div>
                 </MeetingField>
-                <MeetingField label="Notes">
+                <MeetingField label={t("meetingSchedule.notes", "Notes")}>
                   <div>
                     <textarea
                       maxLength={500}
                       rows={3}
                       value={form.notes}
                       onChange={(event) => updateForm("notes", event.target.value)}
-                      placeholder="Enter notes (optional)"
+                      placeholder={t("meetingSchedule.notesPlaceholder", "Enter notes (optional)")}
                       className={`${inputClass} resize-y`}
                     />
                     <p className="mt-1 text-right text-xs text-slate-400">{form.notes.length}/500</p>
@@ -1249,21 +1317,21 @@ export default function MeetingSchedulePage() {
                   onClick={() => setEditingMeeting(false)}
                   className="rounded-lg border border-slate-300 px-6 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50"
                 >
-                  Cancel
+                  {t("common.cancel", "Cancel")}
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
                   className="rounded-lg bg-blue-600 px-8 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                 >
-                  {saving ? "Saving..." : "Save Changes"}
+                  {saving ? t("customer.saving", "Saving...") : t("common.save", "Save Changes")}
                 </button>
               </div>
             </form>
           ) : (
-            <div className="my-auto w-full max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="my-auto w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl max-h-[90vh] flex flex-col">
               <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
-                <h2 className="text-xl font-bold text-slate-900">Meeting Details</h2>
+                <h2 className="text-xl font-bold text-slate-900">{t("meetingSchedule.meetingDetails", "Meeting Details")}</h2>
                 <button
                   type="button"
                   aria-label="Close"
@@ -1274,7 +1342,7 @@ export default function MeetingSchedulePage() {
                 </button>
               </div>
 
-              <div className="space-y-5 px-6 py-6">
+              <div className="space-y-5 px-6 py-6 overflow-y-auto flex-1">
                 <div className="grid grid-cols-[minmax(130px,0.75fr)_minmax(0,1.25fr)] gap-x-4 gap-y-5 text-sm">
                   <DetailRow label="Company" value={selectedMeeting.customer.companyName} />
                   <DetailRow
@@ -1330,9 +1398,11 @@ export default function MeetingSchedulePage() {
                             : "bg-blue-50 text-blue-700"
                         }`}
                       >
-                        <option value="scheduled">Scheduled</option>
-                        <option value="completed">Completed</option>
-                        <option value="cancelled">Canceled</option>
+                        <option value="scheduled">{t("common.scheduled", "Scheduled")}</option>
+                        {isMeetingPast(selectedMeeting.meeting, selectedDateKey) && (
+                          <option value="completed">{t("common.completed", "Completed")}</option>
+                        )}
+                        <option value="cancelled">{t("common.canceled", "Canceled")}</option>
                       </select>
                     )}
                   </dd>
@@ -1345,7 +1415,7 @@ export default function MeetingSchedulePage() {
 
                 {selectedMeeting.meeting.status === "completed" && (
                   <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
-                    This completed meeting is read-only.
+                    {t("meetingSchedule.readOnlyNotice", "This completed meeting is read-only.")}
                   </p>
                 )}
                 {mutationError && <p role="alert" className="text-sm text-rose-600">{mutationError}</p>}
@@ -1372,7 +1442,7 @@ export default function MeetingSchedulePage() {
                   }
                   className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40 shadow-2xs"
                 >
-                  + Record Conversation
+                  {t("meetingSchedule.recordConversationBtn", "+ Record Conversation")}
                 </button>
                 {selectedMeeting.meeting.status !== "completed" && (
                   <button
@@ -1382,7 +1452,7 @@ export default function MeetingSchedulePage() {
                     className="inline-flex items-center gap-2 rounded-lg border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
                   >
                     <Trash2 className="h-4 w-4" />
-                    Delete
+                    {t("common.delete", "Delete")}
                   </button>
                 )}
                 {selectedMeeting.meeting.status !== "completed" && (
@@ -1392,7 +1462,7 @@ export default function MeetingSchedulePage() {
                     className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700"
                   >
                     <Pencil className="h-4 w-4" />
-                    Edit
+                    {t("common.edit", "Edit")}
                   </button>
                 )}
               </div>
@@ -1422,10 +1492,14 @@ export default function MeetingSchedulePage() {
               </span>
               <div>
                 <h2 id="delete-meeting-title" className="text-lg font-bold text-slate-900">
-                  Delete meeting?
+                  {t("meetingSchedule.deleteConfirmTitle", "Delete meeting?")}
                 </h2>
                 <p className="mt-2 text-sm leading-6 text-slate-600">
-                  Delete the meeting for <strong>{selectedMeeting.customer.companyName}</strong>? This action cannot be undone.
+                  {t(
+                    "meetingSchedule.deleteConfirmText",
+                    `Delete the meeting for ${selectedMeeting.customer.companyName}? This action cannot be undone.`,
+                    { company: selectedMeeting.customer.companyName }
+                  )}
                 </p>
               </div>
             </div>
@@ -1441,7 +1515,7 @@ export default function MeetingSchedulePage() {
                 onClick={() => setDeleteConfirmOpen(false)}
                 className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
               >
-                Cancel
+                {t("common.cancel", "Cancel")}
               </button>
               <button
                 type="button"
@@ -1449,7 +1523,7 @@ export default function MeetingSchedulePage() {
                 onClick={() => void deleteSelectedMeeting()}
                 className="inline-flex min-w-24 items-center justify-center rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
               >
-                {saving ? "Deleting..." : "Delete"}
+                {saving ? t("common.loading", "Deleting...") : t("common.delete", "Delete")}
               </button>
             </div>
           </section>
@@ -1547,14 +1621,27 @@ export default function MeetingSchedulePage() {
 const inputClass =
   "h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 
-function MeetingField({ label, required, children }: { label: string; required?: boolean; children: ReactNode }) {
+function MeetingField({
+  label,
+  required,
+  children,
+  error,
+}: {
+  label: string;
+  required?: boolean;
+  children: ReactNode;
+  error?: string;
+}) {
   return (
-    <div className="grid gap-2 sm:grid-cols-[minmax(180px,0.62fr)_minmax(0,1fr)] sm:items-center">
-      <label className="text-sm font-semibold text-slate-700">
+    <div className="grid gap-2 sm:grid-cols-[minmax(180px,0.62fr)_minmax(0,1fr)] sm:items-start">
+      <label className="text-sm font-semibold text-slate-700 pt-2">
         {label}
         {required && <span className="ml-1 text-rose-500">*</span>}
       </label>
-      {children}
+      <div>
+        {children}
+        {error && <p className="mt-1 text-xs font-medium text-rose-600">{error}</p>}
+      </div>
     </div>
   );
 }

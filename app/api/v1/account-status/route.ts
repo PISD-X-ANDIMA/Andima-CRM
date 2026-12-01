@@ -1,23 +1,38 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getA3Client, getA3WriteClient } from '@/lib/a3';
 import { createServerSupabaseClient, createAdminSupabaseClient } from '@/lib/supabase/server';
-import { getCurrentUserScope, resolveCrmRoleFromPosition } from '@/lib/auth/roles';
+import { getCurrentUserScope } from '@/lib/auth/roles';
+import { CRM_SHEET_ROSTER } from '@/lib/auth/crm-role-map';
+import { prisma } from '@/lib/prisma';
+import {
+  isRegisterAccountActive,
+  listAuthUsersByEmail,
+  resolveAuthAccountFlag,
+} from '@/lib/auth/account-status';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Account activation list. Manager sees sales + field agents, sales sees field agents only.
- * Activation changes b2_register.is_active, so it needs the service role: RLS has no update policy.
+ * Account activation list sourced from the CRM spreadsheet roster and Supabase Auth (`auth.users`).
+ * Manager sees sales executives + field agents; sales executives see field agents only.
  */
 async function resolveScope() {
   const supabase = await createServerSupabaseClient();
-  if (!supabase) return { error: NextResponse.json({ success: false, error: 'Database client unavailable' }, { status: 503 }) };
+  if (!supabase) {
+    return { error: NextResponse.json({ success: false, error: 'Database client unavailable' }, { status: 503 }) };
+  }
 
   const scope = await getCurrentUserScope(supabase);
-  if (!scope) return { error: NextResponse.json({ success: false, error: 'Please sign in to continue.' }, { status: 401 }) };
+  if (!scope) {
+    return { error: NextResponse.json({ success: false, error: 'Please sign in to continue.' }, { status: 401 }) };
+  }
 
-  if (scope.isManager) return { scope, manageableRoles: ['sales_executive', 'field_agent'] as const };
-  if (scope.role === 'sales_executive') return { scope, manageableRoles: ['field_agent'] as const };
+  const isActive = await isRegisterAccountActive(scope.user, supabase);
+  if (!isActive) {
+    return { error: NextResponse.json({ success: false, error: 'Your account is currently inactive.' }, { status: 403 }) };
+  }
+
+  if (scope.isManager) return { supabase, scope, manageableRoles: ['sales_executive', 'field_agent'] as const };
+  if (scope.role === 'sales_executive') return { supabase, scope, manageableRoles: ['field_agent'] as const };
 
   return { error: NextResponse.json({ success: false, error: 'Access denied.' }, { status: 403 }) };
 }
@@ -26,77 +41,75 @@ export async function GET() {
   const resolved = await resolveScope();
   if ('error' in resolved) return resolved.error;
 
-  const { manageableRoles } = resolved;
-  const db = createAdminSupabaseClient() || getA3Client();
-
-  // Department ID for COM (Commercial & Customer Success)
-  const COM_DEPARTMENT_ID = "97ac5d35-5da2-4f5d-9d36-78500f403cc7";
-
-  // Fetch positions from d3_positions
-  const { data: positions } = await db
-    .from('d3_positions')
-    .select('id, code, title, department_id');
-
-  const comDeptIds = new Set<string>([COM_DEPARTMENT_ID]);
-
-  // Position IDs that belong to COM
-  const comPositionIds = new Set<string>(
-    (positions || [])
-      .filter((p: any) => {
-        const code = String(p.code || '').toUpperCase();
-        const deptId = p.department_id;
-        return code.startsWith('COM-') || (deptId && comDeptIds.has(deptId));
-      })
-      .map((p: any) => p.id)
+  const { supabase, manageableRoles } = resolved;
+  const scopedRoster = CRM_SHEET_ROSTER.filter((entry) =>
+    (manageableRoles as readonly string[]).includes(entry.role)
   );
+  const rosterEmails = new Set(scopedRoster.map((entry) => entry.email.toLowerCase()));
 
-  // Query b2_register: filter by COM department or COM positions
-  let regQuery = db
-    .from('b2_register')
-    .select('id, employee_id, full_name, email, phone, position_id, is_active, departement_id')
-    .order('full_name');
+  const admin = createAdminSupabaseClient();
+  const authByEmail = admin ? await listAuthUsersByEmail(admin, rosterEmails) : new Map();
 
-  const comDeptArray = Array.from(comDeptIds);
-  const comPosArray = Array.from(comPositionIds);
-
-  if (comDeptArray.length > 0 && comPosArray.length > 0) {
-    regQuery = regQuery.or(`departement_id.in.(${comDeptArray.join(',')}),position_id.in.(${comPosArray.join(',')})`);
-  } else if (comDeptArray.length > 0) {
-    regQuery = regQuery.in('departement_id', comDeptArray);
+  // Best-effort lookup from b2_register via Prisma (Neon).
+  const regByEmail = new Map<string, any>();
+  try {
+    const registers = await prisma.b2_register.findMany({
+      select: { id: true, employee_id: true, email: true, phone: true, is_active: true },
+    });
+    for (const row of registers) {
+      const key = String(row.email || '').trim().toLowerCase();
+      if (key && rosterEmails.has(key)) regByEmail.set(key, row);
+    }
+  } catch {
+    // Non-fatal: CRM roster + Auth remains authoritative
   }
 
-  const { data: registers, error } = await regQuery;
+  const items = scopedRoster.map((entry) => {
+    const emailKey = entry.email.toLowerCase();
+    const authUser = authByEmail.get(emailKey) ?? null;
+    const regRow = regByEmail.get(emailKey) ?? null;
 
-  if (error) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
-  }
+    const authFlag = resolveAuthAccountFlag(authUser);
+    const isActive =
+      authFlag !== null
+        ? authFlag
+        : regRow && typeof regRow.is_active === 'boolean'
+          ? regRow.is_active
+          : true;
 
-  const positionMap = new Map<string, any>((positions || []).map((p: any) => [p.id, p]));
-  const items = (registers || [])
-    .map((row: any) => {
-      const position = row.position_id ? positionMap.get(row.position_id) : null;
-      return {
-        id: row.id,
-        employee_id: row.employee_id,
-        name: row.full_name,
-        email: row.email,
-        phone: row.phone,
-        role: resolveCrmRoleFromPosition(position),
-        position_title: position?.title || 'Staff',
-        is_active: row.is_active ?? true,
-      };
-    })
-    // If no COM dept data, still filter by role; COM dept filter already pre-scopes the results
-    .filter((row: any) => (manageableRoles as readonly string[]).includes(row.role));
+    const metaEmployeeId =
+      typeof authUser?.user_metadata?.employee_id === 'string'
+        ? authUser.user_metadata.employee_id
+        : null;
+    const metaPhone =
+      typeof authUser?.user_metadata?.phone === 'string'
+        ? authUser.user_metadata.phone
+        : authUser?.phone || null;
 
-  return NextResponse.json({ success: true, viewer_role: resolved.scope.role, data: items });
+    return {
+      id: authUser?.id || regRow?.id || entry.email,
+      employee_id: regRow?.employee_id || metaEmployeeId || '-',
+      name: entry.name,
+      email: entry.email,
+      phone: regRow?.phone || metaPhone || null,
+      role: entry.role,
+      position_title: entry.positionTitle,
+      is_active: isActive,
+    };
+  });
+
+  return NextResponse.json({
+    success: true,
+    viewer_role: resolved.scope.role,
+    data: items,
+  });
 }
 
 export async function PATCH(request: NextRequest) {
   const resolved = await resolveScope();
   if ('error' in resolved) return resolved.error;
 
-  const { manageableRoles } = resolved;
+  const { supabase, manageableRoles } = resolved;
 
   let body: { id?: string; is_active?: boolean };
   try {
@@ -109,39 +122,119 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ success: false, error: 'id and is_active are required' }, { status: 400 });
   }
 
-  const db = createAdminSupabaseClient() || getA3Client();
+  const admin = createAdminSupabaseClient();
+  const db = admin || supabase;
+  const targetKey = body.id.trim().toLowerCase();
+  const rosterEmails = new Set(CRM_SHEET_ROSTER.map((entry) => entry.email.toLowerCase()));
+  const authByEmail = admin ? await listAuthUsersByEmail(admin, rosterEmails) : new Map();
 
-  const { data: target, error: targetError } = await db
-    .from('b2_register')
-    .select('id, position_id')
-    .eq('id', body.id)
-    .maybeSingle();
-  if (targetError) {
-    return NextResponse.json({ success: false, error: targetError.message }, { status: 500 });
+  // Match roster entry by email, Auth user ID, or b2_register ID
+  let matchedAuthUser = Array.from(authByEmail.values()).find(
+    (u) => u.id === body.id || String(u.email || '').trim().toLowerCase() === targetKey
+  );
+
+  let matchedRegEmail = '';
+  if (!matchedAuthUser && !targetKey.includes('@')) {
+    const regMatch = await prisma.b2_register.findUnique({
+      where: { id: body.id },
+      select: { email: true },
+    });
+    matchedRegEmail = String(regMatch?.email || '').trim().toLowerCase();
+    if (matchedRegEmail) {
+      matchedAuthUser = authByEmail.get(matchedRegEmail);
+    }
   }
-  if (!target) {
-    return NextResponse.json({ success: false, error: 'Account not found' }, { status: 404 });
+
+  const resolvedEmail = String(matchedAuthUser?.email || matchedRegEmail || targetKey).trim().toLowerCase();
+  const targetEntry = CRM_SHEET_ROSTER.find((entry) => entry.email.toLowerCase() === resolvedEmail);
+
+  if (!targetEntry) {
+    return NextResponse.json({ success: false, error: 'Account not found in CRM roster.' }, { status: 404 });
   }
 
-  const { data: position } = target.position_id
-    ? await db.from('d3_positions').select('id, code, title').eq('id', target.position_id).maybeSingle()
-    : { data: null };
-
-  const targetRole = resolveCrmRoleFromPosition(position);
-  if (!(manageableRoles as readonly string[]).includes(targetRole)) {
-    return NextResponse.json({ success: false, error: 'This account is outside your management scope.' }, { status: 403 });
+  if (!(manageableRoles as readonly string[]).includes(targetEntry.role)) {
+    return NextResponse.json(
+      { success: false, error: 'This account is outside your management scope.' },
+      { status: 403 }
+    );
   }
 
-  const { data, error } = await db
+  if (admin && !matchedAuthUser) {
+    matchedAuthUser = authByEmail.get(targetEntry.email.toLowerCase());
+  }
+
+  if (admin && matchedAuthUser) {
+    const nextMetadata = {
+      ...(matchedAuthUser.app_metadata || {}),
+      crm_is_active: body.is_active,
+    };
+    let { data: updatedAuth, error: authUpdateError } = await admin.auth.admin.updateUserById(
+      matchedAuthUser.id,
+      {
+        ban_duration: body.is_active ? 'none' : '876000h',
+        app_metadata: nextMetadata,
+      }
+    );
+
+    // Some GoTrue configurations reject long ban_duration strings; fall back to app_metadata flag.
+    if (authUpdateError && !body.is_active) {
+      const retry = await admin.auth.admin.updateUserById(matchedAuthUser.id, {
+        app_metadata: nextMetadata,
+      });
+      updatedAuth = retry.data;
+      authUpdateError = retry.error;
+    }
+
+    if (authUpdateError) {
+      return NextResponse.json({ success: false, error: authUpdateError.message }, { status: 500 });
+    }
+
+    // Best-effort sync to b2_register if a matching row already exists (never create rows).
+    try {
+      await admin
+        .from('b2_register')
+        .update({ is_active: body.is_active })
+        .ilike('email', targetEntry.email);
+    } catch {
+      // Non-fatal
+    }
+
+    return NextResponse.json({
+      success: true,
+      data: {
+        id: updatedAuth.user?.id || matchedAuthUser.id,
+        full_name: targetEntry.name,
+        is_active: body.is_active,
+      },
+    });
+  }
+
+  // Fallback: update b2_register directly when Auth user is absent or service-role key is unset locally.
+  const { data: regUpdated, error: regUpdateError } = await db
     .from('b2_register')
     .update({ is_active: body.is_active })
-    .eq('id', body.id)
+    .ilike('email', targetEntry.email)
     .select('id, full_name, is_active')
     .maybeSingle();
 
-  if (error) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  if (regUpdated) {
+    return NextResponse.json({
+      success: true,
+      data: {
+        id: regUpdated.id,
+        full_name: targetEntry.name,
+        is_active: body.is_active,
+      },
+    });
   }
 
-  return NextResponse.json({ success: true, data });
+  return NextResponse.json(
+    {
+      success: false,
+      error: !admin
+        ? 'SUPABASE_SERVICE_ROLE_KEY is missing on the server and b2_register could not be updated.'
+        : regUpdateError?.message || `Auth account not found in Supabase Auth for ${targetEntry.email}.`,
+    },
+    { status: !admin ? 503 : regUpdateError ? 500 : 404 }
+  );
 }

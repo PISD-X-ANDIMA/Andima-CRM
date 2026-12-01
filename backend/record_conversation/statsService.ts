@@ -1,3 +1,4 @@
+import { prisma } from '@/lib/prisma';
 import { supabase } from './supabaseClient';
 import { DashboardStats } from './types';
 
@@ -5,7 +6,7 @@ import { DashboardStats } from './types';
  * Mengambil ringkasan statistik untuk kartu metrik atas pada Record Conversation page:
  * 1. Total Pelanggan yang Dikelola (dari a1_company_list)
  * 2. Rapat Mendatang (dari a2_record_conversations berjenis Meeting)
- * 3. Kendala Lapangan Aktif (dari a2_worksheets berstatus kendala_terdeteksi)
+ * 3. Kendala Lapangan Aktif (dari a3_tasks)
  */
 export async function getDashboardStats(visibleCompanyIds?: string[] | null): Promise<DashboardStats> {
   if (Array.isArray(visibleCompanyIds) && visibleCompanyIds.length === 0) {
@@ -19,19 +20,23 @@ export async function getDashboardStats(visibleCompanyIds?: string[] | null): Pr
     };
   }
   try {
-    let companyQuery = supabase.from('a1_customers').select('id', { count: 'exact', head: true }).is('deleted_at', null);
-    let meetingQuery = supabase.from('a1_meetings').select('id', { count: 'exact', head: true }).eq('is_active', true).is('deleted_at', null);
-    let issueQuery = supabase.from('a3_tasks').select('id', { count: 'exact', head: true });
+    const [totalCustomers, meetingCount, issueRes] = await Promise.all([
+      prisma.a1_customers.count({
+        where: {
+          deleted_at: null,
+          ...(Array.isArray(visibleCompanyIds) ? { id: { in: visibleCompanyIds } } : {}),
+        },
+      }),
+      prisma.a1_meetings.count({
+        where: {
+          is_active: true,
+          deleted_at: null,
+          ...(Array.isArray(visibleCompanyIds) ? { customer_id: { in: visibleCompanyIds } } : {}),
+        },
+      }),
+      supabase.from('a3_tasks').select('id', { count: 'exact', head: true }),
+    ]);
 
-    if (Array.isArray(visibleCompanyIds)) {
-      companyQuery = companyQuery.in('id', visibleCompanyIds);
-      meetingQuery = meetingQuery.in('customer_id', visibleCompanyIds);
-    }
-
-    const [companyRes, meetingRes, issueRes] = await Promise.all([companyQuery, meetingQuery, issueQuery]);
-
-    const totalCustomers = companyRes.count ?? 0;
-    const meetingCount = meetingRes.count ?? 0;
     const issueCount = issueRes.count ?? 0;
 
     return {

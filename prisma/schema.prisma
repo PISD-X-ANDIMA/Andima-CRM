@@ -1,0 +1,185 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// A2: Record Customer Conversation (disimpan di Neon).
+/// Referensi ke a1_customers, a1_meetings, dan b2_register bersifat logis (lintas database, tanpa FK DB).
+model a2_record_conversations {
+  id                String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customer_id       String                  @db.Uuid
+  meeting_id        String?                 @db.Uuid
+  created_by        String?                 @db.Uuid
+  channel           String
+  summary           String
+  need_assist       Boolean                 @default(false)
+  attachment_url    String?
+  conversation_date DateTime                @default(dbgenerated("CURRENT_DATE")) @db.Date
+  created_at        DateTime                @default(dbgenerated("now()")) @db.Timestamptz(6)
+  updated_at        DateTime                @default(dbgenerated("now()")) @db.Timestamptz(6)
+  alert             a2_conversation_alerts?
+
+  @@index([customer_id], map: "idx_a2_conv_customer_id")
+  @@index([customer_id], map: "idx_a2_conv_customer")
+  @@index([meeting_id], map: "idx_a2_conv_meeting_id")
+  @@index([meeting_id], map: "idx_a2_conv_meeting")
+  @@index([need_assist], map: "idx_a2_record_conv_assist")
+  @@index([need_assist], map: "idx_a2_conv_assist", where: raw("(need_assist = true)"))
+  @@index([need_assist], map: "idx_a2_conv_need_assistance", where: raw("(need_assist = true)"))
+  @@index([customer_id, conversation_date(sort: Desc)], map: "idx_a2_record_conv_cust")
+}
+
+/// A2: Notifikasi Need Assistance / Backup ke Manager.
+model a2_conversation_alerts {
+  id              String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  conversation_id String                  @unique @db.Uuid
+  manager_id      String?                 @db.Uuid
+  status          String                  @default("Pending")
+  alerted_at      DateTime                @default(dbgenerated("timezone('utc'::text, now())")) @db.Timestamptz(6)
+  conversation    a2_record_conversations @relation(fields: [conversation_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([status, alerted_at(sort: Desc)], map: "idx_a2_alerts_status")
+}
+
+/// A2 <-> A3: Catatan/instruksi pelengkap dari Sales Executive untuk tugas Field Agent.
+/// Referensi task_id -> a3_tasks.id dan sales_id -> b2_register.id bersifat logis (lintas database).
+model a2_field_task_notes {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task_id    String   @db.Uuid
+  sales_id   String?  @db.Uuid
+  notes      String
+  created_at DateTime @default(dbgenerated("timezone('utc'::text, now())")) @db.Timestamptz(6)
+
+  @@index([task_id], map: "idx_a2_notes_task")
+}
+
+/// A1: Master data perusahaan / customer (disimpan di Neon).
+model a1_customers {
+  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_name    String
+  address         String?
+  pic_name        String?
+  pic_phone       String?
+  created_by      String?       @db.Uuid
+  created_by_name String?
+  deleted_at      DateTime?     @db.Timestamptz(6)
+  created_at      DateTime      @default(dbgenerated("timezone('utc'::text, now())")) @db.Timestamptz(6)
+  updated_at      DateTime      @default(dbgenerated("timezone('utc'::text, now())")) @db.Timestamptz(6)
+  company_code    String?       @db.VarChar(20)
+  creator         b2_register?  @relation(fields: [created_by], references: [id], onDelete: SetNull, map: "a1_customers_created_by_fkey")
+  meetings        a1_meetings[]
+
+  // Catatan: expression unique index uq_a1_customers_active_company_name
+  // dan partial unique index uq_a1_customers_company_code dikelola via SQL migrasi/DDL.
+  @@index([deleted_at, created_by, created_at], map: "idx_a1_customers_active")
+  @@index([deleted_at, created_at(sort: Desc)], map: "idx_a1_customers_created")
+  @@index([deleted_at, company_name], map: "idx_a1_customers_sort")
+}
+
+/// A1: Jadwal meeting dengan customer (disimpan di Neon).
+model a1_meetings {
+  id                   String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customer_id          String       @db.Uuid
+  created_by           String?      @db.Uuid
+  agenda               String
+  meeting_date         DateTime?    @db.Date
+  start_time           DateTime     @db.Time(6)
+  end_time             DateTime?    @db.Time(6)
+  meeting_day          String?
+  schedule_type        String       @default("one_day")
+  effective_start_date DateTime?    @db.Date
+  pic_name             String?
+  meeting_type         String       @default("offline")
+  location             String?
+  meeting_link         String?
+  notes                String?
+  status               String       @default("scheduled")
+  is_active            Boolean      @default(true)
+  deleted_at           DateTime?    @db.Timestamptz(6)
+  created_at           DateTime     @default(dbgenerated("timezone('utc'::text, now())")) @db.Timestamptz(6)
+  updated_at           DateTime     @default(dbgenerated("timezone('utc'::text, now())")) @db.Timestamptz(6)
+  customer             a1_customers @relation(fields: [customer_id], references: [id], onDelete: Cascade, map: "a1_meetings_customer_id_fkey")
+  creator              b2_register? @relation(fields: [created_by], references: [id], onDelete: SetNull, map: "a1_meetings_created_by_fkey")
+
+  @@index([is_active, deleted_at, status], map: "idx_a1_meetings_active_status")
+  @@index([customer_id, status, is_active, deleted_at], map: "idx_a1_meetings_customer")
+}
+
+enum d3_app_role {
+  EMPLOYEE
+  HR
+  MANAGER
+  STAFF
+  MANAGEMENT
+}
+
+/// B2: Register user / karyawan (referensi FK created_by untuk A1 di Neon).
+model b2_register {
+  id                  String         @id @db.Uuid
+  created_at          DateTime       @default(now()) @db.Timestamptz(6)
+  employee_id         String?        @unique(map: "b2_register_employee_id_key") @db.VarChar
+  full_name           String?        @db.VarChar
+  email               String?        @db.VarChar
+  phone               String?        @db.VarChar
+  employment_status   String?        @db.VarChar
+  position_id         String?        @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  departement_id      String?        @db.Uuid
+  password            String?
+  is_active           Boolean?       @default(true)
+  auth_user_id        String?        @db.Uuid
+  registration_status String         @default("APPROVED")
+  resolved_role       String?        @default("STAFF")
+  approved_at         DateTime?      @db.Timestamptz(6)
+  app_role            d3_app_role    @default(EMPLOYEE)
+  a1_customers        a1_customers[]
+  a1_meetings         a1_meetings[]
+}
+
+/// D3: Master departemen.
+model d3_departments {
+  id         String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code       String         @unique(map: "departments_code_key") @db.VarChar(20)
+  name       String         @db.VarChar(100)
+  created_at DateTime?      @default(now()) @db.Timestamptz(6)
+  positions  d3_positions[]
+  employees  d3_employee[]
+}
+
+/// D3: Master jabatan / posisi.
+model d3_positions {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code          String          @unique(map: "positions_code_key") @db.VarChar(20)
+  title         String          @db.VarChar(100)
+  department_id String?         @db.Uuid
+  created_at    DateTime?       @default(now()) @db.Timestamptz(6)
+  is_global     Boolean         @default(false)
+  department    d3_departments? @relation(fields: [department_id], references: [id], onDelete: SetNull, map: "positions_department_id_fkey")
+  employees     d3_employee[]
+}
+
+/// D3: Master data karyawan.
+model d3_employee {
+  id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_id       String         @unique(map: "employees_employee_id_key") @db.VarChar(50)
+  full_name         String         @db.VarChar(255)
+  email             String         @unique(map: "employees_email_key") @db.VarChar(255)
+  phone             String?        @db.VarChar(20)
+  identity_type     String?        @default("KTP") @db.VarChar(20)
+  identity_number   String?        @db.VarChar(100)
+  join_date         DateTime       @db.Date
+  employment_status String         @default("PROBATION") @db.VarChar(30)
+  position_id       String         @db.Uuid
+  department_id     String         @db.Uuid
+  work_location     String         @default("HQ") @db.VarChar(100)
+  avatar_url        String?
+  created_at        DateTime?      @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime?      @default(now()) @db.Timestamptz(6)
+  position          d3_positions   @relation(fields: [position_id], references: [id], onDelete: Restrict, map: "employees_position_id_fkey")
+  department        d3_departments @relation(fields: [department_id], references: [id], onDelete: Restrict, map: "employees_department_id_fkey")
+
+  @@index([employee_id], map: "idx_employees_employee_id")
+}

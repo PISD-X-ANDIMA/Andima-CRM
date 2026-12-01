@@ -1,5 +1,6 @@
-import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getCompanyScope } from "@/lib/services/access-scope";
+import { prisma } from "@/lib/prisma";
+import { toDateString, toTimeString } from "@/lib/prisma-helpers";
 import { DashboardSummaryData } from "@/types/customer";
 
 function startOfWeek(date: Date) {
@@ -22,34 +23,42 @@ export async function getDashboardSummary(): Promise<DashboardSummaryData> {
     unminutedMeetingsCount: 0,
     sentMinutesCount: 0,
   };
-  const supabase = await createServerSupabaseClient();
-  if (!supabase) return fallback;
-
   try {
     const scope = await getCompanyScope();
     if (!scope) return fallback;
 
-    let customerQuery = (supabase as any)
-      .from("a1_customers")
-      .select("id", { count: "exact", head: true })
-      .is("deleted_at", null);
-    let meetingQuery = (supabase as any)
-      .from("a1_meetings")
-      .select("id, customer_id, schedule_type, meeting_date, meeting_day, effective_start_date, start_time, end_time, status")
-      .eq("is_active", true).is("deleted_at", null).neq("status", "cancelled");
-
-    if (!scope.isManager) {
-      if (scope.companyIds.length === 0) return fallback;
-      customerQuery = customerQuery.in("id", scope.companyIds);
-      meetingQuery = meetingQuery.in("customer_id", scope.companyIds);
+    if (!scope.isManager && scope.companyIds.length === 0) {
+      return fallback;
     }
 
-    const [{ count, error: customerError }, { data: meetings, error: meetingError }] = await Promise.all([
-      customerQuery,
-      meetingQuery,
+    const customerWhere = {
+      deleted_at: null,
+      ...(!scope.isManager ? { id: { in: scope.companyIds } } : {}),
+    };
+    const meetingWhere = {
+      is_active: true,
+      deleted_at: null,
+      status: { not: "cancelled" },
+      ...(!scope.isManager ? { customer_id: { in: scope.companyIds } } : {}),
+    };
+
+    const [count, meetings] = await Promise.all([
+      prisma.a1_customers.count({ where: customerWhere }),
+      prisma.a1_meetings.findMany({
+        where: meetingWhere,
+        select: {
+          id: true,
+          customer_id: true,
+          schedule_type: true,
+          meeting_date: true,
+          meeting_day: true,
+          effective_start_date: true,
+          start_time: true,
+          end_time: true,
+          status: true,
+        },
+      }),
     ]);
-    if (customerError) throw customerError;
-    if (meetingError) throw meetingError;
 
     const now = new Date();
     const weekStart = startOfWeek(now);
@@ -58,16 +67,19 @@ export async function getDashboardSummary(): Promise<DashboardSummaryData> {
     const days: Record<string, number> = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6 };
     let total = 0;
     let completed = 0;
-    for (const meeting of meetings || []) {
+    for (const meeting of meetings) {
+      const meetingDateStr = toDateString(meeting.meeting_date);
+      const effectiveStartStr = toDateString(meeting.effective_start_date);
+      const endTimeStr = toTimeString(meeting.end_time, "00:00:00");
       let occurrence: Date | null = null;
-      if (meeting.schedule_type === "one_day" && meeting.meeting_date) {
-        occurrence = dateAtTime(meeting.meeting_date, meeting.end_time);
-      } else if (meeting.schedule_type === "weekly" && days[meeting.meeting_day] !== undefined) {
+      if (meeting.schedule_type === "one_day" && meetingDateStr) {
+        occurrence = dateAtTime(meetingDateStr, endTimeStr);
+      } else if (meeting.schedule_type === "weekly" && meeting.meeting_day && days[meeting.meeting_day] !== undefined) {
         occurrence = new Date(weekStart);
         occurrence.setDate(weekStart.getDate() + ((days[meeting.meeting_day] - weekStart.getDay() + 7) % 7));
-        const [hours, minutes] = (meeting.end_time || "00:00").split(":").map(Number);
+        const [hours, minutes] = endTimeStr.split(":").map(Number);
         occurrence.setHours(hours, minutes, 0, 0);
-        if (meeting.effective_start_date && occurrence < dateAtTime(meeting.effective_start_date, "00:00")) occurrence = null;
+        if (effectiveStartStr && occurrence < dateAtTime(effectiveStartStr, "00:00")) occurrence = null;
       }
       if (occurrence && occurrence >= weekStart && occurrence < weekEnd) {
         total += 1;

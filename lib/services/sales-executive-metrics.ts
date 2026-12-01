@@ -1,6 +1,8 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { cancelExpiredOneTimeMeetings } from "@/lib/services/meeting-service";
-import { buildCustomerOwnerFilter, getCompanyScope } from "@/lib/services/access-scope";
+import { getCompanyScope } from "@/lib/services/access-scope";
+import { prisma } from "@/lib/prisma";
+import { buildPrismaCustomerOwnerWhere, toDateString, toTimeString } from "@/lib/prisma-helpers";
 
 export interface SalesExecutiveMetrics {
   totalCustomers: number | null;
@@ -56,7 +58,6 @@ function nextOccurrence(meeting: any, now: Date): Date | null {
 
 export async function getSalesExecutiveMetrics(executiveId?: string): Promise<SalesExecutiveMetrics> {
   const supabase = await createServerSupabaseClient();
-  if (!supabase) return EMPTY_METRICS;
   try {
     // Non-blocking background cancellation to eliminate roundtrip latency from API response
     cancelExpiredOneTimeMeetings().catch(() => {});
@@ -67,62 +68,63 @@ export async function getSalesExecutiveMetrics(executiveId?: string): Promise<Sa
       ? (scope.companyIds.length ? scope.companyIds : ["00000000-0000-0000-0000-000000000000"])
       : null;
 
-    let custCountQuery = (supabase as any).from("a1_customers").select("id", { count: "exact", head: true }).is("deleted_at", null);
+    const ownerWhere = executiveId
+      ? buildPrismaCustomerOwnerWhere([executiveId], executiveId)
+      : null;
 
-    const ownerFilter = executiveId
-      ? buildCustomerOwnerFilter([executiveId], executiveId)
-      : "";
-
-    if (restrictedIds) {
-      custCountQuery = custCountQuery.in("id", restrictedIds);
-    } else if (executiveId && ownerFilter) {
-      custCountQuery = custCountQuery.or(ownerFilter);
-    }
+    const customerWhere = {
+      deleted_at: null,
+      ...(restrictedIds ? { id: { in: restrictedIds } } : ownerWhere ?? {}),
+    };
 
     // For meeting filter: scope to the manager's selected executive or the caller's own companies
     let userCompanyIds: string[] = restrictedIds || [];
-    if (!restrictedIds && executiveId && ownerFilter) {
-      const { data: userCompanies } = await (supabase as any)
-        .from("a1_customers")
-        .select("id")
-        .is("deleted_at", null)
-        .or(ownerFilter);
-      userCompanyIds = (userCompanies || []).map((c: any) => c.id);
+    if (!restrictedIds && executiveId && ownerWhere) {
+      const userCompanies = await prisma.a1_customers.findMany({
+        where: { deleted_at: null, ...ownerWhere },
+        select: { id: true },
+      });
+      userCompanyIds = userCompanies.map((c) => c.id);
     }
 
-    let meetQuery = (supabase as any)
-      .from("a1_meetings")
-      .select("meeting_day, schedule_type, meeting_date, start_time, end_time, effective_start_date")
-      .eq("is_active", true)
-      .is("deleted_at", null)
-      .eq("status", "scheduled");
-
-    if (restrictedIds) {
-      meetQuery = meetQuery.in("customer_id", restrictedIds);
-    } else if (executiveId && userCompanyIds.length > 0) {
-      meetQuery = meetQuery.in("customer_id", userCompanyIds);
-    }
+    const meetingWhere = {
+      is_active: true,
+      deleted_at: null,
+      status: "scheduled",
+      ...(restrictedIds
+        ? { customer_id: { in: restrictedIds } }
+        : executiveId && userCompanyIds.length > 0
+          ? { customer_id: { in: userCompanyIds } }
+          : {}),
+    };
 
     const now = new Date();
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
-    let recentCustQuery = (supabase as any)
-      .from("a1_customers")
-      .select("id", { count: "exact", head: true })
-      .is("deleted_at", null)
-      .gte("created_at", thirtyDaysAgo);
+    const tasksPromise = supabase
+      ? (supabase as any).from("a3_tasks").select("id", { count: "exact", head: true })
+      : Promise.resolve({ count: 0, error: null });
 
-    if (restrictedIds) {
-      recentCustQuery = recentCustQuery.in("id", restrictedIds);
-    } else if (executiveId && ownerFilter) {
-      recentCustQuery = recentCustQuery.or(ownerFilter);
-    }
-
-    const [customersResult, meetingsResult, tasksResult, recentCustResult] = await Promise.all([
-      custCountQuery,
-      meetQuery,
-      (supabase as any).from("a3_tasks").select("id", { count: "exact", head: true }),
-      recentCustQuery,
+    const [totalCust, meetingsRows, tasksResult, recentCust] = await Promise.all([
+      prisma.a1_customers.count({ where: customerWhere }),
+      prisma.a1_meetings.findMany({
+        where: meetingWhere,
+        select: {
+          meeting_day: true,
+          schedule_type: true,
+          meeting_date: true,
+          start_time: true,
+          end_time: true,
+          effective_start_date: true,
+        },
+      }),
+      tasksPromise,
+      prisma.a1_customers.count({
+        where: {
+          ...customerWhere,
+          created_at: { gte: thirtyDaysAgo },
+        },
+      }),
     ]);
 
     let upcomingMeetings = 0;
@@ -131,30 +133,38 @@ export async function getSalesExecutiveMetrics(executiveId?: string): Promise<Sa
     weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
     const weekEnd = new Date(weekStart);
     weekEnd.setDate(weekStart.getDate() + 7);
-    for (const meeting of meetingsResult.data || []) {
-      const scheduledDate = nextOccurrence(meeting, now);
+    for (const meeting of meetingsRows) {
+      const normalized = {
+        ...meeting,
+        meeting_date: toDateString(meeting.meeting_date),
+        effective_start_date: toDateString(meeting.effective_start_date),
+        start_time: toTimeString(meeting.start_time, "09:00:00"),
+        end_time: toTimeString(meeting.end_time, "10:00:00"),
+      };
+      const scheduledDate = nextOccurrence(normalized, now);
       if (scheduledDate && scheduledDate >= now) upcomingMeetings++;
 
-      const thisWeekDate = nextOccurrence(meeting, new Date(weekStart));
+      const thisWeekDate = nextOccurrence(normalized, new Date(weekStart));
       if (thisWeekDate && thisWeekDate >= weekStart && thisWeekDate < weekEnd) meetingsThisWeek++;
     }
 
-    const totalCust = customersResult.error ? null : customersResult.count || 0;
-    const recentCust = recentCustResult.error ? 0 : recentCustResult.count || 0;
-    const previousCust = totalCust !== null ? Math.max(0, totalCust - recentCust) : 0;
-    const customerPercentage = totalCust !== null
-      ? (previousCust > 0 ? Math.round(((totalCust - previousCust) / previousCust) * 100) : (totalCust > 0 ? 100 : 0))
-      : null;
+    const previousCust = Math.max(0, totalCust - recentCust);
+    const customerPercentage =
+      previousCust > 0
+        ? Math.round(((totalCust - previousCust) / previousCust) * 100)
+        : totalCust > 0
+          ? 100
+          : 0;
 
     const meetingPercentage = upcomingMeetings > 0 ? Math.round((meetingsThisWeek / upcomingMeetings) * 100) : 0;
-    const totalTasks = tasksResult.error ? 0 : (tasksResult.count ?? 0);
-    const taskPercentage = totalTasks !== null ? (totalCust && totalCust > 0 ? Math.min(100, Math.round((totalTasks / totalCust) * 100)) : 0) : 0;
+    const totalTasks = tasksResult?.error ? 0 : (tasksResult?.count ?? 0);
+    const taskPercentage = totalTasks !== null ? (totalCust > 0 ? Math.min(100, Math.round((totalTasks / totalCust) * 100)) : 0) : 0;
 
     return {
       totalCustomers: totalCust,
       activeCustomers: null,
-      upcomingMeetings: meetingsResult.error ? null : upcomingMeetings,
-      meetingsThisWeek: meetingsResult.error ? null : meetingsThisWeek,
+      upcomingMeetings,
+      meetingsThisWeek,
       tasks: totalTasks,
       customerPercentage,
       meetingPercentage,

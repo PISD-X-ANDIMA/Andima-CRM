@@ -1,4 +1,12 @@
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { prisma } from "@/lib/prisma";
+import {
+  parsePgDate,
+  parsePgTime,
+  toDateString,
+  toIsoString,
+  toTimeString,
+  toTimeStringOrNull,
+} from "@/lib/prisma-helpers";
 import { CustomerMeetingItem, MeetingDay, ScheduleType } from "@/types/customer";
 import { formatMeetingSchedule } from "./customer-service";
 
@@ -11,7 +19,8 @@ export interface MeetingInput {
   effective_start_date?: string | null;
   agenda: string;
   pic_name: string;
-  representative_name: string;
+  created_by?: string | null;
+  representative_name?: string;
   meeting_type: "offline" | "online";
   location?: string | null;
   meeting_link?: string | null;
@@ -61,6 +70,35 @@ export function validateMeetingScheduleDateAndSlot(input: Pick<MeetingInput, "me
   return null;
 }
 
+export function validateMeetingCompletionAllowed(input: {
+  schedule_type: ScheduleType;
+  meeting_date?: string | null;
+  effective_start_date?: string | null;
+  meeting_day?: MeetingDay;
+  start_time: string;
+  end_time: string;
+}): string | null {
+  const { date: today, minutes: nowMinutes } = jakartaDateAndMinutes();
+  const slotEnd = input.end_time?.slice(0, 5) || "00:00";
+  const [endHours, endMins] = slotEnd.split(":").map(Number);
+  const endMinutes = endHours * 60 + endMins;
+
+  if (input.schedule_type === "one_day") {
+    if (!input.meeting_date || input.meeting_date > today) {
+      return "Meetings that have not occurred yet cannot be marked as completed.";
+    }
+    if (input.meeting_date === today && endMinutes > nowMinutes) {
+      return "Meetings that have not finished yet cannot be marked as completed.";
+    }
+    return null;
+  }
+
+  if (input.effective_start_date && input.effective_start_date > today) {
+    return "Meetings that have not occurred yet cannot be marked as completed.";
+  }
+  return null;
+}
+
 /** Safely retained for backwards compatibility; does not destructively cancel user meetings. */
 export async function cancelExpiredOneTimeMeetings() {
   // Meetings are managed explicitly by users (scheduled, completed, cancelled).
@@ -73,49 +111,55 @@ export async function cancelExpiredOneTimeMeetings() {
 export async function getMeetingsByCustomerId(
   customerId: string
 ): Promise<CustomerMeetingItem[]> {
-  const supabase = await createServerSupabaseClient();
-  if (!supabase) return [];
-
   try {
-    const { data, error } = await (supabase as any)
-      .from("a1_meetings")
-      .select("*")
-      .eq("customer_id", customerId)
-      .eq("is_active", true)
-      .is("deleted_at", null)
-      .order("meeting_date", { ascending: true, nullsFirst: false })
-      .order("start_time", { ascending: true });
+    const data = await prisma.a1_meetings.findMany({
+      where: {
+        customer_id: customerId,
+        is_active: true,
+        deleted_at: null,
+      },
+      include: {
+        creator: { select: { full_name: true } },
+      },
+      orderBy: [
+        { meeting_date: { sort: "asc", nulls: "last" } },
+        { start_time: "asc" },
+      ],
+    });
 
-    if (error || !data) return [];
-
-    return data.map((meeting: any): CustomerMeetingItem => ({
-      id: meeting.id,
-      companyId: meeting.customer_id,
-      meetingDay: meeting.meeting_day,
-      scheduleType: meeting.schedule_type,
-      meetingDate: meeting.meeting_date,
-      startTime: meeting.start_time,
-      endTime: meeting.end_time,
-      effectiveStartDate: meeting.effective_start_date,
-      agenda: meeting.agenda,
-      picName: meeting.pic_name,
-      representativeName: meeting.representative_name,
-      meetingType: meeting.meeting_type,
-      location: meeting.location,
-      meetingLink: meeting.meeting_link,
-      notes: meeting.notes,
-      status: meeting.status,
-      isActive: meeting.is_active,
-      formattedSchedule: formatMeetingSchedule(
-        meeting.meeting_day,
-        meeting.schedule_type,
-        meeting.meeting_date,
-        meeting.start_time,
-        meeting.end_time
-      ),
-      createdAt: meeting.created_at,
-      updatedAt: meeting.updated_at,
-    }));
+    return data.map((meeting): CustomerMeetingItem => {
+      const meetingDate = toDateString(meeting.meeting_date);
+      const startTime = toTimeString(meeting.start_time, "09:00:00");
+      const endTime = toTimeStringOrNull(meeting.end_time) ?? "";
+      return {
+        id: meeting.id,
+        companyId: meeting.customer_id,
+        meetingDay: meeting.meeting_day as MeetingDay,
+        scheduleType: meeting.schedule_type as ScheduleType,
+        meetingDate,
+        startTime,
+        endTime,
+        effectiveStartDate: toDateString(meeting.effective_start_date),
+        agenda: meeting.agenda,
+        picName: meeting.pic_name || "",
+        representativeName: meeting.creator?.full_name || "",
+        meetingType: meeting.meeting_type as "offline" | "online",
+        location: meeting.location,
+        meetingLink: meeting.meeting_link,
+        notes: meeting.notes,
+        status: meeting.status as "scheduled" | "completed" | "cancelled",
+        isActive: meeting.is_active,
+        formattedSchedule: formatMeetingSchedule(
+          meeting.meeting_day as MeetingDay,
+          meeting.schedule_type as ScheduleType,
+          meetingDate,
+          startTime,
+          endTime
+        ),
+        createdAt: toIsoString(meeting.created_at) || "",
+        updatedAt: toIsoString(meeting.updated_at) || "",
+      };
+    });
   } catch {
     return [];
   }
@@ -125,22 +169,31 @@ export async function getMeetingsByCustomerId(
  * Checks whether another customer's meeting schedule conflicts.
  */
 export async function detectMeetingConflict(
-  input: Pick<MeetingInput, "meeting_day" | "schedule_type" | "meeting_date" | "effective_start_date" | "start_time" | "end_time"> & { representative_name?: string },
+  input: Pick<MeetingInput, "meeting_day" | "schedule_type" | "meeting_date" | "effective_start_date" | "start_time" | "end_time"> & { created_by?: string | null; representative_name?: string },
   excludeMeetingId?: string
 ): Promise<{ hasConflict: boolean; conflictWith?: string; error?: string }> {
-  const supabase = await createServerSupabaseClient();
-  if (!supabase) return { hasConflict: false, error: "Database client unavailable" };
-
   try {
-    let query = (supabase as any)
-      .from("a1_meetings")
-      .select("id, customer_id, meeting_day, schedule_type, meeting_date, effective_start_date, start_time, end_time, representative_name, a1_customers!inner(company_name)")
-      .eq("is_active", true)
-      .is("deleted_at", null)
-      .neq("status", "cancelled");
-    if (excludeMeetingId) query = query.neq("id", excludeMeetingId);
-    const { data: allMeetings, error } = await query;
-    if (error) return { hasConflict: false, error: error.message };
+    const allMeetings = await prisma.a1_meetings.findMany({
+      where: {
+        is_active: true,
+        deleted_at: null,
+        status: { not: "cancelled" },
+        ...(excludeMeetingId ? { id: { not: excludeMeetingId } } : {}),
+      },
+      select: {
+        id: true,
+        customer_id: true,
+        meeting_day: true,
+        schedule_type: true,
+        meeting_date: true,
+        effective_start_date: true,
+        start_time: true,
+        end_time: true,
+        created_by: true,
+        creator: { select: { full_name: true } },
+        customer: { select: { company_name: true } },
+      },
+    });
 
     const weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
     const getFirstWeeklyDate = (date: string, weekday: string) => {
@@ -158,36 +211,40 @@ export async function detectMeetingConflict(
     if (!inputStartDate) return { hasConflict: false };
 
     for (const m of allMeetings) {
-      if (input.representative_name?.trim()
-        && (m.representative_name || "").trim().toLocaleLowerCase() !== input.representative_name.trim().toLocaleLowerCase()) continue;
+      if (input.created_by && m.created_by && m.created_by !== input.created_by) continue;
+      if (!input.created_by && input.representative_name?.trim()
+        && (m.creator?.full_name || "").trim().toLocaleLowerCase() !== input.representative_name.trim().toLocaleLowerCase()) continue;
+
+      const mMeetingDate = toDateString(m.meeting_date);
+      const mEffectiveStart = toDateString(m.effective_start_date);
+      const mStartTime = toTimeString(m.start_time, "09:00:00");
+      const mEndTime = toTimeString(m.end_time, "10:00:00");
+
       let repeatsOnCommonDate = false;
       if (input.schedule_type === "one_day") {
         repeatsOnCommonDate = m.schedule_type === "one_day"
-          ? m.meeting_date === input.meeting_date
+          ? mMeetingDate === input.meeting_date
           : Boolean(m.meeting_day === weekdays[new Date(`${input.meeting_date}T00:00:00Z`).getUTCDay()]
-            && m.effective_start_date
-            && input.meeting_date! >= getFirstWeeklyDate(m.effective_start_date, m.meeting_day));
+            && mEffectiveStart
+            && m.meeting_day
+            && input.meeting_date! >= getFirstWeeklyDate(mEffectiveStart, m.meeting_day));
       } else if (m.schedule_type === "one_day") {
-        const existingDate = m.meeting_date;
-        repeatsOnCommonDate = Boolean(existingDate
-          && weekdays[new Date(`${existingDate}T00:00:00Z`).getUTCDay()] === input.meeting_day
-          && existingDate >= inputStartDate);
+        repeatsOnCommonDate = Boolean(mMeetingDate
+          && weekdays[new Date(`${mMeetingDate}T00:00:00Z`).getUTCDay()] === input.meeting_day
+          && mMeetingDate >= inputStartDate);
       } else {
-        const existingFirstDate = m.effective_start_date
-          ? getFirstWeeklyDate(m.effective_start_date, m.meeting_day)
+        const existingFirstDate = mEffectiveStart && m.meeting_day
+          ? getFirstWeeklyDate(mEffectiveStart, m.meeting_day)
           : null;
         repeatsOnCommonDate = m.meeting_day === input.meeting_day
           && Boolean(existingFirstDate)
-          && input.start_time < m.end_time
-          && input.end_time > m.start_time;
-        if (repeatsOnCommonDate) {
-          repeatsOnCommonDate = true;
-        }
+          && input.start_time < mEndTime
+          && input.end_time > mStartTime;
       }
-      if (repeatsOnCommonDate && overlaps(input.start_time, input.end_time, m.start_time, m.end_time)) {
+      if (repeatsOnCommonDate && overlaps(input.start_time, input.end_time, mStartTime, mEndTime)) {
         return {
           hasConflict: true,
-          conflictWith: m.a1_customers?.company_name || "Another company",
+          conflictWith: m.customer?.company_name || "Another company",
         };
       }
     }
@@ -205,38 +262,32 @@ export async function createMeeting(
   customerId: string,
   input: MeetingInput
 ): Promise<{ success: boolean; meetingId?: string; error?: string }> {
-  const supabase = await createServerSupabaseClient();
-  if (!supabase) return { success: false, error: "Database client unavailable" };
-
   try {
-    const { data, error } = await (supabase as any)
-      .from("a1_meetings")
-      .insert({
+    const created = await prisma.a1_meetings.create({
+      data: {
         customer_id: customerId,
         meeting_day: input.meeting_day,
         schedule_type: input.schedule_type,
-        meeting_date: input.meeting_date || null,
-        start_time: input.start_time || "09:00:00",
-        end_time: input.end_time || "10:00:00",
-        effective_start_date: input.effective_start_date || null,
+        meeting_date: parsePgDate(input.meeting_date),
+        start_time: parsePgTime(input.start_time || "09:00:00")!,
+        end_time: parsePgTime(input.end_time || "10:00:00"),
+        effective_start_date: parsePgDate(input.effective_start_date),
         agenda: input.agenda,
         pic_name: input.pic_name,
-        representative_name: input.representative_name,
+        created_by: input.created_by || null,
         meeting_type: input.meeting_type,
         location: input.location || null,
         meeting_link: input.meeting_link || null,
         notes: input.notes || null,
         status: "scheduled",
         is_active: true,
-      })
-      .select("id")
-      .single();
+      },
+      select: { id: true },
+    });
 
-    if (error) return { success: false, error: error.message };
-
-    return { success: true, meetingId: data?.id };
-  } catch (err: any) {
-    return { success: false, error: err.message };
+    return { success: true, meetingId: created.id };
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : "Failed to create meeting" };
   }
 }
 
@@ -248,41 +299,38 @@ export async function updateMeeting(
   meetingId: string,
   input: Partial<MeetingInput>
 ): Promise<{ success: boolean; error?: string }> {
-  const supabase = await createServerSupabaseClient();
-  if (!supabase) return { success: false, error: "Database client unavailable" };
-
   try {
-    const updatePayload: Record<string, any> = {
-      updated_at: new Date().toISOString(),
+    const updatePayload: Record<string, unknown> = {
+      updated_at: new Date(),
     };
 
     if (input.meeting_day) updatePayload.meeting_day = input.meeting_day;
     if (input.schedule_type) updatePayload.schedule_type = input.schedule_type;
-    if (input.meeting_date !== undefined) updatePayload.meeting_date = input.meeting_date;
-    if (input.start_time) updatePayload.start_time = input.start_time;
-    if (input.end_time) updatePayload.end_time = input.end_time;
+    if (input.meeting_date !== undefined) updatePayload.meeting_date = parsePgDate(input.meeting_date);
+    if (input.start_time) updatePayload.start_time = parsePgTime(input.start_time);
+    if (input.end_time) updatePayload.end_time = parsePgTime(input.end_time);
     if (input.effective_start_date !== undefined)
-      updatePayload.effective_start_date = input.effective_start_date;
+      updatePayload.effective_start_date = parsePgDate(input.effective_start_date);
     if (input.agenda !== undefined) updatePayload.agenda = input.agenda;
     if (input.pic_name !== undefined) updatePayload.pic_name = input.pic_name;
-    if (input.representative_name !== undefined) updatePayload.representative_name = input.representative_name;
+    if (input.created_by !== undefined) updatePayload.created_by = input.created_by || null;
     if (input.meeting_type !== undefined) updatePayload.meeting_type = input.meeting_type;
     if (input.location !== undefined) updatePayload.location = input.location || null;
     if (input.meeting_link !== undefined) updatePayload.meeting_link = input.meeting_link || null;
     if (input.notes !== undefined) updatePayload.notes = input.notes || null;
     if (input.status !== undefined) updatePayload.status = input.status;
 
-    const { error } = await (supabase as any)
-      .from("a1_meetings")
-      .update(updatePayload)
-      .eq("id", meetingId)
-      .eq("customer_id", customerId);
-
-    if (error) return { success: false, error: error.message };
+    await prisma.a1_meetings.updateMany({
+      where: {
+        id: meetingId,
+        customer_id: customerId,
+      },
+      data: updatePayload,
+    });
 
     return { success: true };
-  } catch (err: any) {
-    return { success: false, error: err.message };
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : "Failed to update meeting" };
   }
 }
 
@@ -293,24 +341,22 @@ export async function deleteMeeting(
   customerId: string,
   meetingId: string
 ): Promise<{ success: boolean; error?: string }> {
-  const supabase = await createServerSupabaseClient();
-  if (!supabase) return { success: false, error: "Database client unavailable" };
-
   try {
-    const { error } = await (supabase as any)
-      .from("a1_meetings")
-      .update({
+    const now = new Date();
+    await prisma.a1_meetings.updateMany({
+      where: {
+        id: meetingId,
+        customer_id: customerId,
+      },
+      data: {
         is_active: false,
-        deleted_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", meetingId)
-      .eq("customer_id", customerId);
-
-    if (error) return { success: false, error: error.message };
+        deleted_at: now,
+        updated_at: now,
+      },
+    });
 
     return { success: true };
-  } catch (err: any) {
-    return { success: false, error: err.message };
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : "Failed to delete meeting" };
   }
 }

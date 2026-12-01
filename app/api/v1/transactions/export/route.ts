@@ -2,7 +2,8 @@ import { NextRequest } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createErrorResponse, createSuccessResponse } from "@/lib/api-response";
 import { getCurrentUserScope } from "@/lib/auth/roles";
-import { buildCustomerOwnerFilter } from "@/lib/services/access-scope";
+import { prisma } from "@/lib/prisma";
+import { buildPrismaCustomerOwnerWhere, toIsoString } from "@/lib/prisma-helpers";
 
 export async function GET(request: NextRequest) {
   const from = request.nextUrl.searchParams.get("from");
@@ -14,45 +15,57 @@ export async function GET(request: NextRequest) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return createErrorResponse("VALIDATION_001", "Dates must use YYYY-MM-DD format.", undefined, 400);
 
   const supabase = await createServerSupabaseClient();
-  if (!supabase) return createErrorResponse("DATABASE_001", "Database client unavailable.", undefined, 503);
 
   try {
-    const userScope = await getCurrentUserScope(supabase);
+    const userScope = supabase ? await getCurrentUserScope(supabase) : null;
     const endExclusive = new Date(`${to}T00:00:00Z`);
     endExclusive.setDate(endExclusive.getDate() + 1);
-    const endExclusiveDate = `${endExclusive.getFullYear()}-${String(endExclusive.getMonth() + 1).padStart(2, "0")}-${String(endExclusive.getDate()).padStart(2, "0")}`;
 
-    let companyQuery = (supabase as any)
-      .from("a1_customers")
-      .select("id, company_name, company_code, pic_name, pic_phone, created_by, created_by_name, created_at")
-      .is("deleted_at", null)
-      .gte("created_at", `${from}T00:00:00Z`)
-      .lt("created_at", `${endExclusiveDate}T00:00:00Z`)
-      .order("created_at", { ascending: false });
-
-    const ownerFilter = assignedTo
-      ? buildCustomerOwnerFilter([assignedTo], assignedTo)
+    const ownerWhere = assignedTo
+      ? buildPrismaCustomerOwnerWhere([assignedTo], assignedTo)
       : userScope && !userScope.isManager
-        ? buildCustomerOwnerFilter(userScope.identifiers, userScope.user.id)
-        : "";
+        ? buildPrismaCustomerOwnerWhere(userScope.identifiers, userScope.user.id)
+        : null;
 
-    if (ownerFilter) {
-      companyQuery = companyQuery.or(ownerFilter);
-    }
+    const searchWhere = search
+      ? {
+          OR: [
+            { company_name: { contains: search, mode: "insensitive" as const } },
+            { pic_name: { contains: search, mode: "insensitive" as const } },
+            { created_by_name: { contains: search, mode: "insensitive" as const } },
+          ],
+        }
+      : null;
 
-    if (search) {
-      companyQuery = companyQuery.or(`company_name.ilike.%${search}%,pic_name.ilike.%${search}%,created_by_name.ilike.%${search}%`);
-    }
+    const companiesResult = await prisma.a1_customers.findMany({
+      where: {
+        deleted_at: null,
+        created_at: {
+          gte: new Date(`${from}T00:00:00Z`),
+          lt: endExclusive,
+        },
+        ...(ownerWhere ?? {}),
+        ...(searchWhere ?? {}),
+      },
+      select: {
+        id: true,
+        company_name: true,
+        company_code: true,
+        pic_name: true,
+        pic_phone: true,
+        created_by: true,
+        created_by_name: true,
+        created_at: true,
+      },
+      orderBy: { created_at: "desc" },
+    });
 
-    const companiesResult = await companyQuery;
-    if (companiesResult.error) throw companiesResult.error;
-
-    const companies = (companiesResult.data || []).map((company: any) => ({
+    const companies = companiesResult.map((company) => ({
       id: company.id,
       companyName: company.company_name,
       customerCode: company.company_code || null,
       jobNumber: null,
-      createdDate: company.created_at,
+      createdDate: toIsoString(company.created_at),
       createdBy: company.created_by_name || company.created_by,
       primaryPic: company.pic_name ? { fullName: company.pic_name, phoneNumber: company.pic_phone || "" } : null,
     }));

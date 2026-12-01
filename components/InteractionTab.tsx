@@ -8,16 +8,22 @@ import {
   ShieldCheck, Lock as LockIcon, CheckCircle, XCircle
 } from 'lucide-react';
 import { useEscapeKey } from '@/lib/hooks/useEscapeKey';
+import { FigmaPagination } from '@/components/ui/FigmaPagination';
+import { useLanguage } from '@/lib/i18n/LanguageContext';
+import { downloadWorksheetPdf } from '@/lib/pdfWorksheetTemplate';
 import {
   fetchApiCustomers,
   fetchApiConversations,
   createApiConversation,
   updateApiConversation,
   uploadApiFile,
+} from '../backend/record_conversation/apiClient';
+import { fileNameFromUrl } from '../backend/record_conversation/attachmentUtils';
+import type {
   CompanyItem,
   RecordConversationItem,
-  UploadedFileMetadata
-} from '../backend/record_conversation';
+} from '../backend/record_conversation/types';
+import type { UploadedFileMetadata } from '../backend/record_conversation/uploadService';
 
 interface AuditLogItem {
   id: string;
@@ -44,18 +50,103 @@ interface ConversationDisplayItem {
   source: 'Meeting' | 'WhatsApp' | string;
   date: string;
   pic: string;
+  pic_role?: string;
   time?: string;
   summary?: string;
   status?: string;
   urgency_level?: string;
   need_assistance?: boolean;
   alert_status?: 'Pending' | 'In Progress' | 'Reviewed' | null;
+  manager_notes?: string | null;
+  manager_name?: string | null;
+  manager_role?: string | null;
+  responded_at?: string | null;
   document_urls?: string[];
   connected_job_numbers?: string[];
   evidence_attachments?: EvidenceAttachmentItem[];
   audit_logs?: AuditLogItem[];
   customer_id?: string;
   created_at?: string;
+}
+
+interface ScheduledMeetingOption {
+  id: string;
+  meetingDay?: string;
+  scheduleType?: 'one_day' | 'weekly';
+  meetingDate?: string | null;
+  startTime?: string;
+  endTime?: string;
+  effectiveStartDate?: string | null;
+  agenda?: string;
+  status?: 'scheduled' | 'completed' | 'cancelled';
+  isActive?: boolean;
+}
+
+const WEEKDAYS_UTC = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
+
+function ddMmYyyyToIso(value: string): string | null {
+  const match = value.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!match) return null;
+  const dd = Number(match[1]);
+  const mm = Number(match[2]);
+  const yyyy = Number(match[3]);
+  const dt = new Date(Date.UTC(yyyy, mm - 1, dd));
+  if (dt.getUTCFullYear() !== yyyy || dt.getUTCMonth() !== mm - 1 || dt.getUTCDate() !== dd) {
+    return null;
+  }
+  return `${match[3]}-${match[2]}-${match[1]}`;
+}
+
+function isoToDdMmYyyy(iso: string): string {
+  const clean = iso.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return '';
+  const [yyyy, mm, dd] = clean.split('-');
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+function doesMeetingOccurOnIsoDate(meeting: ScheduledMeetingOption, dateIso: string): boolean {
+  if (meeting.isActive === false || meeting.status === 'cancelled') return false;
+  if (meeting.effectiveStartDate && dateIso < meeting.effectiveStartDate.slice(0, 10)) {
+    return false;
+  }
+  if (meeting.scheduleType === 'one_day') {
+    return String(meeting.meetingDate || '').slice(0, 10) === dateIso;
+  }
+  if (meeting.scheduleType === 'weekly') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return false;
+    const [yyyy, mm, dd] = dateIso.split('-').map(Number);
+    const weekday = WEEKDAYS_UTC[new Date(Date.UTC(yyyy, mm - 1, dd)).getUTCDay()];
+    return String(meeting.meetingDay || '').toLowerCase() === weekday;
+  }
+  return false;
+}
+
+function getLatestRecordableMeetingDateIso(meeting: ScheduledMeetingOption, todayIso: string): string | null {
+  if (meeting.isActive === false || meeting.status === 'cancelled') return null;
+  if (meeting.scheduleType === 'one_day') {
+    const d = String(meeting.meetingDate || '').slice(0, 10);
+    if (!d || d > todayIso) return null;
+    if (meeting.effectiveStartDate && d < meeting.effectiveStartDate.slice(0, 10)) return null;
+    return d;
+  }
+  if (meeting.scheduleType === 'weekly') {
+    const [yyyy, mm, dd] = todayIso.split('-').map(Number);
+    const startUtc = Date.UTC(yyyy, mm - 1, dd);
+    for (let offset = 0; offset <= 90; offset++) {
+      const candidate = new Date(startUtc - offset * 86400000).toISOString().slice(0, 10);
+      if (meeting.effectiveStartDate && candidate < meeting.effectiveStartDate.slice(0, 10)) break;
+      if (doesMeetingOccurOnIsoDate(meeting, candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+function isWhatsAppTxtFile(file: { name?: string; file_name?: string; type?: string; file_type?: string }): boolean {
+  const fileName = (file.name || file.file_name || '').trim().toLowerCase();
+  const ext = fileName.includes('.') ? fileName.split('.').pop() : '';
+  const rawType = (file.type || file.file_type || '').trim().toLowerCase();
+  const validType = !rawType || rawType === 'text/plain' || rawType === 'txt';
+  return ext === 'txt' && validType;
 }
 
 function formatDateDisplay(dateStr?: string | null): string {
@@ -155,6 +246,7 @@ interface InteractionTabProps {
 }
 
 export default function InteractionTab({ currentUser }: InteractionTabProps = {}) {
+  const { t, language } = useLanguage();
   // State nama akun aktif & role untuk PIC & Hak Akses
   const [activeUserName, setActiveUserName] = useState<string>(() => {
     if (currentUser?.name && currentUser.name.trim()) return currentUser.name.trim();
@@ -185,12 +277,17 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
   });
 
   useEffect(() => {
+    let active = true;
+
     if (currentUser?.name && currentUser.name.trim()) {
       setActiveUserName(currentUser.name.trim());
     }
     if (currentUser?.role && currentUser.role.trim()) {
       setActiveUserRole(currentUser.role.trim());
-    } else if (typeof window !== 'undefined') {
+      return () => { active = false; };
+    }
+
+    if (typeof window !== 'undefined') {
       try {
         const stored = localStorage.getItem('andima_user');
         if (stored) {
@@ -200,6 +297,26 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
         }
       } catch (error) { console.error(error); }
     }
+
+    // Selalu sinkronkan dengan akun yang sedang login di sesi server
+    fetch('/api/v1/auth/me', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((json) => {
+        if (!active || !json?.success || !json.data) return;
+        const serverName = String(json.data.name || '').trim();
+        const rawRole = String(json.data.role || '').trim();
+        const mappedRole =
+          rawRole === 'manager_customer_success'
+            ? 'Manager of Customer Success'
+            : rawRole === 'field_agent'
+              ? 'Field Agent'
+              : 'Sales Executive';
+        if (serverName) setActiveUserName(serverName);
+        setActiveUserRole(mappedRole);
+      })
+      .catch(() => {});
+
+    return () => { active = false; };
   }, [currentUser]);
 
   // State untuk Fitur Bantuan Footer "Need Assistance?"
@@ -221,7 +338,7 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 8;
+  const [pageSize, setPageSize] = useState(10);
 
   // Data States (Connected to Database)
   const [conversations, setConversations] = useState<ConversationDisplayItem[]>([]);
@@ -253,6 +370,8 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
   const [recordDate, setRecordDate] = useState('');
   const [createNeedAssistance, setCreateNeedAssistance] = useState<boolean>(false);
   const [isManagerFeedbackModalOpen, setIsManagerFeedbackModalOpen] = useState(false);
+  const [customerMeetings, setCustomerMeetings] = useState<ScheduledMeetingOption[]>([]);
+  const [isLoadingCustomerMeetings, setIsLoadingCustomerMeetings] = useState(false);
 
   // Format date digits with slashes automatically (DD/MM/YYYY)
   const formatWithSlashes = (val: string) => {
@@ -275,16 +394,10 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
   const [actionError, setActionError] = useState<string | null>(null);
   const [createFormError, setCreateFormError] = useState<string | null>(null);
 
-  // Batas ringkasan: 50 kata dan 500 karakter.
-  // Batas karakter mencegah spam satu huruf tanpa spasi lolos dari hitungan kata.
-  const MAX_SUMMARY_WORDS = 50;
-  const MAX_SUMMARY_CHARS = 500;
-
-  // URL lama memakai path "conversations/<timestamp>_<nama>". Buang prefix angka itu.
-  const fileNameFromUrl = (url: string, fallback: string): string => {
-    const raw = url.split('/').pop()?.split('?')[0] || fallback;
-    return decodeURIComponent(raw).replace(/^\d{10,}_/, '');
-  };
+  // Batas ringkasan: Maksimal 100 kata, dan 1 kata dibatasi maksimal 25 karakter.
+  const MAX_SUMMARY_WORDS = 100;
+  const MAX_WORD_CHARS = 25;
+  const MAX_SUMMARY_CHARS = 2600;
 
   const todayJakartaIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
 
@@ -299,11 +412,52 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
     return str.trim() ? str.trim().split(/\s+/).filter(Boolean).length : 0;
   };
 
+  /** Memotong kata yang melebihi 25 karakter dan teks yang melebihi 100 kata dengan tetap mempertahankan spasi format */
+  const sanitizeSummaryText = (
+    text: string,
+    maxWords: number = MAX_SUMMARY_WORDS,
+    maxWordLen: number = MAX_WORD_CHARS
+  ): string => {
+    if (!text) return '';
+    const parts = text.split(/(\s+)/);
+    let wordCount = 0;
+    let result = '';
+
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const isWhitespace = i % 2 === 1;
+
+      if (isWhitespace) {
+        if (wordCount >= maxWords) {
+          break;
+        }
+        result += part;
+      } else {
+        if (part.length > 0) {
+          if (wordCount >= maxWords) {
+            break;
+          }
+          wordCount++;
+          result += part.slice(0, maxWordLen);
+        }
+      }
+    }
+    return result;
+  };
+
+  /**
+   * Menangani pengetikan pada summary:
+   * - Maksimal 100 kata.
+   * - Maksimal 25 karakter per kata. Jika sudah 25 karakter, tulisan langsung stop
+   *   dan hanya bisa dilanjut jika menekan spasi/enter ke kata baru.
+   */
   const handleKeyDownMaxWords = (
     e: React.KeyboardEvent<HTMLTextAreaElement>,
     currentVal: string,
-    maxWords: number
+    maxWords: number = MAX_SUMMARY_WORDS,
+    maxWordLength: number = MAX_WORD_CHARS
   ) => {
+    // Tombol kontrol, navigasi, dan hapus selalu diizinkan
     if (
       e.key === 'Backspace' ||
       e.key === 'Delete' ||
@@ -311,6 +465,8 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
       e.key === 'Tab' ||
       e.key === 'Home' ||
       e.key === 'End' ||
+      e.key === 'PageUp' ||
+      e.key === 'PageDown' ||
       e.ctrlKey ||
       e.metaKey ||
       e.altKey
@@ -318,29 +474,55 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
       return;
     }
 
+    const target = e.currentTarget;
+    const selectionStart = target.selectionStart ?? currentVal.length;
+    const selectionEnd = target.selectionEnd ?? currentVal.length;
+    const selectedLen = selectionEnd - selectionStart;
+
     const trimmed = currentVal.trim();
     const words = trimmed ? trimmed.split(/\s+/).filter(Boolean) : [];
 
-    if (words.length >= maxWords) {
-      if (e.key === ' ' || e.key === 'Enter') {
-        e.preventDefault();
-        return;
-      }
-
-      const target = e.currentTarget;
-      const selectionStart = target.selectionStart;
-      const selectionEnd = target.selectionEnd;
-
-      if (selectionStart !== null && selectionEnd !== null && selectionStart !== selectionEnd) {
-        return;
-      }
-
-      if (selectionStart !== null && selectionStart > 0) {
-        const charBefore = currentVal.charAt(selectionStart - 1);
-        if (/\s/.test(charBefore)) {
+    // Jika menekan Space atau Enter
+    if (e.key === ' ' || e.key === 'Enter') {
+      if (words.length >= maxWords) {
+        if (selectionStart >= currentVal.trimEnd().length) {
           e.preventDefault();
+          setSummaryError(`Telah mencapai batas maksimal ${maxWords} kata. Tidak dapat menambahkan kata lagi.`);
           return;
         }
+      }
+      setSummaryError(null);
+      return;
+    }
+
+    // Karakter tunggal yang diketik (huruf, angka, simbol)
+    if (e.key.length === 1) {
+      // Cari batas kata yang sedang diedit di posisi kursor
+      let wordStart = selectionStart;
+      while (wordStart > 0 && !/\s/.test(currentVal[wordStart - 1])) {
+        wordStart--;
+      }
+      let wordEnd = selectionEnd;
+      while (wordEnd < currentVal.length && !/\s/.test(currentVal[wordEnd])) {
+        wordEnd++;
+      }
+
+      const currentWord = currentVal.slice(wordStart, wordEnd);
+      const projectedWordLen = currentWord.length - selectedLen + 1;
+
+      // 1. Batasan 25 karakter per kata: langsung stop jika sudah 25 karakter
+      if (projectedWordLen > maxWordLength) {
+        e.preventDefault();
+        setSummaryError(`Satu kata maksimal ${maxWordLength} karakter. Tekan spasi untuk melanjutkan ke kata baru.`);
+        return;
+      }
+
+      // 2. Batasan 100 kata: jika sudah 100 kata dan mencoba memulai kata baru
+      const isStartingNewWord = (currentWord.length === 0 || (currentWord.length - selectedLen === 0));
+      if (words.length >= maxWords && isStartingNewWord) {
+        e.preventDefault();
+        setSummaryError(`Telah mencapai batas maksimal ${maxWords} kata. Tidak dapat menambahkan kata baru.`);
+        return;
       }
     }
   };
@@ -378,9 +560,23 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
     title: string;
   } | null>(null);
 
-  // Close dropdowns on outside click
+  // Lock background scroll while any modal is open.
   useEffect(() => {
-    function handleDocumentClick(e: MouseEvent) {
+    const anyModalOpen = isCreateModalOpen || isDetailModalOpen || isManagerFeedbackModalOpen || Boolean(previewModal?.isOpen);
+    if (!anyModalOpen) return;
+    const bodyOverflow = document.body.style.overflow;
+    const htmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = bodyOverflow;
+      document.documentElement.style.overflow = htmlOverflow;
+    };
+  }, [isCreateModalOpen, isDetailModalOpen, isManagerFeedbackModalOpen, previewModal?.isOpen]);
+
+  // Close dropdowns on outside click/tap
+  useEffect(() => {
+    function handleDocumentClick(e: PointerEvent) {
       const target = e.target as Node;
       if (channelDropdownRef.current && !channelDropdownRef.current.contains(target)) {
         setIsChannelDropdownOpen(false);
@@ -395,9 +591,9 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
         setIsJobNumberDropdownOpen(false);
       }
     }
-    document.addEventListener('mousedown', handleDocumentClick);
+    document.addEventListener('pointerdown', handleDocumentClick);
     return () => {
-      document.removeEventListener('mousedown', handleDocumentClick);
+      document.removeEventListener('pointerdown', handleDocumentClick);
     };
   }, []);
 
@@ -451,11 +647,16 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
             source: c.channel_type === 'WhatsApp' ? 'WhatsApp' : 'Meeting',
             date: formatDateDisplay(c.conversation_date),
             pic: c.sales_pic_name || 'Sales Executive',
+            pic_role: c.sales_pic_role,
             summary: c.summary || '',
             status: c.status || 'active',
             urgency_level: c.urgency_level || 'standard',
             need_assistance: c.need_assistance,
             alert_status: c.alert_status ?? null,
+            manager_notes: c.manager_notes ?? null,
+            manager_name: c.manager_name ?? null,
+            manager_role: c.manager_role ?? null,
+            responded_at: c.responded_at ?? null,
             document_urls: c.document_urls || [],
             connected_job_numbers: displayJob !== '-' ? [displayJob] : [],
             evidence_attachments: attachments,
@@ -479,6 +680,79 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
   useEffect(() => {
     loadData();
   }, []);
+
+  const matchedCreateCustomer = customerList.find((c) => {
+    const optionStr = `${c.company_name} (${c.customer_code || 'CUST-001'})`;
+    return optionStr === selectedAccount || c.company_name.toLowerCase() === selectedAccount.toLowerCase();
+  });
+
+  // Load scheduled meetings for the selected customer whenever Create Modal is open.
+  useEffect(() => {
+    if (!isCreateModalOpen || !matchedCreateCustomer?.company_list_id) {
+      setCustomerMeetings([]);
+      setIsLoadingCustomerMeetings(false);
+      return;
+    }
+
+    let active = true;
+    setIsLoadingCustomerMeetings(true);
+    fetch(`/api/v1/customers/${matchedCreateCustomer.company_list_id}/meetings`, { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((json) => {
+        if (!active) return;
+        const rows: ScheduledMeetingOption[] = Array.isArray(json?.data)
+          ? json.data.filter((m: ScheduledMeetingOption) => m.isActive !== false && m.status !== 'cancelled')
+          : [];
+        setCustomerMeetings(rows);
+      })
+      .catch(() => {
+        if (active) setCustomerMeetings([]);
+      })
+      .finally(() => {
+        if (active) setIsLoadingCustomerMeetings(false);
+      });
+
+    return () => { active = false; };
+  }, [isCreateModalOpen, matchedCreateCustomer?.company_list_id]);
+
+  // Auto-align date to a valid scheduled meeting when Meeting channel is active and meetings load.
+  useEffect(() => {
+    if (!isCreateModalOpen || channelSelection !== 'Meeting' || isLoadingCustomerMeetings) return;
+
+    const todayIso = todayJakartaIso();
+    const currentIso = ddMmYyyyToIso(recordDate);
+
+    if (linkedMeetingId) {
+      const linked = customerMeetings.find((m) => m.id === linkedMeetingId);
+      if (linked) {
+        if (linked.scheduleType === 'one_day' && linked.meetingDate && linked.meetingDate <= todayIso) {
+          const formatted = isoToDdMmYyyy(linked.meetingDate);
+          if (formatted && formatted !== recordDate) {
+            setRecordDate(formatted);
+            setDateError(null);
+          }
+          return;
+        }
+        if (currentIso && doesMeetingOccurOnIsoDate(linked, currentIso)) {
+          return;
+        }
+      }
+    }
+
+    if (currentIso && customerMeetings.some((m) => doesMeetingOccurOnIsoDate(m, currentIso))) {
+      return;
+    }
+
+    for (const m of customerMeetings) {
+      const latestIso = getLatestRecordableMeetingDateIso(m, todayIso);
+      if (latestIso) {
+        setRecordDate(isoToDdMmYyyy(latestIso));
+        setLinkedMeetingId(m.id);
+        setDateError(null);
+        return;
+      }
+    }
+  }, [isCreateModalOpen, channelSelection, isLoadingCustomerMeetings, customerMeetings, linkedMeetingId, recordDate]);
 
   // Auto-open Detail Modal if URL query param contains open_conv_id or need_assist
   useEffect(() => {
@@ -602,92 +876,53 @@ Exported on: ${new Date().toLocaleString('id-ID')}
     }
   };
 
-  // Export Direct PDF Summary Helper Function (Only Summary, No Customer Info, Direct Download)
+  // Export PDF Summary using shared PT. ANDIMA TRANSPORTINDO worksheet template
   const handleDownloadSummaryPdf = (item: ConversationDisplayItem) => {
     try {
       const summaryText = item.summary || 'Discussed recent shipment delays. Customer requested schedule adjustment for container #2 and re-verification of documentation at Tanjung Priok Port.';
       const fileName = `Summary_${item.company.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`;
+      const docCode = item.conversation_id || item.id.slice(0, 8).toUpperCase();
+      const printedAt = new Date().toLocaleString('en-GB', {
+        day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
+      }).replace(',', '');
+      const attachments = item.evidence_attachments || [];
 
-      // Format summaryText into wrapped lines of max 65 chars
-      const rawLines = summaryText.split(/\r?\n/);
-      const wrappedLines: string[] = [];
-      for (const line of rawLines) {
-        if (!line) {
-          wrappedLines.push('');
-          continue;
-        }
-        if (line.length <= 65) {
-          wrappedLines.push(line);
-        } else {
-          const words = line.split(' ');
-          let current = '';
-          for (const w of words) {
-            if ((current + ' ' + w).length <= 65) {
-              current = current ? current + ' ' + w : w;
-            } else {
-              if (current) wrappedLines.push(current);
-              current = w;
-            }
-          }
-          if (current) wrappedLines.push(current);
-        }
-      }
-
-      const pdfEscape = (str: string) =>
-        str.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
-
-      // Build PDF Stream (Only Summary)
-      let streamText = `BT\n/F1 16 Tf\n50 780 Td\n0 0 0 rg\n(${pdfEscape(`CONVERSATION SUMMARY - ${item.company}`)}) Tj\nET\n`;
-      streamText += `BT\n/F1 12 Tf\n0.2 0.2 0.2 rg\n50 740 Td\n18 TL\n`;
-      streamText += `(SUMMARY) Tj\nT*\nT*\n`;
-
-      for (let i = 0; i < wrappedLines.length; i++) {
-        const line = pdfEscape(wrappedLines[i]);
-        streamText += `(${line}) Tj\n`;
-        if (i < wrappedLines.length - 1) {
-          streamText += `T*\n`;
-        }
-      }
-      streamText += `ET\n`;
-
-      const encoder = new TextEncoder();
-      const streamBytes = encoder.encode(streamText);
-      const streamLen = streamBytes.length;
-
-      const header = `%PDF-1.4\n`;
-      const obj1 = `1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`;
-      const obj2 = `2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n`;
-      const obj3 = `3 0 obj\n<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /MediaBox [0 0 595.28 841.89] /Contents 5 0 R >>\nendobj\n`;
-      const obj4 = `4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n`;
-      const obj5Header = `5 0 obj\n<< /Length ${streamLen} >>\nstream\n`;
-      const obj5Footer = `\nendstream\nendobj\n`;
-
-      const part1 = encoder.encode(header + obj1 + obj2 + obj3 + obj4 + obj5Header);
-      const part2 = streamBytes;
-      const part3 = encoder.encode(obj5Footer);
-
-      const offset1 = encoder.encode(header).length;
-      const offset2 = offset1 + encoder.encode(obj1).length;
-      const offset3 = offset2 + encoder.encode(obj2).length;
-      const offset4 = offset3 + encoder.encode(obj3).length;
-      const offset5 = offset4 + encoder.encode(obj4).length;
-      const xrefOffset = offset5 + encoder.encode(obj5Header).length + streamLen + encoder.encode(obj5Footer).length;
-
-      const pad = (n: number) => String(n).padStart(10, '0');
-      const xref = `xref\n0 6\n0000000000 65535 f \n${pad(offset1)} 00000 n \n${pad(offset2)} 00000 n \n${pad(offset3)} 00000 n \n${pad(offset4)} 00000 n \n${pad(offset5)} 00000 n \n`;
-      const trailer = `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
-
-      const part4 = encoder.encode(xref + trailer);
-
-      const blob = new Blob([part1, part2, part3, part4], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadWorksheetPdf({
+        fileName,
+        subtitle: `Conversation Record #${docCode} | ${printedAt}`,
+        leftMeta: [
+          { label: 'Company', value: item.company || '-' },
+          { label: 'Channel', value: item.source || '-' },
+          { label: 'Job No.', value: item.job_number || item.connected_job_numbers?.join(', ') || '-' },
+          { label: 'Status', value: item.status || 'Active' },
+        ],
+        rightMeta: [
+          { label: 'Reference No.', value: docCode },
+          { label: 'Date', value: formatDateDisplay(item.date) || '-' },
+          { label: 'Time', value: item.time || '-' },
+          { label: 'Need Backup', value: item.need_assistance ? (item.alert_status || 'Pending') : 'No' },
+        ],
+        companyHighlight: item.company,
+        sections: [
+          {
+            title: 'Conversation Summary',
+            paragraphs: [summaryText],
+          },
+          {
+            title: 'Evidence Attachments',
+            detailHeader: 'Type / Size',
+            rows: attachments.length > 0
+              ? attachments.map((att, idx) => ({
+                  no: String(idx + 1),
+                  item: att.name,
+                  detail: `${String(att.type || 'FILE').toUpperCase()} - ${att.size || '-'}`,
+                }))
+              : [{ no: '-', item: 'No file attachments', detail: '-' }],
+          },
+        ],
+        roleName: item.pic_role || activeUserRole || 'Sales Executive',
+        createdBy: item.pic || activeUserName || '-',
+      });
     } catch (err) {
       console.error('Download summary PDF error:', err);
       handleExportTextSummary(item);
@@ -887,6 +1122,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
     setCreateFormError(null);
     setSummaryError(null);
     setAttachmentError(null);
+    setDateError(null);
     if (accountOptions.length > 0) {
       setSelectedAccount(accountOptions[0]);
     } else {
@@ -895,11 +1131,8 @@ Exported on: ${new Date().toLocaleString('id-ID')}
     setJobNumberInput('');
     setLinkedMeetingId(null);
 
-    const today = new Date();
-    const dd = String(today.getDate()).padStart(2, '0');
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const yyyy = today.getFullYear();
-    setRecordDate(`${dd}/${mm}/${yyyy}`);
+    const todayIso = todayJakartaIso();
+    setRecordDate(isoToDdMmYyyy(todayIso));
 
     setChannelSelection(null);
     setRecordSummary('');
@@ -908,30 +1141,48 @@ Exported on: ${new Date().toLocaleString('id-ID')}
     setIsCreateModalOpen(true);
   };
 
-  // Switch channel with automatic file re-validation
+  // Switch channel with automatic .txt validation and meeting schedule alignment.
   const handleChannelSelectionChange = (newChannel: 'WhatsApp' | 'Meeting') => {
     setChannelSelection(newChannel);
     setAttachmentError(null);
+    setCreateFormError(null);
+    setDateError(null);
 
-    // If switched to WhatsApp, check existing uploaded files for non-.txt formats
-    if (newChannel === 'WhatsApp' && newUploadedFiles.length > 0) {
-      const invalidFiles = newUploadedFiles.filter(f => {
-        const ext = f.file_name.split('.').pop()?.toLowerCase() || '';
-        return ext !== 'txt' && f.file_type !== 'txt' && f.file_type !== 'text/plain';
-      });
+    if (newChannel === 'WhatsApp') {
+      setLinkedMeetingId(null);
+      if (newUploadedFiles.length > 0) {
+        const invalidFiles = newUploadedFiles.filter((f) => !isWhatsAppTxtFile(f));
+        if (invalidFiles.length > 0) {
+          const validFiles = newUploadedFiles.filter((f) => isWhatsAppTxtFile(f));
+          setNewUploadedFiles(validFiles);
+          setAttachmentError(
+            `Berkas (${invalidFiles.map((i) => i.file_name).join(', ')}) dihapus karena channel WhatsApp hanya menerima file berformat .txt.`
+          );
+        }
+      }
+      return;
+    }
 
-      if (invalidFiles.length > 0) {
-        const validFiles = newUploadedFiles.filter(f => {
-          const ext = f.file_name.split('.').pop()?.toLowerCase() || '';
-          return ext === 'txt' || f.file_type === 'txt' || f.file_type === 'text/plain';
-        });
-        setNewUploadedFiles(validFiles);
-        setAttachmentError(`Beberapa berkas (${invalidFiles.map(i => i.file_name).join(', ')}) dihapus karena channel WhatsApp hanya menerima file berformat .txt (Export Chat).`);
+    if (newChannel === 'Meeting' && !isLoadingCustomerMeetings && customerMeetings.length > 0) {
+      const todayIso = todayJakartaIso();
+      const currentIso = ddMmYyyyToIso(recordDate);
+      const existingMatch = currentIso ? customerMeetings.find((m) => doesMeetingOccurOnIsoDate(m, currentIso)) : null;
+      if (existingMatch) {
+        setLinkedMeetingId(existingMatch.id);
+      } else {
+        for (const m of customerMeetings) {
+          const latestIso = getLatestRecordableMeetingDateIso(m, todayIso);
+          if (latestIso) {
+            setRecordDate(isoToDdMmYyyy(latestIso));
+            setLinkedMeetingId(m.id);
+            break;
+          }
+        }
       }
     }
   };
 
-  // Upload file in Create Modal with 5 MB & Channel Type validation (Lecturer Rules 3 & 4)
+  // Upload file in Create Modal with 5 MB & WhatsApp .txt validation
   const handleCreateFileUpload = async (files: FileList | File[] | null) => {
     if (!files) return;
     const fileList = Array.from(files);
@@ -954,28 +1205,18 @@ Exported on: ${new Date().toLocaleString('id-ID')}
         return;
       }
 
-      // Lecturer Rule 3: Jenis attachment tidak sesuai channel -> Menolak attachment
-      const ext = file.name.split('.').pop()?.toLowerCase() || '';
-      if (channelSelection === 'WhatsApp') {
-        if (ext !== 'txt' && file.type !== 'text/plain') {
-          setAttachmentError(`Jenis attachment "${file.name}" (.${ext}) tidak sesuai channel WhatsApp. Channel WhatsApp HANYA menerima berkas .txt (Export Chat). Menolak attachment.`);
-          if (createFileInputRef.current) createFileInputRef.current.value = '';
-          return;
-        }
-      } else if (channelSelection === 'Meeting') {
-        const allowedMeetingExts = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'png', 'jpg', 'jpeg', 'webp', 'txt', 'csv'];
-        if (!allowedMeetingExts.includes(ext)) {
-          setAttachmentError(`Jenis attachment "${file.name}" (.${ext}) tidak sesuai channel Meeting. Format berkas tidak didukung. Menolak attachment.`);
-          if (createFileInputRef.current) createFileInputRef.current.value = '';
-          return;
-        }
+      if (channelSelection === 'WhatsApp' && !isWhatsAppTxtFile(file)) {
+        const ext = file.name.includes('.') ? file.name.split('.').pop()?.toLowerCase() : 'tanpa ekstensi';
+        setAttachmentError(`Jenis berkas "${file.name}" (.${ext}) tidak diperbolehkan. Channel WhatsApp hanya bisa memasukkan file .txt.`);
+        if (createFileInputRef.current) createFileInputRef.current.value = '';
+        return;
       }
     }
 
     setIsUploadingFile(true);
     try {
       for (const file of fileList) {
-        const res = await uploadApiFile(file);
+        const res = await uploadApiFile(file, channelSelection);
         if (res.success && res.data) {
           setNewUploadedFiles(prev => [...prev, res.data!]);
         } else {
@@ -1007,12 +1248,20 @@ Exported on: ${new Date().toLocaleString('id-ID')}
     }
 
     if (!hasDate) {
+      setDateError(t('recordConversation.invalidDateError', 'Invalid date. Use DD/MM/YYYY format.'));
       setCreateFormError('Tanggal/Waktu harus diisi.');
       return;
     }
 
+    const formattedDateIso = ddMmYyyyToIso(recordDate);
+    if (!formattedDateIso) {
+      setDateError(t('recordConversation.invalidDateError', 'Invalid date. Use DD/MM/YYYY format.'));
+      setCreateFormError(t('recordConversation.invalidDateError', 'Invalid date. Use DD/MM/YYYY format.'));
+      return;
+    }
+
     if (isFutureRecordDate(recordDate)) {
-      setDateError('Tanggal tidak boleh melewati hari ini.');
+      setDateError(t('recordConversation.futureDateError', 'Date cannot be in the future.'));
       setCreateFormError('Tanggal Record Conversation tidak boleh di masa mendatang.');
       return;
     }
@@ -1029,16 +1278,28 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       return;
     }
 
-    // Batas ringkasan: 50 kata / 500 karakter.
-    const wordCount = getWordCount(recordSummary);
-    if (wordCount > MAX_SUMMARY_WORDS) {
-      setSummaryError(`Text Summary melebihi batas maksimum ${MAX_SUMMARY_WORDS} kata (saat ini ${wordCount} kata). Mohon persingkat.`);
-      setCreateFormError(`Text Summary melebihi batas maksimum ${MAX_SUMMARY_WORDS} kata (saat ini ${wordCount} kata). Mohon persingkat.`);
+    // Batas ringkasan: Maksimal 100 kata, 25 karakter per kata.
+    const words = recordSummary.trim() ? recordSummary.trim().split(/\s+/).filter(Boolean) : [];
+    if (words.length > MAX_SUMMARY_WORDS) {
+      setSummaryError(`Text Summary melebihi batas maksimum ${MAX_SUMMARY_WORDS} kata (saat ini ${words.length} kata). Mohon persingkat.`);
+      setCreateFormError(`Text Summary melebihi batas maksimum ${MAX_SUMMARY_WORDS} kata (saat ini ${words.length} kata). Mohon persingkat.`);
+      return;
+    }
+    const overlongWord = words.find(w => w.length > MAX_WORD_CHARS);
+    if (overlongWord) {
+      setSummaryError(`Satu kata maksimal ${MAX_WORD_CHARS} karakter. Kata "${overlongWord.slice(0, 10)}..." melebihi batas.`);
+      setCreateFormError(`Satu kata maksimal ${MAX_WORD_CHARS} karakter. Mohon gunakan spasi.`);
       return;
     }
     if (recordSummary.trim().length > MAX_SUMMARY_CHARS) {
       setSummaryError(`Text Summary melebihi batas maksimum ${MAX_SUMMARY_CHARS} karakter. Mohon persingkat.`);
       setCreateFormError(`Text Summary melebihi batas maksimum ${MAX_SUMMARY_CHARS} karakter. Mohon persingkat.`);
+      return;
+    }
+
+    if (channelSelection === 'WhatsApp' && newUploadedFiles.some((f) => !isWhatsAppTxtFile(f))) {
+      setAttachmentError('Channel WhatsApp hanya bisa memasukkan file .txt.');
+      setCreateFormError('Channel WhatsApp hanya menerima berkas berformat .txt. Harap hapus berkas selain .txt.');
       return;
     }
 
@@ -1062,20 +1323,44 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       return;
     }
 
-    // Convert date string DD/MM/YYYY to YYYY-MM-DD for database
-    let formattedDateForDb = new Date().toISOString().split('T')[0];
-    if (/^\d{2}\/\d{2}\/\d{4}$/.test(recordDate)) {
-      const [dd, mm, yyyy] = recordDate.split('/');
-      formattedDateForDb = `${yyyy}-${mm}-${dd}`;
+    let resolvedMeetingId: string | undefined;
+    if (channelSelection === 'Meeting') {
+      if (isLoadingCustomerMeetings) {
+        setCreateFormError(t('recordConversation.checkingMeetingSchedule', 'Checking Meeting Schedule...'));
+        return;
+      }
+      if (customerMeetings.length === 0) {
+        setCreateFormError(
+          t(
+            'recordConversation.noMeetingScheduledError',
+            'No meeting is scheduled for this customer in Meeting Schedule. Create a meeting schedule first or choose WhatsApp.'
+          )
+        );
+        return;
+      }
+      const matchedMeetingOnDate =
+        customerMeetings.find((m) => m.id === linkedMeetingId && doesMeetingOccurOnIsoDate(m, formattedDateIso)) ||
+        customerMeetings.find((m) => doesMeetingOccurOnIsoDate(m, formattedDateIso));
+      if (!matchedMeetingOnDate) {
+        const msg = t(
+          'recordConversation.noMeetingOnDateError',
+          'No scheduled meeting found on this date in Meeting Schedule for this customer.'
+        );
+        setDateError(msg);
+        setCreateFormError(msg);
+        return;
+      }
+      resolvedMeetingId = matchedMeetingOnDate.id;
     }
 
+    const formattedDateForDb = formattedDateIso;
     const rawJob = jobNumberInput.trim();
 
     setIsSubmittingNew(true);
     try {
       const res = await createApiConversation({
         customer_id: matchedCompany.company_list_id,
-        meeting_id: linkedMeetingId || undefined,
+        meeting_id: channelSelection === 'Meeting' ? resolvedMeetingId : undefined,
         customer_code: matchedCompany.customer_code || undefined,
         job_number: rawJob ? rawJob.replace(/^#/, '') : undefined,
         channel_type: channelSelection,
@@ -1094,6 +1379,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       }
 
       await loadData();
+      setCurrentPage(1);
       setRecordSummary('');
       setNewUploadedFiles([]);
       setJobNumberInput('');
@@ -1166,21 +1452,73 @@ Exported on: ${new Date().toLocaleString('id-ID')}
     }
   };
 
+  const todayIso = todayJakartaIso();
+  const currentRecordDateIso = ddMmYyyyToIso(recordDate);
+  const matchedMeetingsOnSelectedDate = currentRecordDateIso
+    ? customerMeetings.filter((m) => doesMeetingOccurOnIsoDate(m, currentRecordDateIso))
+    : [];
+  const recordableMeetingChoices = customerMeetings
+    .map((m) => ({
+      meeting: m,
+      dateIso: getLatestRecordableMeetingDateIso(m, todayIso),
+    }))
+    .filter((item): item is { meeting: ScheduledMeetingOption; dateIso: string } => Boolean(item.dateIso))
+    .sort((a, b) => b.dateIso.localeCompare(a.dateIso));
+  const isMeetingSubmitBlocked =
+    channelSelection === 'Meeting' &&
+    (isLoadingCustomerMeetings || customerMeetings.length === 0 || matchedMeetingsOnSelectedDate.length === 0);
+
+  const validateDateInput = (ddMmYyyyValue: string, activeChannel: 'WhatsApp' | 'Meeting' | null) => {
+    if (!ddMmYyyyValue.trim()) {
+      setDateError(null);
+      return;
+    }
+    if (ddMmYyyyValue.length === 10) {
+      const parsedIso = ddMmYyyyToIso(ddMmYyyyValue);
+      if (!parsedIso) {
+        setDateError(t('recordConversation.invalidDateError', 'Invalid date. Use DD/MM/YYYY format.'));
+        return;
+      }
+      if (parsedIso > todayJakartaIso()) {
+        setDateError(t('recordConversation.futureDateError', 'Date cannot be in the future.'));
+        return;
+      }
+      if (activeChannel === 'Meeting' && !isLoadingCustomerMeetings && customerMeetings.length > 0) {
+        const matched = customerMeetings.find((m) => doesMeetingOccurOnIsoDate(m, parsedIso));
+        if (!matched) {
+          setDateError(
+            t(
+              'recordConversation.noMeetingOnDateError',
+              'No scheduled meeting found on this date in Meeting Schedule for this customer.'
+            )
+          );
+          return;
+        }
+        setLinkedMeetingId(matched.id);
+      }
+    }
+    setDateError(null);
+  };
+
   return (
     <div className="w-full pb-10">
       {/* Save Record Success Notification Toast */}
       {saveSuccessNotif && (
         <div
           onClick={() => setSaveSuccessNotif(false)}
-          className="fixed bottom-6 right-6 z-[100] bg-slate-900 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 animate-in slide-in-from-bottom-3 duration-200 cursor-pointer select-none border border-slate-700/60"
-          title="Klik untuk menutup"
+          className="fixed top-6 right-6 z-[100] bg-[#f2fef8] text-[#047857] text-xs font-semibold px-4 py-3 rounded-xl shadow-lg flex items-center gap-3 animate-in slide-in-from-top-3 duration-200 cursor-pointer select-none border border-[#a7f3d0]"
+          title={t('recordConversation.clickToClose', 'Click to close')}
         >
-          <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-            <Check size={14} className="text-emerald-400 stroke-[3]" />
+          <div className="w-6 h-6 rounded-full bg-[#d1fae5] text-[#047857] flex items-center justify-center shrink-0">
+            <Check size={14} className="text-[#047857] stroke-[3]" />
           </div>
           <div className="flex flex-col">
-            <span className="font-bold text-white text-xs">Record Conversation Tersimpan</span>
-            <span className="text-[11px] text-slate-300 font-normal">Data percakapan berhasil diperbarui ke database</span>
+            <span className="font-bold text-[#064e3b] text-xs">
+              {t('recordConversation.toastSavedTitle', 'Record Conversation Saved')}
+            </span>
+            <span className="text-[11px] text-[#047857] font-normal">
+              {t('recordConversation.toastSavedSubtitle', 'Conversation data has been updated in the database')}
+            </span>
           </div>
           <button
             type="button"
@@ -1188,7 +1526,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
               e.stopPropagation();
               setSaveSuccessNotif(false);
             }}
-            className="ml-2 text-slate-400 hover:text-white p-1 transition-colors"
+            className="ml-2 text-[#047857]/60 hover:text-[#064e3b] p-1 transition-colors"
           >
             <X size={14} />
           </button>
@@ -1200,10 +1538,10 @@ Exported on: ${new Date().toLocaleString('id-ID')}
         <div
           role="alert"
           onClick={() => setActionError(null)}
-          className="fixed bottom-6 right-6 z-[100] bg-rose-600 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 animate-in slide-in-from-bottom-3 duration-200 cursor-pointer select-none border border-rose-700/60"
-          title="Klik untuk menutup"
+          className="fixed top-6 right-6 z-[100] bg-rose-50 text-rose-800 text-xs font-semibold px-4 py-3 rounded-xl shadow-lg flex items-center gap-3 animate-in slide-in-from-top-3 duration-200 cursor-pointer select-none border border-rose-200"
+          title={t('recordConversation.clickToClose', 'Click to close')}
         >
-          <div className="w-6 h-6 rounded-full bg-white/20 text-white flex items-center justify-center shrink-0">
+          <div className="w-6 h-6 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
             <AlertCircle size={14} />
           </div>
           <span className="max-w-xs">{actionError}</span>
@@ -1213,8 +1551,8 @@ Exported on: ${new Date().toLocaleString('id-ID')}
               event.stopPropagation();
               setActionError(null);
             }}
-            className="ml-1 text-white/70 hover:text-white p-1 transition-colors"
-            aria-label="Tutup notifikasi"
+            className="ml-1 text-rose-400 hover:text-rose-700 p-1 transition-colors"
+            aria-label={t('recordConversation.clickToClose', 'Close')}
           >
             <X size={14} />
           </button>
@@ -1224,134 +1562,157 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       {/* 1. PAGE HEADING */}
       <div className="mb-5">
         <h1 className="text-2xl font-bold text-[#0f172a] tracking-tight">
-          Record Customer Conversation
+          {t('nav.recordConversation', 'Record Conversation')}
         </h1>
         <p className="text-xs text-slate-400 mt-1">
-          Manage and view notes, meeting logs, and WhatsApp conversation history.
+          {t('recordConversation.subtitle', 'Manage and view notes, meeting logs, and WhatsApp conversation history.')}
         </p>
       </div>
 
       {/* 2. TOP CONTROLS AND ACTION BAR CARD */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-3 px-4 shadow-2xs flex flex-wrap items-center justify-between gap-3 mb-6">
-        {/* Left: Search input & Filters */}
-        <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[280px]">
-          {/* Search input */}
-          <div className="relative min-w-[260px] max-w-sm">
-            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setCurrentPage(1);
-              }}
-              placeholder="Search by Company, Summary..."
-              className="w-full bg-[#f4f6fa] border border-slate-200/70 rounded-xl pl-9 pr-4 py-2 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-blue-400 transition-colors"
-            />
-          </div>
-
-          {/* Channel Type Dropdown */}
-          <div className="relative" ref={channelDropdownRef}>
-            <button
-              type="button"
-              onClick={() => {
-                setIsChannelDropdownOpen(!isChannelDropdownOpen);
-                setIsDateDropdownOpen(false);
-              }}
-              className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-xs font-medium text-slate-700 flex items-center gap-2 shadow-2xs cursor-pointer transition-colors"
-            >
-              <span>{channelFilter === 'All Channel' ? 'Channel Type' : `Channel: ${channelFilter}`}</span>
-              <ChevronDown size={14} className={`text-slate-400 transition-transform ${isChannelDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
-            </button>
-
-            {isChannelDropdownOpen && (
-              <div className="absolute top-full left-0 mt-1.5 w-44 bg-white border border-slate-200 rounded-xl shadow-lg z-30 p-1.5 animate-in fade-in slide-in-from-top-1">
-                {['All Channel', 'Meeting', 'WhatsApp'].map(opt => (
-                  <button
-                    key={opt}
-                    type="button"
-                    onClick={() => {
-                      setChannelFilter(opt);
-                      setCurrentPage(1);
-                      setIsChannelDropdownOpen(false);
-                    }}
-                    className={`w-full text-left px-3 py-1.5 text-xs font-medium rounded-lg flex items-center justify-between transition-colors cursor-pointer ${channelFilter === opt ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                  >
-                    <span>{opt}</span>
-                    {channelFilter === opt && <Check size={13} className="text-blue-600" />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Period Dropdown */}
-          <div className="relative" ref={dateDropdownRef}>
-            <button
-              type="button"
-              onClick={() => {
-                setIsDateDropdownOpen(!isDateDropdownOpen);
-                setIsChannelDropdownOpen(false);
-              }}
-              className="bg-white border border-slate-200 rounded-xl px-4 py-2 text-xs font-medium text-slate-700 flex items-center gap-2 shadow-2xs cursor-pointer transition-colors"
-            >
-              <span>{dateFilter === 'All Dates' ? 'All Periods' : dateFilter}</span>
-              <ChevronDown size={14} className={`text-slate-400 transition-transform ${isDateDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
-            </button>
-
-            {isDateDropdownOpen && (
-              <div className="absolute top-full left-0 mt-1.5 w-40 bg-white border border-slate-200 rounded-xl shadow-lg z-30 p-1.5 animate-in fade-in slide-in-from-top-1">
-                {['All Dates', 'Today', 'This Week', 'This Month'].map(opt => (
-                  <button
-                    key={opt}
-                    type="button"
-                    onClick={() => {
-                      setDateFilter(opt);
-                      setCurrentPage(1);
-                      setIsDateDropdownOpen(false);
-                    }}
-                    className={`w-full text-left px-3 py-1.5 text-xs font-medium rounded-lg flex items-center justify-between transition-colors cursor-pointer ${dateFilter === opt ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                  >
-                    <span>{opt === 'All Dates' ? 'All Periods' : opt}</span>
-                    {dateFilter === opt && <Check size={13} className="text-blue-600" />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 sm:px-4 shadow-2xs flex flex-wrap md:flex-nowrap items-center gap-2 sm:gap-3 mb-6">
+        {/* Search input */}
+        <div className="relative w-full md:w-auto md:flex-1 min-w-0">
+          <Search size={15} className="absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          <input
+            type="text"
+            maxLength={100}
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setCurrentPage(1);
+            }}
+            placeholder={t('recordConversation.searchPlaceholder', 'Search by Company, Summary...')}
+            className="h-10 w-full bg-[#f4f6fa] border border-slate-200/70 rounded-xl pl-8 sm:pl-9 pr-3 sm:pr-4 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-blue-400 transition-colors"
+          />
         </div>
 
-        {/* Right: + Record Conversation Button */}
-        <button
-          type="button"
-          onClick={handleOpenCreateModal}
-          className="bg-[#0d6efd] hover:bg-blue-700 text-white rounded-xl px-5 py-2.5 text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer shrink-0"
-        >
-          <Plus size={14} />
-          <span>Record Conversation</span>
-        </button>
+        {/* Filters + Action Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2 w-full md:w-auto md:flex-nowrap">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {/* Channel Type Dropdown */}
+            <div className="relative shrink-0" ref={channelDropdownRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsChannelDropdownOpen(!isChannelDropdownOpen);
+                  setIsDateDropdownOpen(false);
+                }}
+                className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
+              >
+                <span>
+                  {channelFilter === 'All Channel'
+                    ? t('recordConversation.channelTypeLabel', 'Channel Type')
+                    : `${t('recordConversation.channelCol', 'Channel')}: ${channelFilter}`}
+                </span>
+                <ChevronDown size={14} className={`text-slate-400 transition-transform ${isChannelDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
+              </button>
+
+              {isChannelDropdownOpen && (
+                <div className="absolute top-full left-0 mt-1.5 w-44 max-w-[calc(100vw-2.5rem)] bg-white border border-slate-200 rounded-xl shadow-lg z-30 p-1.5 animate-in fade-in slide-in-from-top-1">
+                  {['All Channel', 'Meeting', 'WhatsApp'].map(opt => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => {
+                        setChannelFilter(opt);
+                        setCurrentPage(1);
+                        setIsChannelDropdownOpen(false);
+                      }}
+                      className={`w-full text-left px-3 py-1.5 text-xs font-medium rounded-lg flex items-center justify-between transition-colors cursor-pointer ${channelFilter === opt ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'
+                        }`}
+                    >
+                      <span>{opt === 'All Channel' ? t('recordConversation.allChannel', 'All Channel') : opt}</span>
+                      {channelFilter === opt && <Check size={13} className="text-blue-600" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Period Dropdown */}
+            <div className="relative shrink-0" ref={dateDropdownRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsDateDropdownOpen(!isDateDropdownOpen);
+                  setIsChannelDropdownOpen(false);
+                }}
+                className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
+              >
+                <span>
+                  {dateFilter === 'All Dates'
+                    ? t('recordConversation.allPeriods', 'All Periods')
+                    : dateFilter === 'Today'
+                      ? t('common.today', 'Today')
+                      : dateFilter === 'This Week'
+                        ? t('recordConversation.thisWeek', 'This Week')
+                        : dateFilter === 'This Month'
+                          ? t('recordConversation.thisMonth', 'This Month')
+                          : dateFilter}
+                </span>
+                <ChevronDown size={14} className={`text-slate-400 transition-transform ${isDateDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
+              </button>
+
+              {isDateDropdownOpen && (
+                <div className="absolute top-full right-0 sm:left-0 mt-1.5 w-40 max-w-[calc(100vw-2.5rem)] bg-white border border-slate-200 rounded-xl shadow-lg z-30 p-1.5 animate-in fade-in slide-in-from-top-1">
+                  {[
+                    { value: 'All Dates', label: t('recordConversation.allPeriods', 'All Periods') },
+                    { value: 'Today', label: t('common.today', 'Today') },
+                    { value: 'This Week', label: t('recordConversation.thisWeek', 'This Week') },
+                    { value: 'This Month', label: t('recordConversation.thisMonth', 'This Month') },
+                  ].map(opt => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        setDateFilter(opt.value);
+                        setCurrentPage(1);
+                        setIsDateDropdownOpen(false);
+                      }}
+                      className={`w-full text-left px-3 py-1.5 text-xs font-medium rounded-lg flex items-center justify-between transition-colors cursor-pointer ${dateFilter === opt.value ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'
+                        }`}
+                    >
+                      <span>{opt.label}</span>
+                      {dateFilter === opt.value && <Check size={13} className="text-blue-600" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right: + Record Conversation Button */}
+          <button
+            type="button"
+            onClick={handleOpenCreateModal}
+            className="crm-btn h-10 rounded-xl bg-[#1565d8] px-3 sm:px-4 text-xs text-white hover:bg-[#1257bd] shrink-0 ml-auto md:ml-0"
+          >
+            <Plus className="h-4 w-4" />
+            <span className="hidden sm:inline">{t('recordConversation.addButton', 'Record Conversation')}</span>
+            <span className="sm:hidden">Record</span>
+          </button>
+        </div>
       </div>
 
       {/* 3. TABLE CARD */}
-      <div className="bg-[#F5F7FF] rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-[#F5F7FF] rounded-2xl border border-slate-200/80 shadow-xs">
+        <div className="overflow-x-auto rounded-t-2xl">
           <table className="w-full text-center border-collapse min-w-[720px]">
             {/* TABLE HEADER */}
             <thead className="bg-[#F5F7FF] border-b border-slate-200/80">
               <tr>
                 <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[34%] first:rounded-tl-2xl">
-                  Company
+                  {t('recordConversation.companyCol', 'Company')}
                 </th>
                 <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[22%]">
-                  Channel
+                  {t('recordConversation.channelCol', 'Channel')}
                 </th>
                 <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[22%]">
-                  Date
+                  {t('recordConversation.dateCol', 'Date')}
                 </th>
                 <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[22%] last:rounded-tr-2xl">
-                  Detail
+                  {t('recordConversation.detailCol', 'Detail')}
                 </th>
               </tr>
             </thead>
@@ -1375,10 +1736,10 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                         <Search size={20} />
                       </div>
                       <h4 className="text-sm font-bold text-slate-800">
-                        Record Conversation Tidak Ditemukan
+                        {t('recordConversation.notFoundTitle', 'No Conversation Records Found')}
                       </h4>
                       <p className="text-xs text-slate-500 mt-1">
-                        Belum ada percakapan tersimpan di database yang sesuai dengan akses atau filter pencarian.
+                        {t('recordConversation.notFoundSubtitle', 'No conversations saved in the database match your access or search filters.')}
                       </p>
                       <button
                         type="button"
@@ -1386,7 +1747,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                         className="mt-3.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
                       >
                         <Plus size={14} />
-                        <span>Buat Record Conversation Baru</span>
+                        <span>{t('recordConversation.createNewButton', 'Create New Record Conversation')}</span>
                       </button>
                     </div>
                   </td>
@@ -1429,7 +1790,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                         onClick={() => handleOpenDetail(row)}
                         className="text-[#2563eb] hover:text-blue-700 hover:underline font-semibold text-xs cursor-pointer transition-colors"
                       >
-                        See more..
+                        {t('common.seeMore', 'See more')}..
                       </button>
                     </td>
                   </tr>
@@ -1440,50 +1801,18 @@ Exported on: ${new Date().toLocaleString('id-ID')}
         </div>
 
         {/* 4. DYNAMIC PAGINATION FOOTER */}
-        <div className="py-4 px-6 bg-white border-t border-slate-100 flex items-center justify-between text-xs">
-          <div className="text-slate-500 font-medium">
-            Showing <strong className="text-slate-800">{filteredRows.length === 0 ? '0' : `${(validCurrentPage - 1) * pageSize + 1}-${Math.min(validCurrentPage * pageSize, filteredRows.length)}`}</strong> of <strong className="text-slate-800">{filteredRows.length}</strong> customers
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={validCurrentPage <= 1}
-              onClick={() => setCurrentPage(Math.max(1, validCurrentPage - 1))}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-            >
-              Previous
-            </button>
-
-            {Array.from({ length: Math.min(totalPages, 5) }, (_, index) => {
-              const pageNumber = totalPages <= 5
-                ? index + 1
-                : Math.max(1, Math.min(validCurrentPage - 2, totalPages - 4)) + index;
-              return (
-                <button
-                  key={pageNumber}
-                  type="button"
-                  onClick={() => setCurrentPage(pageNumber)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                    validCurrentPage === pageNumber
-                      ? 'bg-[#2563eb] text-white shadow-2xs'
-                      : 'border border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  {pageNumber}
-                </button>
-              );
-            })}
-
-            <button
-              type="button"
-              disabled={validCurrentPage >= totalPages}
-              onClick={() => setCurrentPage(Math.min(totalPages, validCurrentPage + 1))}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-            >
-              Next
-            </button>
-          </div>
+        <div className="py-3 px-6 bg-white border-t border-slate-100 rounded-b-2xl">
+          <FigmaPagination
+            total={filteredRows.length}
+            page={validCurrentPage}
+            perPage={pageSize}
+            onPageChange={setCurrentPage}
+            onPerPageChange={(newPerPage) => {
+              setPageSize(newPerPage);
+              setCurrentPage(1);
+            }}
+            itemLabel={t('common.customers', 'customers')}
+          />
         </div>
       </div>
 
@@ -1494,7 +1823,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
             {/* Header: Title & Subtitle */}
             <div className="px-7 pt-6 pb-4 border-b border-slate-200/90 bg-white shrink-0">
               <h3 className="text-xl font-bold text-[#0f172a] tracking-tight">
-                Detail Conversation
+                {t('recordConversation.detailTitle', 'Detail Conversation')}
               </h3>
               <p className="text-xs font-semibold text-slate-500 mt-1">
                 {selectedConversation.company}
@@ -1514,7 +1843,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                      COMPANY
+                      {t('recordConversation.companyLabel', 'COMPANY')}
                     </span>
                     <h4 className="text-base font-bold text-[#0f172a] mt-1">
                       {selectedConversation.company}
@@ -1538,13 +1867,21 @@ Exported on: ${new Date().toLocaleString('id-ID')}
 
                 <div className="grid grid-cols-2 gap-4 text-xs">
                   <div>
-                    <span className="text-xs text-slate-400 font-normal block">Created by:</span>
+                    <span className="text-xs text-slate-400 font-normal block">
+                      {t('recordConversation.createdByLabel', 'Created by:')}
+                    </span>
                     <span className="font-bold text-slate-800 text-xs block mt-0.5">
-                      {selectedConversation.pic} (Sales Executive)
+                      {selectedConversation.pic}
+                      {selectedConversation.pic_role &&
+                      selectedConversation.pic.toLowerCase() !== selectedConversation.pic_role.toLowerCase()
+                        ? ` (${selectedConversation.pic_role})`
+                        : ''}
                     </span>
                   </div>
                   <div>
-                    <span className="text-xs text-slate-400 font-normal block">Date of Conversation:</span>
+                    <span className="text-xs text-slate-400 font-normal block">
+                      {t('recordConversation.dateOfConversationLabel', 'Date of Conversation:')}
+                    </span>
                     <span className="font-bold text-slate-800 text-xs block mt-0.5">
                       {formatDateDisplay(selectedConversation.date) || '03/03/2026'}
                     </span>
@@ -1556,7 +1893,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    SUMMARY
+                    {t('recordConversation.summaryLabel', 'SUMMARY')}
                   </span>
                   <button
                     type="button"
@@ -1564,7 +1901,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                     className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline flex items-center gap-1 cursor-pointer transition-colors"
                   >
                     <Download size={13} className="text-blue-600" />
-                    <span>Export Summary (.pdf)</span>
+                    <span>{t('recordConversation.exportSummaryPdf', 'Export Summary (.pdf)')}</span>
                   </button>
                 </div>
                 <div className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words bg-[#f8fafc] border border-slate-200/90 rounded-2xl p-4 text-xs text-slate-700 leading-relaxed font-medium">
@@ -1576,7 +1913,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    EVIDENCE ATTACHMENTS ({(selectedConversation.evidence_attachments || []).length})
+                    {t('recordConversation.attachmentsLabel', 'EVIDENCE ATTACHMENTS')} ({(selectedConversation.evidence_attachments || []).length})
                   </span>
                 </div>
 
@@ -1595,7 +1932,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                             {file.name}
                           </p>
                           <p className="text-[10px] text-slate-400 mt-0.5">
-                            {file.size} • Dokumen Lampiran
+                            {file.size} • {t('recordConversation.attachmentDocSubtitle', 'Document Attachment')}
                           </p>
                         </div>
                       </div>
@@ -1605,7 +1942,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                           type="button"
                           onClick={() => handleDownloadAttachment(file.url, file.name)}
                           className="p-1.5 text-slate-400 hover:text-blue-600 transition-colors cursor-pointer"
-                          title="Download Langsung"
+                          title={t('recordConversation.downloadDirect', 'Direct Download')}
                         >
                           <Download size={16} />
                         </button>
@@ -1613,7 +1950,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                           type="button"
                           onClick={() => setPreviewModal({ isOpen: true, url: file.url, title: file.name })}
                           className="p-1.5 text-slate-400 hover:text-blue-600 transition-colors cursor-pointer"
-                          title="View"
+                          title={t('recordConversation.viewLabel', 'View')}
                         >
                           <ExternalLink size={16} />
                         </button>
@@ -1622,7 +1959,9 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                   ))
                 ) : (
                   <div className="bg-[#f8fafc] border border-slate-200/90 rounded-2xl p-4 text-center">
-                    <p className="text-xs font-medium text-slate-500">Tidak ada berkas lampiran</p>
+                    <p className="text-xs font-medium text-slate-500">
+                      {t('recordConversation.noAttachments', 'No file attachments')}
+                    </p>
                   </div>
                 )}
               </div>
@@ -1631,17 +1970,22 @@ Exported on: ${new Date().toLocaleString('id-ID')}
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    HISTORY NEED ASSISTANCE
+                    {t('recordConversation.historyAssistanceLabel', 'HISTORY NEED ASSISTANCE')}
                   </span>
                   <span className="text-[10px] font-medium text-slate-400">
-                    {selectedConversation.need_assistance ? '1 catatan ditemukan' : '0 catatan ditemukan'}
+                    {t('recordConversation.recordsFoundCount', '{count} record found', {
+                      count: selectedConversation.need_assistance ? 1 : 0,
+                    })}
                   </span>
                 </div>
 
                 <div className="border border-slate-200/90 rounded-2xl divide-y divide-slate-100 bg-white overflow-hidden shadow-2xs">
                   {selectedConversation.need_assistance ? (
                     <div
-                      onClick={() => setIsManagerFeedbackModalOpen(true)}
+                      onClick={() => {
+                        setIsDetailModalOpen(false);
+                        setIsManagerFeedbackModalOpen(true);
+                      }}
                       className="p-3.5 flex items-center justify-between bg-blue-50/20 hover:bg-blue-50/60 border-l-4 border-blue-600 transition-all cursor-pointer group"
                     >
                       <div className="flex items-center gap-3">
@@ -1651,7 +1995,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                         <div>
                           <div className="flex items-center gap-2">
                             <h5 className="text-xs font-bold text-slate-900 group-hover:text-blue-700 transition-colors">
-                              Issue Alamat Pengiriman
+                              {t('recordConversation.issueDeliveryTitle', 'Delivery Address Issue')}
                             </h5>
                           </div>
                           <p className="text-[10px] text-slate-400 mt-0.5">
@@ -1659,14 +2003,14 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                           </p>
                           <div className="flex items-center gap-1.5 mt-1.5">
                             <span className="bg-amber-50 text-amber-700 border border-amber-200/90 rounded-md px-2 py-0.5 text-[10px] font-bold">
-                              Need Assistance
+                              {t('recordConversation.needAssistanceBadge', 'Need Assistance')}
                             </span>
                             <span className="bg-slate-100 text-slate-600 border border-slate-200 rounded-md px-2 py-0.5 text-[10px] font-medium">
                               {selectedConversation.alert_status === 'Reviewed'
-                                ? 'Sudah ditangani Manager'
+                                ? t('recordConversation.handledByManager', 'Handled by Manager')
                                 : selectedConversation.alert_status === 'In Progress'
-                                  ? 'Sedang ditangani Manager'
-                                  : 'Menunggu respons Manager'}
+                                  ? t('recordConversation.inProgressByManager', 'Being handled by Manager')
+                                  : t('recordConversation.waitingManagerResponse', 'Waiting for Manager response')}
                             </span>
                           </div>
                         </div>
@@ -1681,20 +2025,20 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                         </div>
                         <div>
                           <h5 className="text-xs font-bold text-slate-600">
-                            Follow-up laporan percakapan
+                            {t('recordConversation.followUpTitle', 'Conversation report follow-up')}
                           </h5>
                           <p className="text-[10px] text-slate-400 mt-0.5">
                             {selectedConversation.company} · {selectedConversation.date || '10 Okt 2026'}
                           </p>
                           <div className="flex items-center gap-1.5 mt-1.5">
                             <span className="bg-slate-100 text-slate-600 border border-slate-200 rounded-md px-2 py-0.5 text-[10px] font-medium">
-                              Tidak membutuhkan bantuan
+                              {t('recordConversation.noAssistanceNeeded', 'No assistance needed')}
                             </span>
                           </div>
                         </div>
                       </div>
                       <span className="text-[10px] font-medium text-slate-400 bg-slate-100 px-2 py-1 rounded-md">
-                        No Action
+                        {t('recordConversation.noActionBadge', 'No Action')}
                       </span>
                     </div>
                   )}
@@ -1713,14 +2057,16 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                     className="flex min-h-11 flex-1 items-center justify-center gap-2 py-3 rounded-xl bg-[#2563eb] hover:bg-blue-700 disabled:bg-blue-300 disabled:cursor-not-allowed text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
                   >
                     {isResolvingBackup ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <CheckCircle size={14} aria-hidden="true" />}
-                    {isResolvingBackup ? 'Menyimpan...' : 'Selesaikan Need Backup'}
+                    {isResolvingBackup
+                      ? t('recordConversation.resolvingBtn', 'Saving...')
+                      : t('recordConversation.resolveBackupBtn', 'Resolve Need Backup')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsDetailModalOpen(false)}
                     className="flex-1 py-3 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold transition-colors cursor-pointer text-center"
                   >
-                    Close
+                    {t('common.close', 'Close')}
                   </button>
                 </div>
               ) : (
@@ -1729,7 +2075,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                   onClick={() => setIsDetailModalOpen(false)}
                   className="w-full py-3 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs text-center"
                 >
-                  Close
+                  {t('common.close', 'Close')}
                 </button>
               )}
             </div>
@@ -1747,7 +2093,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
             {/* Header */}
             <div className="px-6 pt-5 pb-4 border-b border-slate-100 bg-white">
               <h3 className="text-lg font-bold text-[#1e293b] tracking-tight text-center sm:text-left">
-                Manager Response &amp; Feedback
+                {t('recordConversation.managerFeedbackTitle', 'Manager Response & Feedback')}
               </h3>
             </div>
 
@@ -1757,10 +2103,10 @@ Exported on: ${new Date().toLocaleString('id-ID')}
               <div className="bg-[#f8fafc] border border-slate-200/90 rounded-2xl p-4 space-y-3">
                 <div>
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                    TOPIC ISSUE
+                    {t('recordConversation.topicIssueLabel', 'TOPIC ISSUE')}
                   </span>
                   <h4 className="text-sm font-bold text-[#0f172a] mt-0.5">
-                    Issue Alamat Pengiriman
+                    {t('recordConversation.issueDeliveryTitle', 'Delivery Address Issue')}
                   </h4>
                 </div>
 
@@ -1768,13 +2114,17 @@ Exported on: ${new Date().toLocaleString('id-ID')}
 
                 <div className="grid grid-cols-2 gap-3 text-xs">
                   <div>
-                    <span className="text-slate-400 text-xs block font-normal">Customer</span>
+                    <span className="text-slate-400 text-xs block font-normal">
+                      {t('recordConversation.customerLabel', 'Customer')}
+                    </span>
                     <span className="font-bold text-[#0f172a] text-xs block mt-0.5">
                       {selectedConversation.company || 'PT Contoh Customer'}
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-400 text-xs block font-normal">Date of Conversation:</span>
+                    <span className="text-slate-400 text-xs block font-normal">
+                      {t('recordConversation.dateOfConversationLabel', 'Date of Conversation:')}
+                    </span>
                     <span className="font-bold text-[#0f172a] text-xs block mt-0.5">
                       {formatDateDisplay(selectedConversation.date) || '03/03/2026'}
                     </span>
@@ -1785,34 +2135,67 @@ Exported on: ${new Date().toLocaleString('id-ID')}
               {/* Section 2: Resolution Status */}
               <div>
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-2">
-                  RESOLUTION STATUS
+                  {t('recordConversation.resolutionStatusLabel', 'RESOLUTION STATUS')}
                 </span>
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#e6f9ed] text-[#16a34a] border border-[#bbf7d0]">
-                    <span className="text-[10px]">●</span>
-                    <span>Responded / Answered</span>
-                  </span>
-                  <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-[#f1f5f9] text-slate-500">
-                    Previous: Awaiting Response
-                  </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedConversation.alert_status === 'Reviewed' ? (
+                    <>
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#e6f9ed] text-[#16a34a] border border-[#bbf7d0]">
+                        <span className="text-[10px]">●</span>
+                        <span>{t('recordConversation.respondedBadge', 'Responded / Answered')}</span>
+                      </span>
+                      <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-[#f1f5f9] text-slate-500">
+                        {t('recordConversation.previousAwaitingBadge', 'Previous: Awaiting Response')}
+                      </span>
+                    </>
+                  ) : selectedConversation.alert_status === 'In Progress' ? (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                      <span className="text-[10px]">●</span>
+                      <span>{t('recordConversation.inProgressByManager', 'Being handled by Manager')}</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                      <span className="text-[10px]">●</span>
+                      <span>{t('recordConversation.waitingManagerResponse', 'Waiting for Manager response')}</span>
+                    </span>
+                  )}
                 </div>
               </div>
 
               {/* Section 3: Manager Notes & Instructions */}
               <div>
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-2">
-                  MANAGER NOTES &amp; INSTRUCTIONS
+                  {t('recordConversation.managerNotesLabel', 'MANAGER NOTES & INSTRUCTIONS')}
                 </span>
                 <div className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words bg-[#f8fafc] border border-slate-200/90 rounded-2xl p-4 text-xs text-slate-700 leading-relaxed font-normal shadow-2xs">
-                  {selectedConversation.summary || 'Discussed recent shipment delays. Customer requested schedule adjustment for container #2 and re-verification of documentation at Tanjung Priok Port.'}
+                  {selectedConversation.manager_notes?.trim()
+                    ? selectedConversation.manager_notes
+                    : selectedConversation.alert_status === 'Reviewed'
+                      ? t('recordConversation.noAdditionalNotes', 'Handled by Manager with no additional notes.')
+                      : t('recordConversation.noManagerNotesYet', 'No response or notes from Manager yet.')}
                 </div>
-                <div className="mt-2.5 flex items-center justify-between text-[11px]">
-                  <div className="flex items-center gap-1.5 text-slate-600 font-medium">
-                    <CheckCircle size={14} className="text-blue-600 shrink-0" />
-                    <span>Responded by: <strong className="text-slate-900 font-bold">Mr. Bambang</strong> (Sales Manager)</span>
+                {(selectedConversation.manager_name || selectedConversation.responded_at || selectedConversation.alert_status === 'Reviewed' || selectedConversation.alert_status === 'In Progress') && (
+                  <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-center gap-1.5 text-slate-600 font-medium">
+                      <CheckCircle size={14} className="text-blue-600 shrink-0" />
+                      <span>
+                        {t('recordConversation.respondedByLabel', 'Responded by:')}{' '}
+                        <strong className="text-slate-900 font-bold">
+                          {selectedConversation.manager_name || 'Manager of Customer Success'}
+                        </strong>
+                        {selectedConversation.manager_role ? ` (${selectedConversation.manager_role})` : ''}
+                      </span>
+                    </div>
+                    {selectedConversation.responded_at && (
+                      <span className="text-slate-400 font-normal shrink-0">
+                        {new Date(selectedConversation.responded_at).toLocaleString(
+                          language === 'id' ? 'id-ID' : 'en-GB',
+                          { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }
+                        )}
+                      </span>
+                    )}
                   </div>
-                  <span className="text-slate-400 font-normal">10 Oct 2026, 15:00 WIB</span>
-                </div>
+                )}
               </div>
             </div>
 
@@ -1823,7 +2206,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                 onClick={() => setIsManagerFeedbackModalOpen(false)}
                 className="w-full py-3 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-2xs text-center"
               >
-                Close
+                {t('common.close', 'Close')}
               </button>
             </div>
           </div>
@@ -1837,10 +2220,10 @@ Exported on: ${new Date().toLocaleString('id-ID')}
             {/* Header with Title & Subtitle */}
             <div className="px-7 pt-6 pb-4 border-b border-slate-200/90 bg-white shrink-0">
               <h3 className="text-xl font-bold text-[#0f172a] tracking-tight">
-                Record Customer Conversation
+                {t('recordConversation.modalCreateTitle', 'Record Conversation')}
               </h3>
               <p className="text-xs text-slate-500 font-normal mt-1">
-                Log WhatsApp threads or meeting documents and declare assistance requirement.
+                {t('recordConversation.modalCreateSubtitle', 'Log WhatsApp threads or meeting documents and declare assistance requirement.')}
               </p>
             </div>
 
@@ -1857,7 +2240,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
               {/* Select Customer * */}
               <div className="relative" ref={accountDropdownRef}>
                 <label className="block text-xs font-bold text-slate-800 mb-1.5">
-                  Select Customer<span className="text-red-500">*</span>
+                  {t('recordConversation.selectCustomerLabel', 'Select Customer')}<span className="text-red-500">*</span>
                 </label>
                 <button
                   type="button"
@@ -1874,9 +2257,10 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                       <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                       <input
                         type="text"
+                        maxLength={100}
                         value={customerSearchQuery}
                         onChange={(e) => setCustomerSearchQuery(e.target.value)}
-                        placeholder="Cari customer / perusahaan..."
+                        placeholder={t('recordConversation.searchCustomerPlaceholder', 'Search customer / company...')}
                         className="w-full bg-slate-50 border border-slate-200 focus:border-blue-500 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-800 outline-none"
                         onClick={(e) => e.stopPropagation()}
                       />
@@ -1891,6 +2275,9 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                             onClick={() => {
                               setSelectedAccount(acc);
                               setIsAccountDropdownOpen(false);
+                              setLinkedMeetingId(null);
+                              setDateError(null);
+                              setCreateFormError(null);
                             }}
                             className={`w-full text-left px-3 py-2 text-xs font-semibold rounded-lg flex items-center justify-between transition-colors cursor-pointer ${selectedAccount === acc ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-700 hover:bg-slate-50'
                               }`}
@@ -1901,7 +2288,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                         ))}
                       {accountOptions.filter((acc) => acc.toLowerCase().includes(customerSearchQuery.toLowerCase().trim())).length === 0 && (
                         <div className="p-2 text-center text-xs text-slate-400">
-                          Tidak ada customer yang cocok &quot;{customerSearchQuery}&quot;
+                          {t('recordConversation.noMatchingCustomer', 'No customer matching')} &quot;{customerSearchQuery}&quot;
                         </div>
                       )}
                     </div>
@@ -1909,24 +2296,40 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                 )}
               </div>
 
+              {/* Created by (Akun Login) */}
+              <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1.5">
+                  {t('recordConversation.createdByFieldLabel', 'Created by')}
+                </label>
+                <div className="w-full bg-slate-100/80 border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between text-xs font-semibold text-slate-700">
+                  <span className="truncate">
+                    {activeUserName}
+                    {activeUserRole && activeUserName.toLowerCase() !== activeUserRole.toLowerCase()
+                      ? ` (${activeUserRole})`
+                      : ''}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 shrink-0">
+                    <LockIcon size={11} />
+                    <span>{t('recordConversation.loggedInAccountBadge', 'Logged-in Account')}</span>
+                  </span>
+                </div>
+              </div>
+
               {/* Date * */}
               <div>
                 <label className="block text-xs font-bold text-slate-800 mb-1.5">
-                  Date <span className="text-red-500">*</span>
+                  {t('recordConversation.dateFieldLabel', 'Date')} <span className="text-red-500">*</span>
                 </label>
                 <div className="relative flex items-center">
                   <input
                     type="text"
+                    maxLength={10}
                     required
                     value={recordDate}
                     onChange={(e) => {
                       const formatted = formatWithSlashes(e.target.value);
                       setRecordDate(formatted);
-                      setDateError(
-                        /^\d{2}\/\d{2}\/\d{4}$/.test(formatted) && isFutureRecordDate(formatted)
-                          ? 'Tanggal tidak boleh melewati hari ini.'
-                          : null
-                      );
+                      validateDateInput(formatted, channelSelection);
                     }}
                     placeholder="DD/MM/YYYY"
                     className={`w-full bg-[#f8fafc] border rounded-xl pl-4 pr-10 py-3 text-xs font-semibold text-slate-800 outline-none shadow-2xs transition-colors placeholder:text-slate-400 ${dateError
@@ -1937,17 +2340,18 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                   <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center justify-center w-7 h-7 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer">
                     <input
                       type="date"
-                      max={todayJakartaIso()}
+                      value={currentRecordDateIso || ''}
+                      max={todayIso}
                       onChange={(e) => {
                         const val = e.target.value;
                         if (val) {
-                          const [yyyy, mm, dd] = val.split('-');
-                          setRecordDate(`${dd}/${mm}/${yyyy}`);
-                          setDateError(val > todayJakartaIso() ? 'Tanggal tidak boleh melewati hari ini.' : null);
+                          const formatted = isoToDdMmYyyy(val);
+                          setRecordDate(formatted);
+                          validateDateInput(formatted, channelSelection);
                         }
                       }}
                       className="absolute inset-0 opacity-0 cursor-pointer w-full h-full z-10"
-                      title="Pilih tanggal dari kalender"
+                      title={t('recordConversation.pickDateFromCalendar', 'Pick date from calendar')}
                     />
                     <Calendar size={16} className="text-blue-600 pointer-events-none" />
                   </div>
@@ -1955,12 +2359,20 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                 {dateError && (
                   <p className="mt-1.5 text-xs text-red-600 font-semibold">{dateError}</p>
                 )}
+                {!dateError && channelSelection === 'WhatsApp' && (
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    {t(
+                      'recordConversation.whatsappDateHint',
+                      "Flexible date: enter or pick the date matching the sales rep's WhatsApp chat."
+                    )}
+                  </p>
+                )}
               </div>
 
               {/* Channel Type * */}
               <div>
                 <label className="block text-xs font-bold text-slate-800 mb-1.5">
-                  Channel Type<span className="text-red-500">*</span>
+                  {t('recordConversation.channelTypeField', 'Channel Type')}<span className="text-red-500">*</span>
                 </label>
                 <div className="grid grid-cols-2 gap-3">
                   <div
@@ -1971,7 +2383,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                       }`}
                   >
                     <span className={`text-xs ${channelSelection === 'WhatsApp' ? 'font-bold text-[#2563eb]' : 'font-medium text-slate-700'}`}>
-                      WhatsApp (.txt)
+                      {t('recordConversation.whatsappOption', 'WhatsApp (.txt)')}
                     </span>
                     <div className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${channelSelection === 'WhatsApp' ? 'border-2 border-[#3b82f6]' : 'border border-slate-300'
                       }`}>
@@ -1989,7 +2401,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                     <div className="flex items-center gap-2">
                       <FileText size={15} className={channelSelection === 'Meeting' ? 'text-[#3b82f6]' : 'text-slate-400'} />
                       <span className={`text-xs ${channelSelection === 'Meeting' ? 'font-bold text-[#2563eb]' : 'font-medium text-slate-700'}`}>
-                        Meeting Document
+                        {t('recordConversation.meetingOption', 'Meeting Document')}
                       </span>
                     </div>
                     <div className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${channelSelection === 'Meeting' ? 'border-2 border-[#3b82f6]' : 'border border-slate-300'
@@ -1998,46 +2410,127 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                     </div>
                   </div>
                 </div>
+
+                {channelSelection === 'Meeting' && (
+                  <div className="mt-2.5">
+                    {isLoadingCustomerMeetings ? (
+                      <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[11px] font-medium text-slate-600">
+                        <Loader2 size={14} className="animate-spin text-blue-600 shrink-0" />
+                        <span>{t('recordConversation.checkingMeetingSchedule', 'Checking Meeting Schedule...')}</span>
+                      </div>
+                    ) : customerMeetings.length === 0 ? (
+                      <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[11px] font-semibold text-rose-700 leading-relaxed">
+                        <AlertCircle size={15} className="text-rose-600 shrink-0 mt-0.5" />
+                        <span>
+                          {t(
+                            'recordConversation.noMeetingScheduledError',
+                            'No meeting is scheduled for this customer in Meeting Schedule. Create a meeting schedule first or choose WhatsApp.'
+                          )}
+                        </span>
+                      </div>
+                    ) : recordableMeetingChoices.length === 0 ? (
+                      <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[11px] font-semibold text-amber-800 leading-relaxed">
+                        <AlertCircle size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                        <span>
+                          {t(
+                            'recordConversation.futureMeetingOnlyNotice',
+                            "This customer's scheduled meeting is on a future date and cannot be logged yet."
+                          )}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 space-y-2">
+                        <p className="text-[11px] font-bold text-slate-700">
+                          {t('recordConversation.scheduledMeetingsAvailable', 'Scheduled Meeting dates (click to select):')}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {recordableMeetingChoices.map(({ meeting, dateIso }) => {
+                            const displayDate = isoToDdMmYyyy(dateIso);
+                            const timeRange = meeting.startTime
+                              ? `${meeting.startTime.slice(0, 5)}${meeting.endTime ? `-${meeting.endTime.slice(0, 5)}` : ''}`
+                              : '';
+                            const isSelectedChip = currentRecordDateIso === dateIso && (linkedMeetingId === meeting.id || matchedMeetingsOnSelectedDate.some((m) => m.id === meeting.id));
+                            return (
+                              <button
+                                key={`${meeting.id}-${dateIso}`}
+                                type="button"
+                                onClick={() => {
+                                  setRecordDate(displayDate);
+                                  setLinkedMeetingId(meeting.id);
+                                  setDateError(null);
+                                  setCreateFormError(null);
+                                }}
+                                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${isSelectedChip
+                                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'
+                                }`}
+                              >
+                                {displayDate}{timeRange ? ` · ${timeRange}` : ''}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {currentRecordDateIso && matchedMeetingsOnSelectedDate.length === 0 && !dateError && (
+                          <p className="text-[11px] font-semibold text-rose-600">
+                            {t(
+                              'recordConversation.noMeetingOnDateError',
+                              'No scheduled meeting found on this date in Meeting Schedule for this customer.'
+                            )}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Text Summary * (Lecturer Rules 1 & 2) */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-xs font-bold text-slate-800">
-                    Text Summary<span className="text-red-500">*</span>
+                    {t('recordConversation.textSummaryLabel', 'Text Summary')}<span className="text-red-500">*</span>
                   </label>
-                  <span className={`text-[11px] font-bold ${getWordCount(recordSummary) >= MAX_SUMMARY_WORDS || recordSummary.length >= MAX_SUMMARY_CHARS ? 'text-red-600 font-bold' : 'text-slate-400'}`}>
-                    {getWordCount(recordSummary)} / {MAX_SUMMARY_WORDS} kata · {recordSummary.length} / {MAX_SUMMARY_CHARS} karakter
+                  <span className={`text-[11px] font-bold ${getWordCount(recordSummary) >= MAX_SUMMARY_WORDS ? 'text-red-600 font-bold' : 'text-slate-400'}`}>
+                    {t('recordConversation.wordLimitInfo', '{count} / {maxWords} words · max {maxChars} chars/word', {
+                      count: getWordCount(recordSummary),
+                      maxWords: MAX_SUMMARY_WORDS,
+                      maxChars: MAX_WORD_CHARS,
+                    })}
                   </span>
                 </div>
                 <textarea
                   rows={3}
                   value={recordSummary}
-                  onKeyDown={(e) => handleKeyDownMaxWords(e, recordSummary, MAX_SUMMARY_WORDS)}
+                  onKeyDown={(e) => handleKeyDownMaxWords(e, recordSummary, MAX_SUMMARY_WORDS, MAX_WORD_CHARS)}
                   maxLength={MAX_SUMMARY_CHARS}
                   onChange={(e) => {
-                    const capped = e.target.value.slice(0, MAX_SUMMARY_CHARS);
-                    const trimmed = capped.trim();
-                    const words = trimmed ? trimmed.split(/\s+/).filter(Boolean) : [];
-                    let finalVal = capped;
-                    if (words.length > MAX_SUMMARY_WORDS) {
-                      finalVal = words.slice(0, MAX_SUMMARY_WORDS).join(' ');
-                    } else if (words.length === MAX_SUMMARY_WORDS && /[\s\n\t]$/.test(capped)) {
-                      finalVal = words.join(' ');
-                    }
+                    const rawVal = e.target.value.slice(0, MAX_SUMMARY_CHARS);
+                    const finalVal = sanitizeSummaryText(rawVal, MAX_SUMMARY_WORDS, MAX_WORD_CHARS);
                     setRecordSummary(finalVal);
+
                     const count = getWordCount(finalVal);
+                    const words = finalVal.trim() ? finalVal.trim().split(/\s+/).filter(Boolean) : [];
+                    const lastWord = words[words.length - 1] || '';
+
                     if (!finalVal.trim()) {
-                      setSummaryError('Text Summary belum diisi.');
+                      setSummaryError(t('recordConversation.summaryRequiredError', 'Text Summary is required.'));
                     } else if (count >= MAX_SUMMARY_WORDS) {
-                      setSummaryError(`Telah mencapai batas maksimal ${MAX_SUMMARY_WORDS} kata. Tidak dapat menambahkan kata lagi.`);
-                    } else if (finalVal.length >= MAX_SUMMARY_CHARS) {
-                      setSummaryError(`Telah mencapai batas maksimal ${MAX_SUMMARY_CHARS} karakter. Persingkat ringkasan.`);
+                      setSummaryError(
+                        t('recordConversation.summaryMaxWordsError', `Maximum of ${MAX_SUMMARY_WORDS} words reached. Cannot add more words.`, {
+                          maxWords: MAX_SUMMARY_WORDS,
+                        })
+                      );
+                    } else if (!finalVal.endsWith(' ') && !finalVal.endsWith('\n') && lastWord.length >= MAX_WORD_CHARS) {
+                      setSummaryError(
+                        t('recordConversation.summaryMaxWordCharsError', `A single word has reached the ${MAX_WORD_CHARS}-character limit. Press space to continue to a new word.`, {
+                          maxChars: MAX_WORD_CHARS,
+                        })
+                      );
                     } else {
                       setSummaryError(null);
                     }
                   }}
-                  placeholder="Diskusi bersama Pak Hendra (DSV) mengenai kepastian jadwal kontainer di Gate 3 Priok. Membutuhkan verifikasi fisik cepat dan pendampingan customs clearance untuk mencegah denda demurrage."
+                  placeholder={t('recordConversation.summaryPlaceholder', 'Discussion regarding container schedule...')}
                   className={`w-full bg-[#f8fafc] border rounded-xl p-3.5 text-xs font-normal text-slate-800 leading-relaxed outline-none shadow-2xs transition-colors resize-none placeholder:text-slate-400 ${summaryError
                       ? 'border-red-500 bg-red-50/20 focus:border-red-600 focus:ring-1 focus:ring-red-500'
                       : 'border-slate-200 focus:border-blue-500 focus:bg-white'
@@ -2055,14 +2548,19 @@ Exported on: ${new Date().toLocaleString('id-ID')}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-xs font-bold text-slate-800">
-                    File Lampiran (Opsional)
+                    {t('recordConversation.attachmentFieldLabel', 'Attachment File (Optional)')}
+                    {newUploadedFiles.length > 0 && (
+                      <span className="ml-1.5 text-[11px] font-semibold text-blue-600">
+                        ({newUploadedFiles.length}/5)
+                      </span>
+                    )}
                   </label>
                   <span className="text-[10px] text-slate-400 font-medium">
                     {channelSelection === 'WhatsApp'
-                      ? 'Khusus .txt • Max 5MB'
+                      ? t('recordConversation.whatsappFormatHint', 'Only .txt • Max 5MB')
                       : channelSelection === 'Meeting'
-                        ? 'Dokumen / Gambar • Max 5MB'
-                        : 'Pilih channel terlebih dahulu'}
+                        ? t('recordConversation.meetingFormatHint', 'Documents / Images • Max 5MB')
+                        : t('recordConversation.selectChannelFirstHint', 'Select channel first')}
                   </span>
                 </div>
                 <div
@@ -2086,31 +2584,30 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                   </div>
                   <p className="text-xs font-bold text-slate-800">
                     {channelSelection === 'WhatsApp'
-                      ? 'Upload chat export .txt file (Khusus WhatsApp)'
+                      ? t('recordConversation.uploadWhatsappTitle', 'Upload chat export .txt file (WhatsApp Only)')
                       : channelSelection === 'Meeting'
-                        ? 'Upload meeting notes & dokumen (.pdf, .docx, .xlsx, .png)'
-                        : 'Pilih channel type terlebih dahulu untuk melampirkan berkas'}
+                        ? t('recordConversation.uploadMeetingTitle', 'Upload meeting notes & documents (.pdf, .docx, .xlsx, .png)')
+                        : t('recordConversation.uploadSelectFirstTitle', 'Select channel type first to attach files')}
                   </p>
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Drag &amp; drop berkas di sini, atau <span className="text-[#2563eb] font-semibold underline">Browse files</span>
+                    {t('recordConversation.dragDropOrBrowse', 'Drag & drop files here, or')}{' '}
+                    <span className="text-[#2563eb] font-semibold underline">
+                      {t('recordConversation.browseFiles', 'Browse files')}
+                    </span>
                   </p>
                   <div className={`mt-3 px-3 py-1 rounded-lg border text-[10px] font-semibold ${attachmentError ? 'border-red-200 bg-red-50 text-red-600' : 'border-slate-200 bg-slate-50 text-slate-500'}`}>
                     {channelSelection === null
-                      ? 'Ukuran maks: 5MB • Pilih channel type untuk melihat format yang diterima'
-                      : `Ukuran maks: 5MB • Format Channel ${channelSelection}: ${channelSelection === 'WhatsApp' ? 'HANYA .txt' : '.pdf, .docx, .xlsx, .png'}`}
+                      ? t('recordConversation.maxSizeSelectChannel', 'Max size: 5MB • Select channel type to view accepted formats')
+                      : channelSelection === 'WhatsApp'
+                        ? t('recordConversation.maxSizeWhatsappOnly', 'Max size: 5MB • Only .txt format supported')
+                        : t('recordConversation.maxSizeAllFormats', 'Max size: 5MB • All file formats supported')}
                   </div>
                 </div>
                 <input
                   ref={createFileInputRef}
                   type="file"
                   multiple
-                  accept={
-                    channelSelection === 'WhatsApp'
-                      ? '.txt,text/plain'
-                      : channelSelection === 'Meeting'
-                        ? '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.txt,.csv'
-                        : undefined
-                  }
+                  accept={channelSelection === 'WhatsApp' ? '.txt,text/plain' : undefined}
                   onChange={(e) => handleCreateFileUpload(e.target.files)}
                   className="hidden"
                 />
@@ -2120,6 +2617,13 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                     <AlertCircle size={13} className="shrink-0 text-red-500" />
                     <span>{attachmentError}</span>
                   </p>
+                )}
+
+                {isUploadingFile && (
+                  <div className="mt-2 flex items-center gap-2 text-xs text-blue-600 font-medium">
+                    <Loader2 size={14} className="animate-spin shrink-0" />
+                    <span>{t('recordConversation.uploadingFiles', 'Uploading attachment...')}</span>
+                  </div>
                 )}
 
                 {newUploadedFiles.length > 0 && (
@@ -2147,7 +2651,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
               {/* Need Assistance * */}
               <div>
                 <label className="block text-xs font-bold text-slate-800 mb-1.5">
-                  Need Assistance<span className="text-red-500">*</span>
+                  {t('recordConversation.needAssistanceField', 'Need Assistance')}<span className="text-red-500">*</span>
                 </label>
                 <div className="grid grid-cols-2 gap-3">
                   <div
@@ -2158,7 +2662,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                       }`}
                   >
                     <span className={`text-xs ${createNeedAssistance === true ? 'font-bold text-[#2563eb]' : 'font-medium text-slate-700'}`}>
-                      Yes
+                      {t('recordConversation.yesLabel', 'Yes')}
                     </span>
                     <div className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${createNeedAssistance === true ? 'border-2 border-[#3b82f6]' : 'border border-slate-300'
                       }`}>
@@ -2174,7 +2678,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                       }`}
                   >
                     <span className={`text-xs ${createNeedAssistance === false ? 'font-bold text-[#2563eb]' : 'font-medium text-slate-700'}`}>
-                      No
+                      {t('recordConversation.noLabel', 'No')}
                     </span>
                     <div className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${createNeedAssistance === false ? 'border-2 border-[#3b82f6]' : 'border border-slate-300'
                       }`}>
@@ -2189,7 +2693,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-[#10b981] inline-block" />
                   <span className="text-xs text-slate-400 font-medium">
-                    Auto-synced with C-Track Timeline
+                    {t('recordConversation.autoSyncedFooter', 'Auto-synced with C-Track Timeline')}
                   </span>
                 </div>
 
@@ -2199,15 +2703,15 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                     onClick={() => setIsCreateModalOpen(false)}
                     className="px-5 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer bg-white"
                   >
-                    Cancel
+                    {t('common.cancel', 'Cancel')}
                   </button>
                   <button
                     type="submit"
-                    disabled={isSubmittingNew || isUploadingFile}
-                    className="px-6 py-2.5 rounded-xl bg-[#3b6ff5] hover:bg-[#2b5ce5] text-white text-xs font-bold shadow-md transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
+                    disabled={isSubmittingNew || isUploadingFile || isMeetingSubmitBlocked}
+                    className="px-6 py-2.5 rounded-xl bg-[#3b6ff5] hover:bg-[#2b5ce5] text-white text-xs font-bold shadow-md transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
                   >
                     {isSubmittingNew ? <Loader2 size={14} className="animate-spin" /> : null}
-                    <span>Save Record</span>
+                    <span>{t('recordConversation.saveRecordBtn', 'Save Record')}</span>
                   </button>
                 </div>
               </div>
@@ -2244,14 +2748,14 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                 className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
               >
                 <Download size={14} />
-                <span>Download File</span>
+                <span>{t('recordConversation.downloadFileBtn', 'Download File')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setPreviewModal(null)}
                 className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
               >
-                Close
+                {t('common.close', 'Close')}
               </button>
             </div>
           </div>

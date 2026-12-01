@@ -10,8 +10,8 @@ const salesExecutiveMenu = [
   { label: "Company List", href: "/dashboard/company-list" },
   { label: "Meeting Schedule", href: "/dashboard/meeting-schedule" },
   { label: "Record Conversation", href: "/dashboard/record-conversation" },
-  { label: "Task of Field Agent", href: "/dashboard/task-of-field-agent" },
-  { label: "Field Agent Management", href: "/dashboard/field-agent-management" },
+  { label: "Monitoring Task of Field Agent", href: "/dashboard/task-of-field-agent" },
+  { label: "Manage Field Agent Accounts", href: "/dashboard/field-agent-management" },
 ];
 
 const managerCustomerSuccessMenu = [
@@ -19,7 +19,6 @@ const managerCustomerSuccessMenu = [
   { label: "Company List", href: "/dashboard/company-list" },
   { label: "Meeting Schedule", href: "/dashboard/meeting-schedule" },
   { label: "Record Conversation", href: "/dashboard/record-conversation" },
-  { label: "Task of Field Agent", href: "/dashboard/task-of-field-agent" },
   { label: "Manage Accounts", href: "/dashboard/field-agent-management" },
 ];
 
@@ -83,6 +82,10 @@ export async function GET(_request: NextRequest) {
       isManager,
       isFieldAgent,
       name: userScope.name,
+      // Flat fields consumed by components/dashboard/Sidebar.tsx
+      menuLabel: isFieldAgent ? "Field Agent" : "CRM",
+      sectionHref,
+      submenuItems: submenus.map((item) => ({ name: item.label, href: item.href })),
       menu: [
         { label: "CRM", href: null, children: crmChildren },
       ],

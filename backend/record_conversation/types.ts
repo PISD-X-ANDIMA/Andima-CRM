@@ -30,6 +30,10 @@ export interface RecordConversationItem {
   need_assistance: boolean;
   /** a2_conversation_alerts.status: Pending, In Progress, or Reviewed. Null when no alert row exists. */
   alert_status?: 'Pending' | 'In Progress' | 'Reviewed' | null;
+  manager_notes?: string | null;
+  manager_name?: string | null;
+  manager_role?: string | null;
+  responded_at?: string | null;
   urgency_level: 'high_priority' | 'average' | 'critical' | 'standard' | null;
   synced_to_ctrack: boolean;
   document_urls?: string[] | null;
@@ -41,6 +45,7 @@ export interface RecordConversationItem {
   company_name?: string;
   client_contact_name?: string;
   sales_pic_name?: string;
+  sales_pic_role?: string;
 }
 
 export interface ConversationFileItem {
@@ -209,6 +214,7 @@ export interface FieldTaskItem {
   id: string;
   task_id_code?: string;
   job_number: string;
+  customer_id?: string;
   customer_name: string;
   customer_code?: string;
   shipper?: string;
