@@ -40,6 +40,7 @@ function translateStatus(status: string, lang: "EN" | "ID"): string {
   if (key === "unassigned") return "Belum Ditugaskan";
   if (key === "in progress") return "Diproses";
   if (key === "pending") return "Menunggu";
+  if (key === "reviewed") return "Sudah Ditinjau";
   if (key === "completed") return "Selesai";
   if (key === "handled") return "Sudah Ditangani";
   return status;
@@ -171,35 +172,41 @@ export function HeaderNotificationBell({
         return;
       }
 
-      // Sales Executive or general CRM role
-      const res = await fetch("/api/record-conversation/tasks", { cache: "no-store" });
+      // Sales Executive: Need Assistance alerts for their own companies.
+      const res = await fetch("/api/record-conversation/alerts", { cache: "no-store" });
       const json = await res.json();
       if (res.ok && json?.success) {
-        const rows = Array.isArray(json.data) ? json.data : [];
-        // Hanya task yang masih butuh perhatian: sembunyikan yang sudah Completed/Archived.
-        const actionable = rows.filter(
-          (r: any) =>
-            r.review_status !== "Completed" && r.review_status !== "Archived"
-        );
+        const rows = Array.isArray(json.items) ? json.items : [];
         setItems(
-          actionable.map((w: any) => {
-            const status = w.status || "Assigned";
-            const agent = w.field_agent_name ? ` · ${w.field_agent_name}` : "";
-            const subEn = w.issue_note || `${translateStatus(status, "EN")}${agent}`;
-            const subId = w.issue_note || `${translateStatus(status, "ID")}${agent}`;
-            const taskId = String(w.id).replace(/^tsk-/, "");
-            const params = new URLSearchParams();
-            if (w.customer_id) params.set("company_id", w.customer_id);
-            if (taskId) params.set("task_id", taskId);
+          rows.map((a: any) => {
+            const responded = Boolean(
+              a.responded_at || a.manager_notes || a.status === "Reviewed"
+            );
+            const manager = a.manager_name || "Manager";
+            const summary = a.summary || "";
+            let subEn: string;
+            let subId: string;
+            if (responded && a.manager_notes) {
+              subEn = `${manager}: ${a.manager_notes}`;
+              subId = subEn;
+            } else if (responded) {
+              subEn = `${manager} has responded to your Need Assistance request.`;
+              subId = `${manager} telah merespons permintaan Need Assistance Anda.`;
+            } else {
+              subEn = `Waiting for manager response — ${summary}`;
+              subId = `Menunggu jawaban manajer — ${summary}`;
+            }
             return {
-              id: String(w.id),
-              title: `${w.job_number || "Worksheet"} · ${w.customer_name || "-"}`,
+              id: String(a.id),
+              title: a.company_name || "Company",
               subtitleEn: subEn,
               subtitleId: subId,
-              status,
-              date: w.updated_at || w.created_at || null,
-              href: `/dashboard/task-of-field-agent${params.size > 0 ? `?${params.toString()}` : ""}`,
-              tone: w.has_issue ? ("danger" as const) : ("warning" as const),
+              status: a.status || "Pending",
+              date: a.alerted_at || a.conversation_created_at || null,
+              href: a.conversation_id
+                ? `/dashboard/record-conversation?open_conv_id=${encodeURIComponent(a.conversation_id)}`
+                : "/dashboard/record-conversation",
+              tone: responded ? ("success" as const) : ("warning" as const),
             };
           })
         );

@@ -381,7 +381,14 @@ export async function PATCH(request: NextRequest) {
 
   const data = await prisma.a2_conversation_alerts.update({
     where: whereClause,
-    data: { status: targetStatus, manager_id: managerId },
+    data: {
+      status: targetStatus,
+      manager_id: managerId,
+      ...(trimmedNote !== undefined ? { manager_notes: trimmedNote } : {}),
+      ...(targetStatus === 'Reviewed' || trimmedNote !== undefined
+        ? { responded_at: new Date() }
+        : {}),
+    },
     select: { id: true, conversation_id: true, status: true, manager_id: true },
   });
 

@@ -1388,18 +1388,6 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       .finally(() => setLoading(false));
   }, []);
 
-  // Deep link dari notifikasi: buka detail task yang ditunjuk begitu data selesai dimuat.
-  useEffect(() => {
-    if (loading) return;
-    const raw = new URLSearchParams(window.location.search).get('task_id');
-    if (!raw) return;
-    const targetId = raw.replace(/^tsk-/, '');
-    const target = tasks.find((item) => item.id.replace(/^tsk-/, '') === targetId);
-    if (target) openTaskWithDocuments(target, setResultModalTask);
-    // Cukup sekali saat data pertama kali termuat.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading]);
-
   const saveTasks = (newTasks: FieldTaskItem[]) => {
     setTasks(newTasks);
     if (typeof window !== 'undefined') {
