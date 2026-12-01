@@ -134,6 +134,14 @@ const DEFAULT_FIELD_AGENT_ACCOUNTS: FieldAgentAccount[] = [
   { id: 'agent-24', agent_id: '#AENAT/2609/0328', name: 'Teguh Santoso', email: 'teguh@and.com', field_area: 'Bekasi', status: 'Inactive' }
 ];
 
+const DEFAULT_INSPECTION_CHECKLIST_LABELS = [
+  'Quantity & weight match',
+  'Visual condition good',
+  'Safe for flight',
+  'Document conformity',
+  'Airline standard conformity',
+] as const;
+
 // Initial dataset exactly matching the user's Figma screenshot (Expanded to 24 database dummy records)
 const EXACT_FIGMA_TASKS: FieldTaskItem[] = [
   {
@@ -941,11 +949,11 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
             item: c.label,
             detail: c.is_verified ? 'Verified' : 'Pending',
           }))
-        : [
-            { no: '1', item: 'Quantity & Weight Verification', detail: 'Verified' },
-            { no: '2', item: 'Visual Cargo Condition', detail: task.has_issue ? 'Issue Detected' : 'Verified' },
-            { no: '3', item: 'Safe For Flight / Handover', detail: 'Verified' },
-          ]);
+        : DEFAULT_INSPECTION_CHECKLIST_LABELS.map((item, idx) => ({
+            no: String(idx + 1),
+            item,
+            detail: 'Verified',
+          })));
 
       downloadWorksheetPdf({
         fileName,
@@ -3336,13 +3344,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 </div>
                 <div className="bg-white border border-[#e2eaf5] rounded-xl p-3 space-y-2">
                   <div className="space-y-1.5">
-                    {[
-                      'Quantity & weight match',
-                      'Visual condition good',
-                      'Safe for flight',
-                      'Document conformity',
-                      'Airline standard conformity'
-                    ].map((item, idx) => (
+                    {DEFAULT_INSPECTION_CHECKLIST_LABELS.map((item, idx) => (
                       <div key={idx} className="flex items-center justify-between text-xs">
                         <span className="flex items-center gap-2 text-slate-700">
                           <Check size={13} className="text-emerald-500 stroke-[2.5]" />
