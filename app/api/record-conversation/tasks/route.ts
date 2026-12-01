@@ -3,6 +3,7 @@ import { getFieldAgentTasks, saveFieldTaskNote } from '@/backend/record_conversa
 import { getCompanyScope } from '@/lib/services/access-scope';
 import { createAdminSupabaseClient, createServerSupabaseClient } from '@/lib/supabase/server';
 import { getA3WriteClient } from '@/lib/a3';
+import { prisma } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
@@ -127,21 +128,20 @@ export async function PATCH(request: NextRequest) {
     }
 
     if (typeof body.notes === 'string' && body.notes.trim()) {
-      await saveFieldTaskNote({ taskId, notes: body.notes, salesId: scope.userId || null, client: writeClient });
+      await saveFieldTaskNote({ taskId, notes: body.notes, salesId: scope.userId || null });
     } else if (action === 'approve' && task.status === 'Has Issue') {
-      const { data: existingNotes } = await writeClient
-        .from('a2_field_task_notes')
-        .select('id, notes')
-        .eq('task_id', taskId);
+      const existingNotes = await prisma.a2_field_task_notes.findMany({
+        where: { task_id: taskId },
+        select: { notes: true },
+      });
       const hasReply = (existingNotes || []).some(
-        (n: any) => !(typeof n.notes === 'string' && n.notes.startsWith('Handover location:'))
+        (n) => !(typeof n.notes === 'string' && n.notes.startsWith('Handover location:'))
       );
       if (!hasReply) {
         await saveFieldTaskNote({
           taskId,
           notes: 'Kendala telah ditinjau dan disetujui oleh Tim A2.',
           salesId: scope.userId || null,
-          client: writeClient,
         });
       }
     }
@@ -220,7 +220,6 @@ export async function POST(request: NextRequest) {
       taskId,
       notes,
       salesId: scope.userId || null,
-      client: writeClient,
     });
 
     if (!result.success) {

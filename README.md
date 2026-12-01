@@ -4,7 +4,150 @@ Sistem Customer Relationship Management (CRM) berbasis **Next.js (App Router)** 
 
 ---
 
-## 1. Requirement & Versi Software
+## 1. Alur Pembuatan Sistem (Arsitektur & Tahapan Pengembangan)
+
+Andima CRM dibangun secara modular menggunakan arsitektur **Next.js App Router** (SSR + Client Components + API Route Handlers) dengan **Supabase** sebagai platform autentikasi, database PostgreSQL utama, dan object storage. Secara garis besar, alur pembangunannya terdiri dari tahapan berikut:
+
+1. **Inisialisasi Proyek & Fondasi Autentikasi Berbasis HRMS**
+   - Inisialisasi aplikasi menggunakan **Next.js 16**, **React 19**, **TypeScript**, dan **Tailwind CSS v4**.
+   - Konfigurasi klien Supabase untuk browser (`lib/supabaseClient.ts`) dan server SSR (`lib/supabase/server.ts`).
+   - Pembuatan halaman autentikasi `/login` (`app/login/page.tsx`) dan `/register` (`app/register/page.tsx`) yang terintegrasi langsung dengan **Supabase Auth** serta tabel kepegawaian HRMS (`b2_register`, `d3_positions`, `d3_departments`).
+   - Pemetaan peran (*role resolution*) di `lib/auth/roles.ts` dan `lib/auth/crm-role-map.ts` untuk menerjemahkan jabatan pegawai menjadi tiga peran utama CRM: `manager_customer_success`, `sales_executive`, dan `field_agent`.
+
+2. **Pembangunan Modul Inti Sales Executive & Supervisi Manager (Squad A1)**
+   - Penyusunan kerangka layout dashboard terpadu (`app/dashboard/layout.tsx`, `components/dashboard/DashboardShell.tsx`, `Sidebar.tsx`, `DashboardHeader.tsx`) dengan proteksi rute berbasis role (`proxy.ts` dan `lib/auth/route-access.ts`).
+   - Pembuatan **Sales Executive Dashboard** (`app/dashboard/sales-executive/`), **Company List** (`app/dashboard/company-list/`), dan **Meeting Schedule** (`app/dashboard/meeting-schedule/`) yang terhubung ke tabel `a1_customers` dan `a1_meetings`.
+   - Penerapan isolasi data (*data scoping*) melalui `lib/services/access-scope.ts` agar setiap Sales Executive hanya melihat dan mengelola data pelanggan miliknya sendiri.
+   - Pembuatan **Executive Oversight Dashboard** (`app/dashboard/manager-customer-success/`) beserta komponen `ManagerGlobalFilterBar` sehingga Manager of Customer Success dapat memantau agregat tim maupun menyaring data per Sales Executive secara lintas halaman.
+
+3. **Pembangunan Modul Komunikasi, Eskalasi & Pengawasan Lapangan (Squad A2)**
+   - Pembuatan modul **Record Conversation** (`app/dashboard/record-conversation/`, `components/InteractionTab.tsx`) untuk mencatat riwayat interaksi pelanggan (Meeting & WhatsApp) ke tabel `a2_record_conversations` beserta unggah lampiran ke Supabase Storage.
+   - Pembuatan alur eskalasi **Need Backup** (`app/dashboard/need-backup/`, `ManagerBackupBell.tsx`) menggunakan tabel `a2_conversation_alerts` agar Sales Executive dapat meminta bantuan Manager dan Manager dapat meninjau serta memberi catatan penyelesaian (`manager_notes`).
+   - Pembuatan modul **Monitoring Task of Field Agent** (`app/dashboard/task-of-field-agent/`, `components/TaskOfFieldAgent.tsx`) dan **Manage Field Agent Accounts** (`app/dashboard/field-agent-management/`) yang terhubung ke tabel `a3_tasks`, `a2_field_task_notes`, serta endpoint `/api/v1/account-status` untuk aktivasi/nonaktif akun.
+   - Penyediaan integrasi dua arah dari modul A1 ke A2 (tombol `+ Record Conversation` pada detail meeting dan tombol `View Task` pada tabel Company List), serta penyiapan skema Prisma (`prisma/schema.prisma`) dan skrip migrasi (`scripts/migrate-a2-rest-to-neon.mjs`) untuk pemisahan 3 tabel A2 ke Neon.
+
+4. **Pembangunan Modul Operasional Field Agent (Squad A3)**
+   - Pembuatan aplikasi kerja lapangan pada `/dashboard/field-agent` (`components/field-agent/FieldAgentApp.tsx`, `FieldAgentDashboard.tsx`, `CameraCaptureModal.tsx`) beserta API internal `app/api/feature/A3-*`.
+   - Implementasi alur operasional lapangan mulai dari klaim tugas, pencatatan *handover* kargo, pengambilan foto kamera/unggah dokumentasi, verifikasi, pelaporan kendala (*issue*), hingga riwayat pekerjaan dan ekspor PDF (`lib/myTaskExport.ts`).
+
+5. **Standardisasi UX, Bilingual (i18n), & Keamanan**
+   - Penambahan dukungan bahasa **English (`EN`)** dan **Indonesia (`ID`)** melalui `lib/i18n/LanguageContext.tsx` serta tombol pengalih bahasa di header.
+   - Standardisasi komponen pagination (`components/ui/FigmaPagination.tsx`), *loading skeleton*, *scroll lock* modal, serta utilitas ekspor Excel/PDF (`lib/export-utils.ts`, `lib/pdfWorksheetTemplate.ts`).
+
+---
+
+## 2. Fungsi Fitur
+
+### A. Autentikasi & Pengaturan Umum
+- **Registrasi Karyawan (`/register`):** Pendaftaran akun baru khusus email domain `@andima.co.id` dengan validasi format nama, nomor telepon, kata sandi minimal 10 karakter (huruf, angka, dan simbol), pemilihan status kerja, jabatan (`d3_positions`), dan departemen (`d3_departments`), serta pembuatan ID karyawan otomatis (`AND-001`, dst.) di `b2_register`.
+- **Login (`/login`):** Autentikasi email dan kata sandi via Supabase Auth, dilengkapi pembatasan percobaan gagal (kunci sementara 30 detik pada percobaan ke-3, blokir pada percobaan ke-5), pemeriksaan status aktif akun, dan pengalihan otomatis ke dashboard sesuai jabatan.
+- **Topbar & Bahasa (`DashboardHeader`):** Menampilkan breadcrumb lokasi halaman, identitas akun aktif, tombol ganti bahasa **EN / ID**, dan ikon lonceng notifikasi **Need Backup** (khusus Manager).
+
+### B. Fitur Role: Sales Executive
+- **Dashboard (`/dashboard/sales-executive`):**
+  - Menampilkan kartu metrik ringkasan pelanggan, jadwal meeting minggu ini (*Schedule This Week* — 5 jadwal terdekat), dan ringkasan daftar perusahaan (`Company`, `Company Code`, `PIC`, `PIC Phone Number`, `Detail`).
+  - Mendukung pencarian perusahaan, tampilan modal detail perusahaan, dan ekspor data ke format **Excel (`.xlsx`)** maupun **PDF**.
+- **Company List (`/dashboard/company-list`):**
+  - Mengelola data perusahaan pelanggan milik Sales Executive (Tambah, Lihat Detail di `/dashboard/company-list/[customerId]`, Edit, dan Hapus) dengan kode perusahaan unik (`CMP-XXX`), alamat, serta data PIC dan nomor telepon (validasi kode negara).
+  - Menyediakan pencarian, pagination, ekspor Excel/PDF, dan tombol **View Task** untuk langsung memantau tugas lapangan perusahaan terkait.
+- **Meeting Schedule (`/dashboard/meeting-schedule`):**
+  - Kalender mini bulanan dan grid jadwal mingguan/harian (slot per 1 jam dari pukul `08:00` hingga `18:00`).
+  - Mendukung pembuatan jadwal meeting sekali jalan (*one-day*) maupun rutin mingguan (*weekly*), tipe `offline` (lokasi) atau `online` (tautan meeting), deteksi bentrok jadwal dan proteksi waktu lampau, serta indikator overlap (`+N meeting(s)`).
+  - Mengubah status meeting (`Scheduled`, `Completed`, `Cancelled`), membatalkan meeting, dan akses cepat **`+ Record Conversation`** dari modal detail meeting.
+- **Record Conversation (`/dashboard/record-conversation`):**
+  - Mencatat hasil percakapan dengan pelanggan melalui kanal **Meeting** (tervalidasi dengan jadwal di Meeting Schedule) atau **WhatsApp** (mendukung unggah transkrip chat berformat `.txt` dan lampiran pendukung lainnya untuk kanal Meeting).
+  - Menandai percakapan sebagai **Need Backup / Assistance** agar otomatis masuk ke daftar eskalasi Manager, melihat catatan balasan Manager (`manager_notes`), serta mengekspor ringkasan percakapan ke **PDF**.
+- **Monitoring Task of Field Agent (`/dashboard/task-of-field-agent`):**
+  - Memantau status tugas inspeksi lapangan untuk perusahaan milik Sales Executive (`Assigned`, `Unassigned`, `In Progress`, `Completed`).
+  - Melihat detail pengiriman (Job Number, HAWB/MAWB, shipper/consignee, jumlah koli, berat kotor), memeriksa foto/dokumen hasil kerja maupun laporan kendala (*issue*), menambahkan catatan Sales (`a2_field_task_notes`), meninjau/menyetujui tugas, serta mengunduh worksheet PDF.
+- **Manage Field Agent Accounts (`/dashboard/field-agent-management`):**
+  - Melihat daftar akun Field Agent beserta wilayah tugasnya dan mengubah status akun (`Active` / `Inactive`) untuk mengontrol akses login Field Agent.
+
+### C. Fitur Role: Manager of Customer Success
+- **Executive Oversight Dashboard (`/dashboard/manager-customer-success`):**
+  - Menampilkan metrik agregat tim (Total Sales Executives, Total Customers, Meetings This Week, dan Need Backup).
+  - Menampilkan tabel ringkasan kinerja per Sales Executive (jumlah customer, meeting minggu ini, open issues) serta daftar isu/permintaan backup terbaru.
+- **Filter Global Sales Executive (`ManagerGlobalFilterBar`):**
+  - Memungkinkan Manager memilih **All Sales Executives** atau menyaring tampilan data untuk satu Sales Executive tertentu secara konsisten di halaman *Company List*, *Meeting Schedule*, *Record Conversation*, dan *Need Backup*.
+- **Supervisi Company List & Meeting Schedule:**
+  - Melihat seluruh perusahaan dan agenda meeting tim (dilengkapi informasi nama Sales Executive pemiliknya) dalam mode baca (*read-only* untuk data perusahaan agar integritas data milik Sales Executive tetap terjaga).
+- **Need Backup (`/dashboard/need-backup`) & Lonceng Notifikasi:**
+  - Memantau daftar tiket eskalasi dari seluruh tim, mencari tiket berdasarkan perusahaan/sales, meninjau detail masalah, mengisi arahan atau catatan penyelesaian (`manager_notes`), dan mengubah status tiket menjadi terselesaikan (`Reviewed` / `Resolved`).
+- **Manage Accounts (`/dashboard/field-agent-management`):**
+  - Mengelola status aktivasi (`Active` / `Inactive`) untuk akun **Sales Executive** maupun **Field Agent**.
+
+### D. Fitur Role: Field Agent
+- **Dashboard (`/dashboard/field-agent?tab=dashboard`):**
+  - Ringkasan pekerjaan lapangan milik Field Agent yang sedang login, pencarian tugas, filter periode, dan navigasi cepat ke daftar tugas.
+- **My Tasks (`/dashboard/field-agent?tab=tasks`):**
+  - Melihat daftar pekerjaan yang tersedia/ditugaskan, mengambil/mengklaim pekerjaan, membaca catatan dari Sales Executive, serta melepas pekerjaan (*release job*) bila diperlukan.
+  - Menjalankan alur inspeksi lapangan: pengisian data **Handover**, pengambilan foto langsung menggunakan kamera (`CameraCaptureModal`) atau unggah file **Dokumentasi**, **Verifikasi**, pelaporan **Issue/Kendala**, dan ekspor/cetak laporan tugas ke **PDF**.
+- **History (`/dashboard/field-agent?tab=history`):**
+  - Melihat arsip riwayat tugas yang telah diselesaikan beserta catatan, foto, dan dokumen pendukungnya.
+
+---
+
+## 3. Cara Kerja Mulai dari Login
+
+Berikut alur kerja sistem secara berurutan sejak pengguna membuka aplikasi hingga menjalankan aktivitas di dalam dashboard:
+
+```text
+[/ (app/page.tsx)] ──▶ redirect otomatis ke ──▶ [/login]
+                                                    │
+                        ┌───────────────────────────┴───────────────────────────┐
+                        ▼                                                       ▼
+            [Supabase Auth signIn]                                  [Gagal Login]
+                        │                                           • 3x gagal: kunci 30 detik
+                        ▼                                           • 5x gagal: akun diblokir
+        [Resolusi Profil & Role]
+        • Cek b2_register + d3_positions
+        • Cek override roster (crm-role-map.ts)
+                        │
+                        ▼
+        [Cek Status Aktif Akun (/api/v1/account-status/me)]
+        • Nonaktif ──▶ signOut otomatis & kembali ke /login?inactive=1
+        • Aktif    ──▶ simpan sesi & metadata lokal (andima_user)
+                        │
+        ┌───────────────┼───────────────────────────────┐
+        ▼               ▼                               ▼
+[Manager CS]    [Sales Executive]                 [Field Agent]
+/dashboard/     /dashboard/                       /dashboard/
+manager-        sales-executive                   field-agent
+customer-success
+```
+
+1. **Akses Awal & Halaman Login (`/` → `/login`):**
+   - Saat pengguna membuka root aplikasi (`/`), `app/page.tsx` langsung mengalihkan ke `/login`.
+   - Jika pengguna sudah memiliki sesi login sebelumnya, halaman `/login` mengecek validitas token dan status aktif akun melalui `/api/v1/account-status/me`. Jika token tidak valid atau akun dinonaktifkan, sesi dibersihkan secara otomatis.
+
+2. **Proses Autentikasi:**
+   - Pengguna mengisi email dan kata sandi, lalu sistem memanggil `supabase.auth.signInWithPassword()`.
+   - Jika kredensial salah sebanyak **3 kali**, tombol login dikunci selama **30 detik**. Jika mencapai **5 kali** kegagalan, login diblokir pada sesi tersebut.
+
+3. **Penentuan Role & Pengecekan Status Aktif:**
+   - Setelah kredensial valid, sistem mencocokkan akun ke tabel kepegawaian `b2_register` dan jabatan `d3_positions` (berdasarkan `user.id`, email, atau nama lengkap) serta daftar roster resmi CRM (`lib/auth/crm-role-map.ts`).
+   - Jabatan dipetakan menjadi tiga role:
+     - `COM-CS-MGR` / *Manager of Customer Success* → `manager_customer_success`
+     - `COM-SLS` / `SLS*` / *Sales Executive* → `sales_executive`
+     - `COM-FA` / *Field Agent* → `field_agent`
+   - Sistem memastikan akun dalam keadaan aktif (`isRegisterAccountActive` di `lib/auth/account-status.ts`). Akun yang berstatus `Inactive` (`app_metadata.crm_is_active === false`, `banned_until`, atau `b2_register.is_active === false`) langsung ditolak dan diarahkan ke `/login?inactive=1`.
+
+4. **Pengalihan ke Beranda Role & Proteksi Rute:**
+   - Pengguna diarahkan ke dashboard masing-masing (`roleHome` di `lib/auth/route-access.ts`). Jika pengguna mengakses `/dashboard` secara langsung, `app/dashboard/page.tsx` juga otomatis mengalihkan ke dashboard rolenya.
+   - Setiap navigasi ke `/dashboard/*` melewati `proxy.ts` (meneruskan header `x-pathname`) dan divalidasi di server oleh `app/dashboard/layout.tsx` menggunakan `canAccessPath(scope.role, pathname)`. Jika suatu role mencoba membuka URL milik role lain, sistem otomatis mengembalikannya ke beranda role masing-masing.
+   - `Sidebar.tsx` memuat menu navigasi sesuai role dari `/api/v1/navigation/sidebar`.
+
+5. **Alur Operasional Harian Setelah Masuk:**
+   - **Sales Executive:** Mengelola pelanggan di *Company List* → menjadwalkan pertemuan di *Meeting Schedule* → mencatat hasil pertemuan/WhatsApp di *Record Conversation* (bisa menandai *Need Backup* jika butuh bantuan) → memantau pekerjaan & memberi catatan ke Field Agent di *Monitoring Task of Field Agent* → mengatur status aktif akun Field Agent di *Manage Field Agent Accounts*.
+   - **Manager of Customer Success:** Memantau ringkasan tim di *Executive Oversight Dashboard* → memakai *Global Filter* untuk mengecek data per Sales Executive → menindaklanjuti eskalasi di *Need Backup* beserta catatan umpan balik → mengelola status aktif akun tim di *Manage Accounts*.
+   - **Field Agent:** Melihat daftar tugas di *Dashboard* / *My Tasks* → mengklaim tugas, membaca catatan Sales Executive, mengisi *Handover*, mengunggah foto/dokumen inspeksi, verifikasi atau melaporkan *Issue* → memantau arsip di *History* dan mengunduh laporan PDF.
+
+6. **Logout & Kedaluwarsa Sesi:**
+   - Pengguna dapat keluar kapan saja melalui tombol **Logout** pada sidebar yang memanggil `supabase.auth.signOut()` dan membersihkan data `andima_user` di `localStorage`, lalu mengarahkan kembali ke `/login`.
+
+---
+
+## 4. Requirement & Versi Software
 
 | Komponen | Versi / Spesifikasi | Keterangan |
 |---|---|---|
@@ -37,7 +180,7 @@ Sistem Customer Relationship Management (CRM) berbasis **Next.js (App Router)** 
 
 ---
 
-## 2. Konfigurasi Environment (`.env.local` / `.env`)
+## 5. Konfigurasi Environment (`.env.local` / `.env`)
 
 Buat file `.env.local` di root proyek (jangan pernah di-commit ke Git):
 
@@ -55,9 +198,9 @@ NEON_DATABASE_URL="postgresql://<user>:<password>@<neon-host-unpooled>/<db>?sslm
 
 ---
 
-## 3. Instalasi, Pengembangan Lokal, & Build Project
+## 6. Instalasi, Pengembangan Lokal, & Build Project
 
-### 3.1 Instalasi Dependensi
+### 6.1 Instalasi Dependensi
 
 ```bash
 # Mengaktifkan corepack jika pnpm belum terpasang global
@@ -67,24 +210,25 @@ corepack enable
 pnpm install
 ```
 
-### 3.2 Menjalankan Mode Development
+### 6.2 Menjalankan Mode Development
 
 ```bash
 pnpm dev
 ```
 
 Aplikasi berjalan di `http://localhost:3000`. Rute utama:
-- **Login:** `/login`
+- **Login & Registrasi:** `/login`, `/register`
 - **Sales Executive Dashboard (A1):** `/dashboard/sales-executive`
 - **Company List (A1):** `/dashboard/company-list`
 - **Meeting Schedule (A1):** `/dashboard/meeting-schedule`
 - **Manager CS Dashboard (A1):** `/dashboard/manager-customer-success`
 - **Record Conversation (A2):** `/dashboard/record-conversation`
+- **Need Backup (A2):** `/dashboard/need-backup`
 - **Task of Field Agent (A2):** `/dashboard/task-of-field-agent`
 - **Manage Accounts / Field Agent Management (A2):** `/dashboard/field-agent-management`
 - **Field Agent Workspace (A3):** `/dashboard/field-agent`
 
-### 3.3 Build Production & Pemeriksaan Kode
+### 6.3 Build Production & Pemeriksaan Kode
 
 ```bash
 # Build production (otomatis menjalankan prisma generate && next build)
@@ -101,9 +245,9 @@ Hasil build production akan tersimpan di direktori `.next/`.
 
 ---
 
-## 4. Cara Menjalankan Migration Database
+## 7. Cara Menjalankan Migration Database
 
-### 4.1 Migrasi Supabase (`supabase/migrations/*.sql`)
+### 7.1 Migrasi Supabase (`supabase/migrations/*.sql`)
 
 Seluruh skrip skema tabel, indeks, dan kebijakan Row-Level Security (RLS) berada di folder `supabase/migrations/` (berurutan dari `20260930000000_a3_field_agent.sql` hingga `202612010001_a2_alert_notes_and_read_state.sql`).
 
@@ -117,7 +261,7 @@ supabase db push
 1. Buka **Supabase Dashboard** → **SQL Editor**.
 2. Jalankan file SQL di `supabase/migrations/` secara berurutan berdasarkan prefix tanggal.
 
-### 4.2 Migrasi Database Squad A2 ke Neon (`prisma/` & `scripts/`)
+### 7.2 Migrasi Database Squad A2 ke Neon (`prisma/` & `scripts/`)
 
 Detail lengkap arsitektur pemisahan tabel A2 tersedia di `docs/integration/A2_DATABASE_SCHEMA_AND_MIGRATION.md`.
 
@@ -144,11 +288,11 @@ Langkah validasi & migrasi data dari Supabase ke Neon:
 
 ---
 
-## 5. Cara Menjalankan & Deployment Server dengan Nginx
+## 8. Cara Menjalankan & Deployment Server dengan Nginx
 
 Pada server production (Ubuntu/Debian Linux), **Next.js** dijalankan di port internal `127.0.0.1:3000`, sedangkan **Nginx** bertindak sebagai *reverse proxy* di port `80` (HTTP) / `443` (HTTPS).
 
-### 5.1 Menyiapkan & Menjalankan Aplikasi Next.js
+### 8.1 Menyiapkan & Menjalankan Aplikasi Next.js
 
 1. Pastikan Node.js (`>= 20 LTS`), `pnpm`, dan `nginx` sudah terpasang di server:
    ```bash
@@ -174,7 +318,7 @@ Pada server production (Ubuntu/Debian Linux), **Next.js** dijalankan di port int
 
    *(Alternatif tanpa PM2 untuk pengujian cepat: `pnpm exec next start -H 127.0.0.1 -p 3000`.)*
 
-### 5.2 Konfigurasi Nginx Reverse Proxy
+### 8.2 Konfigurasi Nginx Reverse Proxy
 
 Template konfigurasi siap pakai sudah tersedia di [`deploy/nginx.conf`](deploy/nginx.conf):
 
@@ -221,7 +365,7 @@ sudo nginx -t
 sudo systemctl reload nginx
 ```
 
-### 5.3 Mengaktifkan HTTPS dengan SSL (Disarankan)
+### 8.3 Mengaktifkan HTTPS dengan SSL (Disarankan)
 
 Jika sudah memiliki domain yang mengarah ke IP server, aktifkan HTTPS gratis dengan **Certbot**:
 
@@ -230,7 +374,7 @@ sudo apt install -y certbot python3-certbot-nginx
 sudo certbot --nginx -d crm.example.com
 ```
 
-### 5.4 Verifikasi Setelah Deploy
+### 8.4 Verifikasi Setelah Deploy
 
 ```bash
 # Cek status proses Next.js di PM2
@@ -244,7 +388,7 @@ curl -I http://127.0.0.1:3000
 
 ---
 
-## 6. Informasi Teknis & Struktur Proyek
+## 9. Informasi Teknis & Struktur Proyek
 
 ### Struktur Direktori Utama
 

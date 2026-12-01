@@ -228,3 +228,21 @@
 ### Perapihan Tampilan Mode Mobile
 - Perapihan tata letak responsif untuk tampilan perangkat mobile pada header (`DashboardHeader`), kerangka halaman (`DashboardShell`), filter bar Manager, `FigmaPagination`, `Meeting Schedule`, `Company List`, dan `SalesExecutiveDashboard` agar elemen tidak saling menumpuk atau terpotong.
 
+## 1 Desember 2026
+### Pembaruan UI, Pagination, & Internasionalisasi (i18n)
+- Penyesuaian bilah pencarian penuh pada halaman Record Conversation dan penyelarasan tata letak halaman Need Assistance & Meeting Schedule.
+- Peningkatan komponen `FigmaPagination` dengan fitur lompat halaman langsung saat mengklik elipsis (`...`), tampilan kapsul *pill* tanpa spinner angka, serta penggunaan `TableHeaderSkeleton` dan `PaginationSkeleton` pada `CustomerTable` dan Manage Accounts.
+- Penghapusan kolom Tasks yang tidak digunakan pada tabel ringkasan Manager, serta penyeragaman label `Need Assistance` / `Butuh Bantuan` pada dropdown lonceng notifikasi dan badge *Latest Issues Needing Backup* saat mode Bahasa Indonesia aktif.
+- Penambahan terjemahan bilingual (`EN`/`ID`) untuk placeholder serta pesan error di `CustomerFormModal`, dan penghapusan teks tebal `ANDIMA CRM` pada topbar di seluruh halaman.
+
+### Optimasi Performa & Migrasi Database ke Neon (Prisma)
+- Paralelisasi kueri data pada `/api/v1/manager/dashboard/overview` untuk mempercepat waktu pemuatan Dashboard Manager of Customer Success.
+- Migrasi kueri dan penulisan data modul A1 (`a1_customers`, `a1_meetings`), kepegawaian (`b2_register`, `d3_positions`), alert (`a2_conversation_alerts`), serta modul Record Conversation (`a2_record_conversations` di `conversationService` dan `statsService`) dari Supabase ke **Neon** melalui **Prisma** (`@prisma/adapter-pg`).
+- Pemisahan ekspor server-only dari `backend/record_conversation/index.ts` agar modul `pg`/`net` tidak terbawa ke bundle browser komponen client (`FieldAgentTab`, `InteractionTab`).
+- Penerapan *lazy initialization* pada `lib/prisma.ts` menggunakan `Proxy` agar proses `next build` tetap berhasil meski `NEON_DATABASE_URL` tidak tersedia pada tahap *build-time*.
+
+### Pembaruan Skema Meeting & Pembersihan Data Neon
+- Penghapusan kolom `representative_name` pada `a1_meetings` dan penggantiannya dengan `created_by` yang otomatis diisi dari akun pengguna yang sedang login; input *Andima Representative* pada modal Create dan Edit Meeting Schedule kini bersifat *read-only*.
+- Pembersihan data `a1_customers` (penghapusan 5 data dengan `created_by` kosong), pembersihan & pengisian ulang `a1_meetings` (3 meeting per Sales Executive yang memiliki company: `completed`, `cancelled`, dan `scheduled`), serta pembersihan & pengisian ulang `a2_record_conversations` untuk meeting berstatus `completed` dan percakapan `WhatsApp`.
+
+
