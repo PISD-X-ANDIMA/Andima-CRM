@@ -27,22 +27,45 @@ export async function GET(_request: NextRequest) {
     const startDate = monday.toISOString().slice(0, 10);
     const endDate = sunday.toISOString().slice(0, 10);
 
-    // 2. Fetch all companies
-    const { data: companies } = await (supabase as any)
-      .from("a1_customers")
-      .select("id, company_name, created_by, created_by_name")
-      .is("deleted_at", null);
+    // 2. Fetch all required datasets in parallel to minimize latency
+    const [
+      { data: companies },
+      { data: registers },
+      { data: positions },
+      employeesRes,
+      { data: meetings },
+      convsRes,
+    ] = await Promise.all([
+      (supabase as any)
+        .from("a1_customers")
+        .select("id, company_name, created_by, created_by_name")
+        .is("deleted_at", null),
+      (supabase as any)
+        .from("b2_register")
+        .select("id, full_name, email, position_id, is_active"),
+      (supabase as any)
+        .from("d3_positions")
+        .select("id, code, title"),
+      (supabase as any)
+        .from("d3_employee")
+        .select("id, full_name, email, position_id")
+        .then((r: any) => r, () => ({ data: [] })),
+      (supabase as any)
+        .from("a1_meetings")
+        .select("id, customer_id, meeting_date, start_time, end_time, status, representative_name")
+        .is("deleted_at", null)
+        .neq("status", "cancelled")
+        .gte("meeting_date", startDate)
+        .lte("meeting_date", endDate),
+      (supabase as any)
+        .from("a2_record_conversations")
+        .select("id, customer_id, created_by, conversation_date, created_at")
+        .eq("need_assist", true)
+        .order("created_at", { ascending: false })
+        .then((r: any) => r, () => ({ data: [] })),
+    ]);
 
     const totalCustomers = (companies || []).length;
-
-    // 3. Fetch sales executives list from b2_register + d3_positions, with fallback to d3_employee and active CRM assignees
-    const { data: registers } = await (supabase as any)
-      .from("b2_register")
-      .select("id, full_name, email, position_id, is_active");
-
-    const { data: positions } = await (supabase as any)
-      .from("d3_positions")
-      .select("id, code, title");
 
     const posMap = new Map<string, any>();
     (positions || []).forEach((p: any) => {
@@ -60,20 +83,13 @@ export async function GET(_request: NextRequest) {
       }
     });
 
-    // Also include sales executives from d3_employee whose position resolves to sales_executive
-    try {
-      const { data: employees } = await (supabase as any)
-        .from("d3_employee")
-        .select("id, full_name, email, position_id");
-
-      (employees || []).forEach((e: any) => {
-        const pos = e.position_id ? posMap.get(e.position_id) : null;
-        const role = resolveCrmRoleFromPosition(pos);
-        if (role === "sales_executive" && e.full_name) {
-          salesExecNames.add(String(e.full_name).trim());
-        }
-      });
-    } catch {}
+    (employeesRes?.data || []).forEach((e: any) => {
+      const pos = e.position_id ? posMap.get(e.position_id) : null;
+      const role = resolveCrmRoleFromPosition(pos);
+      if (role === "sales_executive" && e.full_name) {
+        salesExecNames.add(String(e.full_name).trim());
+      }
+    });
 
     // Also include active Sales Executives who have assigned accounts in CRM (a1_customers)
     (companies || []).forEach((c: any) => {
@@ -92,27 +108,8 @@ export async function GET(_request: NextRequest) {
     });
     const totalSalesExecutives = execArray.length;
 
-    // 4. Fetch meetings this week
-    const { data: meetings } = await (supabase as any)
-      .from("a1_meetings")
-      .select("id, customer_id, meeting_date, start_time, end_time, status, representative_name")
-      .is("deleted_at", null)
-      .neq("status", "cancelled");
-
-    const meetingsThisWeek = (meetings || []).filter((m: any) => {
-      if (!m.meeting_date) return false;
-      return m.meeting_date >= startDate && m.meeting_date <= endDate;
-    }).length;
-
-    // 5. Fetch need backup issues (from conversations or mock fallback)
-    let needBackupConversations: any[] = [];
-    try {
-      const { data: convs } = await (supabase as any)
-        .from("a2_record_conversations")
-        .select("*")
-        .eq("need_assist", true);
-      if (convs) needBackupConversations = convs;
-    } catch {}
+    const meetingsThisWeek = (meetings || []).length;
+    const needBackupConversations: any[] = convsRes?.data || [];
 
     const totalNeedBackup = needBackupConversations.length;
 

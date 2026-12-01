@@ -127,9 +127,7 @@ export function DashboardHeader({ isManager = false }: { isManager?: boolean }) 
           <Menu className="h-[18px] w-[18px] text-white" strokeWidth={2.2} />
         </button>
 
-        <span className="hidden md:inline font-bold text-slate-900 text-[15px] tracking-tight whitespace-nowrap">
-          ANDIMA CRM
-        </span>
+        <span className="hidden md:inline-block" />
 
         <span className="hidden md:inline text-slate-300 font-light select-none text-sm mx-1" aria-hidden="true">
           |
