@@ -1,7 +1,9 @@
 import { NextRequest } from "next/server";
 import { createErrorResponse, createSuccessResponse } from "@/lib/api-response";
-import { createServerSupabaseClient, createAdminSupabaseClient } from "@/lib/supabase/server";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getCurrentUserScope, resolveCrmRoleFromPosition } from "@/lib/auth/roles";
+import { prisma } from "@/lib/prisma";
+import { toIsoString } from "@/lib/prisma-helpers";
 
 export const dynamic = "force-dynamic";
 
@@ -23,49 +25,51 @@ export async function GET(_request: NextRequest) {
       return createErrorResponse("AUTH_003", "Only the Manager of Customer Success has permission to manage team roles.", undefined, 403);
     }
 
-    // Use admin client if available to bypass RLS on b2_register
-    const db = (createAdminSupabaseClient() || supabase) as any;
-
     // 1. Department ID for COM (Commercial & Customer Success)
     const COM_DEPARTMENT_ID = "97ac5d35-5da2-4f5d-9d36-78500f403cc7";
 
     // 2. Fetch positions from d3_positions
-    const { data: positions } = await db
-      .from("d3_positions")
-      .select("id, code, title, department_id");
+    const positions = await prisma.d3_positions.findMany({
+      select: { id: true, code: true, title: true, department_id: true },
+    });
 
     const comDeptIds = new Set<string>([COM_DEPARTMENT_ID]);
     const comPositionIds = new Set<string>(
-      (positions || [])
-        .filter((p: any) => {
+      positions
+        .filter((p) => {
           const code = String(p.code || "").toUpperCase();
           const deptId = p.department_id;
           return code.startsWith("COM-") || (deptId && comDeptIds.has(deptId));
         })
-        .map((p: any) => p.id)
+        .map((p) => p.id)
     );
 
     // 3. Fetch registered users from b2_register — scoped to COM department or COM positions
-    let registerQuery = db
-      .from("b2_register")
-      .select("id, employee_id, full_name, email, phone, position_id, is_active, created_at, departement_id")
-      .order("created_at", { ascending: false });
-
     const comDeptArray = Array.from(comDeptIds);
     const comPosArray = Array.from(comPositionIds);
 
-    if (comDeptArray.length > 0 && comPosArray.length > 0) {
-      registerQuery = registerQuery.or(`departement_id.in.(${comDeptArray.join(",")}),position_id.in.(${comPosArray.join(",")})`);
-    } else if (comDeptArray.length > 0) {
-      registerQuery = registerQuery.in("departement_id", comDeptArray);
-    }
+    const regOrFilters: any[] = [];
+    if (comDeptArray.length > 0) regOrFilters.push({ departement_id: { in: comDeptArray } });
+    if (comPosArray.length > 0) regOrFilters.push({ position_id: { in: comPosArray } });
 
-    const { data: registers, error: regError } = await registerQuery;
-
-    if (regError) throw regError;
+    const registers = await prisma.b2_register.findMany({
+      where: regOrFilters.length > 0 ? { OR: regOrFilters } : undefined,
+      select: {
+        id: true,
+        employee_id: true,
+        full_name: true,
+        email: true,
+        phone: true,
+        position_id: true,
+        is_active: true,
+        created_at: true,
+        departement_id: true,
+      },
+      orderBy: { created_at: "desc" },
+    });
 
     const positionMap = new Map<string, { id: string; code: string; title: string }>();
-    for (const p of positions || []) {
+    for (const p of positions) {
       positionMap.set(p.id, {
         id: p.id,
         code: String(p.code || ""),
@@ -74,7 +78,7 @@ export async function GET(_request: NextRequest) {
     }
 
     // 3. Map personnel directly from b2_register + d3_positions
-    const users = (registers || []).map((u: any) => {
+    const users = registers.map((u) => {
       const pos = u.position_id ? positionMap.get(u.position_id) : null;
       const effectiveRole = resolveCrmRoleFromPosition(pos);
 
@@ -91,27 +95,27 @@ export async function GET(_request: NextRequest) {
         is_active: u.is_active ?? true,
         notes: null,
         access_id: u.id,
-        updated_at: u.created_at,
+        updated_at: toIsoString(u.created_at),
       };
     });
 
-    const registeredNames = new Set(users.map((u: any) => String(u.name || "").toLowerCase()));
+    const registeredNames = new Set(users.map((u) => String(u.name || "").toLowerCase()));
 
     // Also include active Sales Executives who have assigned accounts in CRM (a1_customers)
     try {
-      const { data: companies } = await (supabase as any)
-        .from("a1_customers")
-        .select("created_by, created_by_name")
-        .is("deleted_at", null);
+      const companies = await prisma.a1_customers.findMany({
+        where: { deleted_at: null },
+        select: { created_by: true, created_by_name: true },
+      });
 
-      const defaultSalesPos = (positions || []).find((p: any) => {
+      const defaultSalesPos = positions.find((p) => {
         const code = String(p.code || "").toLowerCase();
         const title = String(p.title || "").toLowerCase();
         return code === "com-sls" || title.includes("sales executive");
       });
 
       const activeExecs = new Set<string>();
-      (companies || []).forEach((c: any) => {
+      companies.forEach((c) => {
         const creator = c.created_by_name || c.created_by;
         if (creator && String(creator).trim()) {
           activeExecs.add(String(creator).trim());
@@ -178,13 +182,13 @@ export async function POST(request: NextRequest) {
     }
 
     // Find position in d3_positions corresponding to selected role
-    const { data: positions } = await (supabase as any)
-      .from("d3_positions")
-      .select("id, code, title");
+    const positions = await prisma.d3_positions.findMany({
+      select: { id: true, code: true, title: true },
+    });
 
     let targetPositionId: string | null = null;
-    if (Array.isArray(positions)) {
-      const match = positions.find((p: any) => {
+    if (positions.length > 0) {
+      const match = positions.find((p) => {
         const code = String(p.code || "").toLowerCase();
         const title = String(p.title || "").toLowerCase();
         if (crm_role === "manager_customer_success") {
@@ -211,14 +215,10 @@ export async function POST(request: NextRequest) {
       updatePayload.position_id = targetPositionId;
     }
 
-    const { data, error } = await (supabase as any)
-      .from("b2_register")
-      .update(updatePayload)
-      .eq("id", user_id)
-      .select()
-      .maybeSingle();
-
-    if (error) throw error;
+    const data = await prisma.b2_register.update({
+      where: { id: user_id },
+      data: updatePayload,
+    });
 
     return createSuccessResponse(data || { user_id, crm_role, updated: true });
   } catch (error: any) {

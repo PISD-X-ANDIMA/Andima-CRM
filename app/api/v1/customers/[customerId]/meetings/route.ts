@@ -9,7 +9,8 @@ import {
   validateMeetingCompletionAllowed,
   validateMeetingScheduleDateAndSlot,
 } from "@/lib/services/meeting-service";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { prisma } from "@/lib/prisma";
+import { toDateString, toTimeString, toTimeStringOrNull } from "@/lib/prisma-helpers";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api-response";
 
 interface RouteContext {
@@ -115,15 +116,33 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       return createErrorResponse("VALIDATION_001", "A valid meeting status is required", undefined, 400);
     }
 
-    const supabase = await createServerSupabaseClient();
-    if (!supabase) return createErrorResponse("DATABASE_001", "Database client unavailable", undefined, 500);
-    const { data: existing, error: existingError } = await (supabase as any)
-      .from("a1_meetings")
-      .select("status, meeting_type, location, meeting_link, start_time, end_time, schedule_type, meeting_day, meeting_date, effective_start_date, representative_name")
-      .eq("id", meetingId)
-      .eq("customer_id", customerId)
-      .maybeSingle();
-    if (existingError || !existing) return createErrorResponse("NOT_FOUND_001", "Meeting not found", undefined, 404);
+    const rawExisting = await prisma.a1_meetings.findFirst({
+      where: { id: meetingId, customer_id: customerId },
+      select: {
+        status: true,
+        meeting_type: true,
+        location: true,
+        meeting_link: true,
+        start_time: true,
+        end_time: true,
+        schedule_type: true,
+        meeting_day: true,
+        meeting_date: true,
+        effective_start_date: true,
+        representative_name: true,
+      },
+    });
+    if (!rawExisting) return createErrorResponse("NOT_FOUND_001", "Meeting not found", undefined, 404);
+    const existing = {
+      ...rawExisting,
+      meeting_date: toDateString(rawExisting.meeting_date),
+      effective_start_date: toDateString(rawExisting.effective_start_date),
+      start_time: toTimeString(rawExisting.start_time, "09:00:00"),
+      end_time: toTimeStringOrNull(rawExisting.end_time) ?? "",
+      meeting_day: rawExisting.meeting_day as any,
+      schedule_type: rawExisting.schedule_type as any,
+      representative_name: rawExisting.representative_name || "",
+    };
     if (existing.status === "completed") {
       return createErrorResponse("MEETING_LOCKED_001", "Completed meetings cannot be edited or have their status changed.", undefined, 409);
     }
@@ -228,15 +247,11 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
       return createErrorResponse("VALIDATION_001", "meetingId is required", undefined, 400);
     }
 
-    const supabase = await createServerSupabaseClient();
-    if (!supabase) return createErrorResponse("DATABASE_001", "Database client unavailable", undefined, 500);
-    const { data: existing, error } = await (supabase as any)
-      .from("a1_meetings")
-      .select("status")
-      .eq("id", meetingId)
-      .eq("customer_id", customerId)
-      .maybeSingle();
-    if (error || !existing) return createErrorResponse("NOT_FOUND_001", "Meeting not found", undefined, 404);
+    const existing = await prisma.a1_meetings.findFirst({
+      where: { id: meetingId, customer_id: customerId },
+      select: { status: true },
+    });
+    if (!existing) return createErrorResponse("NOT_FOUND_001", "Meeting not found", undefined, 404);
     if (existing.status === "completed") {
       return createErrorResponse("MEETING_LOCKED_001", "Completed meetings cannot be deleted.", undefined, 409);
     }

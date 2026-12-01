@@ -1,5 +1,7 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getCurrentUserScope } from "@/lib/auth/roles";
+import { prisma } from "@/lib/prisma";
+import { buildPrismaCustomerOwnerWhere } from "@/lib/prisma-helpers";
 
 export interface CompanyScope {
   userId: string;
@@ -68,20 +70,17 @@ export async function getCompanyScope(): Promise<CompanyScope | null> {
   }
 
   let companyIds: string[] = [];
-  const ownerFilter = buildCustomerOwnerFilter(userScope.identifiers, userScope.user.id);
-  let query = supabase
-    .from("a1_customers")
-    .select("id")
-    .is("deleted_at", null);
+  const ownerWhere = buildPrismaCustomerOwnerWhere(userScope.identifiers, userScope.user.id);
+  const directOwned = await prisma.a1_customers.findMany({
+    where: {
+      deleted_at: null,
+      ...(ownerWhere ?? {}),
+    },
+    select: { id: true },
+  });
 
-  if (ownerFilter) {
-    query = query.or(ownerFilter);
-  }
-
-  const { data: directOwned } = await query;
-
-  if (directOwned && directOwned.length > 0) {
-    companyIds = directOwned.map((row: { id: string }) => String(row.id));
+  if (directOwned.length > 0) {
+    companyIds = directOwned.map((row) => String(row.id));
   }
 
   const scope: CompanyScope = {

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getA3Client } from '@/lib/a3';
 import { createServerSupabaseClient, createAdminSupabaseClient } from '@/lib/supabase/server';
 import { getCurrentUserScope } from '@/lib/auth/roles';
 import { CRM_SHEET_ROSTER } from '@/lib/auth/crm-role-map';
+import { prisma } from '@/lib/prisma';
 import {
   isRegisterAccountActive,
   listAuthUsersByEmail,
@@ -50,14 +50,13 @@ export async function GET() {
   const admin = createAdminSupabaseClient();
   const authByEmail = admin ? await listAuthUsersByEmail(admin, rosterEmails) : new Map();
 
-  // Best-effort lookup from b2_register using admin or signed-in server client.
+  // Best-effort lookup from b2_register via Prisma (Neon).
   const regByEmail = new Map<string, any>();
   try {
-    const db = admin || supabase || getA3Client();
-    const { data: registers } = await db
-      .from('b2_register')
-      .select('id, employee_id, email, phone, is_active');
-    for (const row of registers || []) {
+    const registers = await prisma.b2_register.findMany({
+      select: { id: true, employee_id: true, email: true, phone: true, is_active: true },
+    });
+    for (const row of registers) {
       const key = String(row.email || '').trim().toLowerCase();
       if (key && rosterEmails.has(key)) regByEmail.set(key, row);
     }
@@ -136,12 +135,11 @@ export async function PATCH(request: NextRequest) {
 
   let matchedRegEmail = '';
   if (!matchedAuthUser && !targetKey.includes('@')) {
-    const { data: regMatch } = await db
-      .from('b2_register')
-      .select('email')
-      .eq('id', body.id)
-      .limit(1);
-    matchedRegEmail = String(regMatch?.[0]?.email || '').trim().toLowerCase();
+    const regMatch = await prisma.b2_register.findUnique({
+      where: { id: body.id },
+      select: { email: true },
+    });
+    matchedRegEmail = String(regMatch?.email || '').trim().toLowerCase();
     if (matchedRegEmail) {
       matchedAuthUser = authByEmail.get(matchedRegEmail);
     }

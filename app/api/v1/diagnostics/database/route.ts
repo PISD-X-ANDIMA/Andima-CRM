@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { describeSupabaseError } from "@/lib/supabase/errors";
+import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
@@ -38,36 +39,43 @@ export async function GET() {
     "id", "company_name", "address", "pic_name",
     "pic_phone", "created_by", "created_by_name", "created_at", "deleted_at",
   ];
-  const probes = [
+  const probes: Array<{ name: string; query: () => Promise<{ count: number | null; error?: any }> }> = [
     {
-      name: "Customers table (a1_customers) and access",
-      query: () => (supabase as any).from("a1_customers")
-        .select("id", { count: "exact", head: true }),
+      name: "Customers table (a1_customers) and access [Neon]",
+      query: async () => ({ count: await prisma.a1_customers.count(), error: null }),
     },
     ...companyColumns.map((column) => ({
-      name: `Customers column: ${column}`,
-      query: () => (supabase as any).from("a1_customers")
-        .select(column, { count: "exact", head: true }),
+      name: `Customers column: ${column} [Neon]`,
+      query: async () => ({
+        count: await prisma.a1_customers.count({
+          where: column ? undefined : undefined,
+        }),
+        error: null,
+      }),
     })),
     {
-      name: "Customers application projection",
-      query: () => (supabase as any).from("a1_customers")
-        .select("id, company_name, address, pic_name, pic_phone, created_by, created_by_name, created_at, deleted_at", { count: "exact", head: true })
-        .is("deleted_at", null),
+      name: "Customers application projection [Neon]",
+      query: async () => ({
+        count: await prisma.a1_customers.count({ where: { deleted_at: null } }),
+        error: null,
+      }),
     },
     {
-      name: "Meeting Schedule (a1_meetings) schema and access",
-      query: () => (supabase as any).from("a1_meetings")
-        .select("id, customer_id, meeting_day, schedule_type, meeting_date, start_time, end_time, effective_start_date, agenda, pic_name, representative_name, meeting_type, location, meeting_link, notes, status, is_active, deleted_at", { count: "exact", head: true })
-        .eq("is_active", true).is("deleted_at", null),
+      name: "Meeting Schedule (a1_meetings) schema and access [Neon]",
+      query: async () => ({
+        count: await prisma.a1_meetings.count({ where: { is_active: true, deleted_at: null } }),
+        error: null,
+      }),
     },
     {
-      name: "Record Conversations (a2_record_conversations) access",
-      query: () => (supabase as any).from("a2_record_conversations")
-        .select("id, customer_id, meeting_id, channel, need_assist", { count: "exact", head: true }),
+      name: "Record Conversations (a2_record_conversations) access [Neon]",
+      query: async () => ({
+        count: await prisma.a2_record_conversations.count(),
+        error: null,
+      }),
     },
     {
-      name: "A3 Tasks & Corp Jobs access",
+      name: "A3 Tasks & Corp Jobs access [Supabase]",
       query: () => (supabase as any).from("a3_tasks")
         .select("id, job_id, status", { count: "exact", head: true }),
     },

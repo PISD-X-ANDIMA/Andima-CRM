@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { createErrorResponse } from "@/lib/api-response";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { prisma } from "@/lib/prisma";
 import { PATCH as updateCustomerMeeting } from "@/app/api/v1/customers/[customerId]/meetings/route";
 
 interface RouteContext { params: Promise<{ meetingId: string }> }
@@ -11,14 +11,11 @@ export async function PUT(request: NextRequest, { params }: RouteContext) {
   if (!body || !["scheduled", "completed", "cancelled"].includes(body.status)) {
     return createErrorResponse("VALIDATION_001", "A valid meeting status is required", undefined, 400);
   }
-  const supabase = await createServerSupabaseClient();
-  if (!supabase) return createErrorResponse("DATABASE_001", "Database client unavailable", undefined, 503);
-  const { data, error } = await (supabase as any)
-    .from("a1_meetings")
-    .select("customer_id")
-    .eq("id", meetingId)
-    .maybeSingle();
-  if (error || !data?.customer_id) return createErrorResponse("NOT_FOUND_001", "Meeting not found", undefined, 404);
+  const data = await prisma.a1_meetings.findUnique({
+    where: { id: meetingId },
+    select: { customer_id: true },
+  });
+  if (!data?.customer_id) return createErrorResponse("NOT_FOUND_001", "Meeting not found", undefined, 404);
   const delegatedRequest = new NextRequest(request.url, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },

@@ -2,7 +2,16 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createSupabaseOperationError } from "@/lib/supabase/errors";
 import { isValidPicPhoneNumber } from "@/lib/validation/pic-phone";
 import { getCurrentUserScope } from "@/lib/auth/roles";
-import { getCompanyScope, buildCustomerOwnerFilter, invalidateCompanyScope } from "@/lib/services/access-scope";
+import { getCompanyScope, invalidateCompanyScope } from "@/lib/services/access-scope";
+import { prisma } from "@/lib/prisma";
+import {
+  buildPrismaCustomerOwnerWhere,
+  isPrismaUniqueViolation,
+  toDateString,
+  toIsoString,
+  toTimeString,
+  toTimeStringOrNull,
+} from "@/lib/prisma-helpers";
 import {
   CustomerListItem,
   CustomerDetailItem,
@@ -93,9 +102,6 @@ export async function getCustomers(options: GetCustomersOptions = {}): Promise<{
   };
 
   const supabase = await createServerSupabaseClient();
-  if (!supabase) {
-    throw new Error("Supabase server configuration is missing. Check the deployment environment variables.");
-  }
 
   {
     const scope = await getCompanyScope();
@@ -103,55 +109,68 @@ export async function getCustomers(options: GetCustomersOptions = {}): Promise<{
       return { customers: [], total: 0, page, perPage: validPerPage, totalPages: 1 };
     }
 
-    let countQuery = (supabase as any)
-      .from("a1_customers")
-      .select("id", { count: "exact", head: true })
-      .is("deleted_at", null);
-    let dataQuery = (supabase as any)
-      .from("a1_customers")
-      .select("id, company_name, company_code, address, pic_name, pic_phone, created_by, created_by_name, created_at")
-      .is("deleted_at", null);
+    if (!scope.isManager && !forceAll && scope.companyIds.length === 0) {
+      return { customers: [], total: 0, page, perPage: validPerPage, totalPages: 1 };
+    }
+
+    const andConditions: any[] = [{ deleted_at: null }];
 
     if (!scope.isManager && !forceAll) {
-      if (scope.companyIds.length === 0) {
-        return { customers: [], total: 0, page, perPage: validPerPage, totalPages: 1 };
-      }
-      countQuery = countQuery.in("id", scope.companyIds);
-      dataQuery = dataQuery.in("id", scope.companyIds);
+      andConditions.push({ id: { in: scope.companyIds } });
     }
 
     if (options.executiveId && options.executiveId.toLowerCase() !== "all") {
       const execFilter = options.executiveId.trim();
-      countQuery = countQuery.ilike("created_by_name", `%${execFilter}%`);
-      dataQuery = dataQuery.ilike("created_by_name", `%${execFilter}%`);
+      andConditions.push({ created_by_name: { contains: execFilter, mode: "insensitive" } });
     }
 
     if (search.trim()) {
-      const term = `%${search.trim()}%`;
-      const searchFilter = `company_name.ilike.${term},company_code.ilike.${term},pic_name.ilike.${term},pic_phone.ilike.${term},created_by_name.ilike.${term}`;
-      countQuery = countQuery.or(searchFilter);
-      dataQuery = dataQuery.or(searchFilter);
+      const term = search.trim();
+      andConditions.push({
+        OR: [
+          { company_name: { contains: term, mode: "insensitive" } },
+          { company_code: { contains: term, mode: "insensitive" } },
+          { pic_name: { contains: term, mode: "insensitive" } },
+          { pic_phone: { contains: term, mode: "insensitive" } },
+          { created_by_name: { contains: term, mode: "insensitive" } },
+        ],
+      });
     }
 
-    const [countResult, dataResult] = await Promise.all([
-      countQuery,
-      dataQuery
-        .order(sortBy, { ascending: sortOrder === "asc", nullsFirst: false })
-        .range(offset, offset + validPerPage - 1),
+    const whereClause = andConditions.length === 1 ? andConditions[0] : { AND: andConditions };
+
+    const [total, rawRows] = await Promise.all([
+      prisma.a1_customers.count({ where: whereClause }),
+      prisma.a1_customers.findMany({
+        where: whereClause,
+        select: {
+          id: true,
+          company_name: true,
+          company_code: true,
+          address: true,
+          pic_name: true,
+          pic_phone: true,
+          created_by: true,
+          created_by_name: true,
+          created_at: true,
+        },
+        orderBy: { [sortBy]: sortOrder },
+        skip: offset,
+        take: validPerPage,
+      }),
     ]);
 
-    if (countResult.error) throw createSupabaseOperationError("a1_customers count query failed", countResult.error);
-    if (dataResult.error) throw createSupabaseOperationError("a1_customers row query failed", dataResult.error);
-
-    const total = countResult.count || 0;
-    const rows = (dataResult.data || []) as CompanyRow[];
+    const rows: CompanyRow[] = rawRows.map((item) => ({
+      ...item,
+      created_at: toIsoString(item.created_at),
+    }));
     const companyIds = rows.map((item) => item.id);
 
     const jobByCompany = new Map<string, { transactionNo: string | null; jobNumber: string | null }>();
     const meetingsByCompany = new Map<string, any[]>();
 
     if (companyIds.length) {
-      const shouldFetchJobs = requireTransactions || !requireMeetings;
+      const shouldFetchJobs = (requireTransactions || !requireMeetings) && Boolean(supabase);
       const jobPromise = shouldFetchJobs
         ? (supabase as any)
             .from("corp_jobs")
@@ -160,14 +179,34 @@ export async function getCustomers(options: GetCustomersOptions = {}): Promise<{
             .order("created_at", { ascending: false })
         : Promise.resolve({ data: [] });
 
-      const meetingPromise = (supabase as any)
-        .from("a1_meetings")
-        .select("id, customer_id, meeting_day, schedule_type, meeting_date, start_time, end_time, effective_start_date, is_active, agenda, pic_name, representative_name, meeting_type, location, meeting_link, notes, status")
-        .in("customer_id", companyIds)
-        .eq("is_active", true)
-        .is("deleted_at", null);
+      const meetingPromise = prisma.a1_meetings.findMany({
+        where: {
+          customer_id: { in: companyIds },
+          is_active: true,
+          deleted_at: null,
+        },
+        select: {
+          id: true,
+          customer_id: true,
+          meeting_day: true,
+          schedule_type: true,
+          meeting_date: true,
+          start_time: true,
+          end_time: true,
+          effective_start_date: true,
+          is_active: true,
+          agenda: true,
+          pic_name: true,
+          representative_name: true,
+          meeting_type: true,
+          location: true,
+          meeting_link: true,
+          notes: true,
+          status: true,
+        },
+      });
 
-      const [jobRes, meetRes] = await Promise.all([jobPromise, meetingPromise]);
+      const [jobRes, meetRows] = await Promise.all([jobPromise, meetingPromise]);
 
       if (jobRes.data) {
         for (const job of jobRes.data) {
@@ -180,12 +219,17 @@ export async function getCustomers(options: GetCustomersOptions = {}): Promise<{
         }
       }
 
-      if (meetRes.data) {
-        for (const meeting of meetRes.data) {
-          const companyMeetings = meetingsByCompany.get(meeting.customer_id) || [];
-          companyMeetings.push(meeting);
-          meetingsByCompany.set(meeting.customer_id, companyMeetings);
-        }
+      for (const meeting of meetRows) {
+        const normalized = {
+          ...meeting,
+          meeting_date: toDateString(meeting.meeting_date),
+          effective_start_date: toDateString(meeting.effective_start_date),
+          start_time: toTimeString(meeting.start_time, "09:00:00"),
+          end_time: toTimeStringOrNull(meeting.end_time) ?? "",
+        };
+        const companyMeetings = meetingsByCompany.get(meeting.customer_id) || [];
+        companyMeetings.push(normalized);
+        meetingsByCompany.set(meeting.customer_id, companyMeetings);
       }
     }
 
@@ -316,26 +360,34 @@ export async function getCustomerById(
     // columns are optional so a saved customer remains viewable on the shared schema.
     const userScope = await getCurrentUserScope(supabase);
     if (!userScope) return null;
-    const { data, error } = await (supabase as any)
-      .from("a1_customers")
-      .select("id, company_name, company_code, pic_name, pic_phone, address, created_by, created_by_name, created_at, updated_at")
-      .eq("id", customerId)
-      .is("deleted_at", null)
-      .maybeSingle();
-    if (error) throw createSupabaseOperationError("a1_customers detail query failed", error);
+    const data = await prisma.a1_customers.findFirst({
+      where: { id: customerId, deleted_at: null },
+      select: {
+        id: true,
+        company_name: true,
+        company_code: true,
+        pic_name: true,
+        pic_phone: true,
+        address: true,
+        created_by: true,
+        created_by_name: true,
+        created_at: true,
+        updated_at: true,
+      },
+    });
     if (!data) return null;
-    const ownerTokens = [data.created_by, data.created_by_name].filter(Boolean);
-    if (!userScope.isManager && ownerTokens.length > 0 && !ownerTokens.some((token: string) => userScope.identifiers.includes(token))) {
+    const ownerTokens = [data.created_by, data.created_by_name].filter((v): v is string => Boolean(v));
+    if (!userScope.isManager && ownerTokens.length > 0 && !ownerTokens.some((token) => userScope.identifiers.includes(token))) {
       return null;
     }
 
-    const { data: meetingRows, error: meetingError } = await (supabase as any)
-      .from("a1_meetings")
-      .select("*")
-      .eq("customer_id", customerId)
-      .eq("is_active", true)
-      .is("deleted_at", null);
-    if (meetingError) throw createSupabaseOperationError("a1_meetings detail query failed", meetingError);
+    const meetingRows = await prisma.a1_meetings.findMany({
+      where: {
+        customer_id: customerId,
+        is_active: true,
+        deleted_at: null,
+      },
+    });
 
     const primaryPic = data.pic_name ? {
       id: data.id,
@@ -354,29 +406,40 @@ export async function getCustomerById(
       .maybeSingle();
     worksheetJobNumber = corpJob?.job_number || null;
 
-    const meetings = (meetingRows || []).map((meeting: any) => ({
-      id: meeting.id,
-      companyId: customerId,
-      meetingDay: meeting.meeting_day,
-      scheduleType: meeting.schedule_type,
-      meetingDate: meeting.meeting_date,
-      startTime: meeting.start_time,
-      endTime: meeting.end_time,
-      effectiveStartDate: meeting.effective_start_date,
-      agenda: meeting.agenda,
-      picName: meeting.pic_name,
-      representativeName: meeting.representative_name,
-      meetingType: meeting.meeting_type,
-      location: meeting.location,
-      meetingLink: meeting.meeting_link,
-      notes: meeting.notes,
-      status: meeting.status,
-      isActive: meeting.is_active,
-      formattedSchedule: formatMeetingSchedule(meeting.meeting_day, meeting.schedule_type, meeting.meeting_date, meeting.start_time, meeting.end_time),
-      createdAt: meeting.created_at,
-      updatedAt: meeting.updated_at,
-    }));
-    const activeMeeting = meetings.find((meeting: any) => meeting.status !== "cancelled") || null;
+    const meetings = meetingRows.map((meeting) => {
+      const meetingDate = toDateString(meeting.meeting_date);
+      const startTime = toTimeString(meeting.start_time, "09:00:00");
+      const endTime = toTimeStringOrNull(meeting.end_time) ?? "";
+      return {
+        id: meeting.id,
+        companyId: customerId,
+        meetingDay: meeting.meeting_day as MeetingDay,
+        scheduleType: meeting.schedule_type as ScheduleType,
+        meetingDate,
+        startTime,
+        endTime,
+        effectiveStartDate: toDateString(meeting.effective_start_date),
+        agenda: meeting.agenda,
+        picName: meeting.pic_name || "",
+        representativeName: meeting.representative_name || "",
+        meetingType: meeting.meeting_type as "offline" | "online",
+        location: meeting.location,
+        meetingLink: meeting.meeting_link,
+        notes: meeting.notes,
+        status: meeting.status as "scheduled" | "completed" | "cancelled",
+        isActive: meeting.is_active,
+        formattedSchedule: formatMeetingSchedule(
+          meeting.meeting_day as MeetingDay,
+          meeting.schedule_type as ScheduleType,
+          meetingDate,
+          startTime,
+          endTime
+        ),
+        createdAt: toIsoString(meeting.created_at) || "",
+        updatedAt: toIsoString(meeting.updated_at) || "",
+      };
+    });
+    const activeMeeting = meetings.find((meeting) => meeting.status !== "cancelled") || null;
 
     const jobs: CustomerDetailItem["jobs"] = [];
 
@@ -388,8 +451,8 @@ export async function getCustomerById(
       jobNumber: worksheetJobNumber,
       createdBy: data.created_by_name || data.created_by,
       address: data.address || "Address not provided",
-      createdAt: data.created_at || "",
-      updatedAt: data.updated_at || data.created_at || "",
+      createdAt: toIsoString(data.created_at) || "",
+      updatedAt: toIsoString(data.updated_at) || toIsoString(data.created_at) || "",
       primaryPic,
       meetings,
       activeMeeting,
@@ -403,22 +466,20 @@ export async function getCustomerById(
 /**
  * Generates the next sequential company code, e.g. CMP-027.
  */
-async function generateNextCompanyCode(supabase: any): Promise<string> {
-  const { data } = await supabase
-    .from("a1_customers")
-    .select("company_code")
-    .not("company_code", "is", null);
+async function generateNextCompanyCode(): Promise<string> {
+  const data = await prisma.a1_customers.findMany({
+    where: { company_code: { not: null } },
+    select: { company_code: true },
+  });
 
   let maxNum = 0;
-  if (data && data.length > 0) {
-    for (const row of data) {
-      if (typeof row.company_code === "string") {
-        const match = row.company_code.match(/^CMP-(\d+)$/i);
-        if (match) {
-          const num = parseInt(match[1], 10);
-          if (!isNaN(num) && num > maxNum) {
-            maxNum = num;
-          }
+  for (const row of data) {
+    if (typeof row.company_code === "string") {
+      const match = row.company_code.match(/^CMP-(\d+)$/i);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (!isNaN(num) && num > maxNum) {
+          maxNum = num;
         }
       }
     }
@@ -451,15 +512,19 @@ export async function createCustomer(
 
     const normalizedName = input.company_name.trim().replace(/\s+/g, " ");
 
-    const dupQuery = (supabase as any)
-      .from("a1_customers")
-      .select("id, company_name, company_code, deleted_at, created_by, created_by_name")
-      .ilike("company_name", normalizedName.replace(/[\\%_]/g, "\\$&"));
+    const existing = await prisma.a1_customers.findMany({
+      where: { company_name: { equals: normalizedName, mode: "insensitive" } },
+      select: {
+        id: true,
+        company_name: true,
+        company_code: true,
+        deleted_at: true,
+        created_by: true,
+        created_by_name: true,
+      },
+    });
 
-    const { data: existing, error: duplicateCheckError } = await dupQuery;
-    if (duplicateCheckError) return { success: false, error: duplicateCheckError.message };
-
-    const activeExisting = existing?.find((item: any) => !item.deleted_at);
+    const activeExisting = existing.find((item) => !item.deleted_at);
     if (activeExisting) {
       return {
         success: false,
@@ -467,37 +532,38 @@ export async function createCustomer(
       };
     }
 
-    const { data: regUser } = await (supabase as any)
-      .from("b2_register")
-      .select("id")
-      .eq("id", userScope.user.id)
-      .maybeSingle();
+    const regUser = await prisma.b2_register.findUnique({
+      where: { id: userScope.user.id },
+      select: { id: true },
+    });
 
-    const archivedExisting = existing?.find((item: any) => item.deleted_at);
+    const archivedExisting = existing.find((item) => item.deleted_at);
     if (archivedExisting) {
-      const existingCode = archivedExisting.company_code || (await generateNextCompanyCode(supabase));
+      const existingCode = archivedExisting.company_code || (await generateNextCompanyCode());
       // Reactivate archived/soft-deleted record rather than inserting a duplicate row!
-      const { error: reactivateErr } = await (supabase as any)
-        .from("a1_customers")
-        .update({
-          company_name: normalizedName,
-          company_code: existingCode,
-          address: input.address.trim(),
-          pic_name: input.pic_full_name.trim(),
-          pic_phone: input.pic_phone_number.trim(),
-          created_by: regUser?.id || userScope.user.id,
-          created_by_name: createdByName,
-          deleted_at: null,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", archivedExisting.id);
-
-      if (reactivateErr) {
+      try {
+        await prisma.a1_customers.update({
+          where: { id: archivedExisting.id },
+          data: {
+            company_name: normalizedName,
+            company_code: existingCode,
+            address: input.address.trim(),
+            pic_name: input.pic_full_name.trim(),
+            pic_phone: input.pic_phone_number.trim(),
+            created_by: regUser?.id ?? null,
+            created_by_name: createdByName,
+            deleted_at: null,
+            updated_at: new Date(),
+          },
+        });
+      } catch (reactivateErr) {
         return {
           success: false,
-          error: reactivateErr.message.includes("duplicate") || reactivateErr.code === "23505"
+          error: isPrismaUniqueViolation(reactivateErr)
             ? "DUPLICATE_COMPANY: Perusahaan ini sudah terdaftar dalam sistem."
-            : reactivateErr.message,
+            : reactivateErr instanceof Error
+              ? reactivateErr.message
+              : "Failed to reactivate customer",
         };
       }
 
@@ -506,25 +572,28 @@ export async function createCustomer(
     }
 
     const newCompanyId = crypto.randomUUID();
-    const nextCompanyCode = await generateNextCompanyCode(supabase);
-    const { error: companyInsertErr } = await (supabase as any)
-      .from("a1_customers")
-      .insert({
-        id: newCompanyId,
-        company_name: normalizedName,
-        company_code: nextCompanyCode,
-        address: input.address.trim(),
-        pic_name: input.pic_full_name.trim(),
-        pic_phone: input.pic_phone_number.trim(),
-        created_by: regUser?.id || userScope.user.id,
-        created_by_name: createdByName,
+    const nextCompanyCode = await generateNextCompanyCode();
+    try {
+      await prisma.a1_customers.create({
+        data: {
+          id: newCompanyId,
+          company_name: normalizedName,
+          company_code: nextCompanyCode,
+          address: input.address.trim(),
+          pic_name: input.pic_full_name.trim(),
+          pic_phone: input.pic_phone_number.trim(),
+          created_by: regUser?.id ?? null,
+          created_by_name: createdByName,
+        },
       });
-    if (companyInsertErr) {
+    } catch (companyInsertErr) {
       return {
         success: false,
-        error: companyInsertErr.message.includes("duplicate") || companyInsertErr.code === "23505"
+        error: isPrismaUniqueViolation(companyInsertErr)
           ? "DUPLICATE_COMPANY: Perusahaan ini sudah terdaftar dalam sistem."
-          : companyInsertErr.message,
+          : companyInsertErr instanceof Error
+            ? companyInsertErr.message
+            : "Failed to create customer",
       };
     }
 
@@ -553,23 +622,24 @@ export async function updateCustomer(
     if (!userScope) {
       return { success: false, error: "No login session found. Please sign in again." };
     }
-    const updatePayload: Record<string, any> = {
-      updated_at: new Date().toISOString(),
+    const updatePayload: Record<string, unknown> = {
+      updated_at: new Date(),
     };
 
     if (input.company_name) {
       const cleanName = input.company_name.trim().replace(/\s+/g, " ");
       updatePayload.company_name = cleanName;
 
-      const { data: existingDup, error: dupCheckErr } = await (supabase as any)
-        .from("a1_customers")
-        .select("id")
-        .ilike("company_name", cleanName.replace(/[\\%_]/g, "\\$&"))
-        .neq("id", customerId)
-        .is("deleted_at", null);
+      const existingDup = await prisma.a1_customers.findMany({
+        where: {
+          company_name: { equals: cleanName, mode: "insensitive" },
+          id: { not: customerId },
+          deleted_at: null,
+        },
+        select: { id: true },
+      });
 
-      if (dupCheckErr) return { success: false, error: dupCheckErr.message };
-      if (existingDup && existingDup.length > 0) {
+      if (existingDup.length > 0) {
         return {
           success: false,
           error: "DUPLICATE_COMPANY: Nama perusahaan sudah digunakan oleh customer lain.",
@@ -580,23 +650,32 @@ export async function updateCustomer(
     if (input.pic_full_name) updatePayload.pic_name = input.pic_full_name.trim();
     if (input.pic_phone_number !== undefined) updatePayload.pic_phone = input.pic_phone_number.trim();
 
-    let updateQuery = (supabase as any)
-      .from("a1_customers")
-      .update(updatePayload)
-      .eq("id", customerId);
+    const ownerWhere = !userScope.isManager
+      ? buildPrismaCustomerOwnerWhere(userScope.identifiers, userScope.user.id)
+      : null;
 
-    if (!userScope.isManager) {
-      const ownerFilter = buildCustomerOwnerFilter(userScope.identifiers, userScope.user.id);
-      if (ownerFilter) updateQuery = updateQuery.or(ownerFilter);
+    try {
+      await prisma.a1_customers.updateMany({
+        where: {
+          id: customerId,
+          ...(ownerWhere ?? {}),
+        },
+        data: updatePayload,
+      });
+    } catch (error) {
+      return {
+        success: false,
+        error: isPrismaUniqueViolation(error)
+          ? "DUPLICATE_COMPANY: Nama perusahaan sudah digunakan oleh customer lain."
+          : error instanceof Error
+            ? error.message
+            : "Failed to update customer",
+      };
     }
 
-    const { error } = await updateQuery;
-
-    if (error) return { success: false, error: error.message.includes("duplicate") || (error as any).code === "23505" ? "DUPLICATE_COMPANY: Nama perusahaan sudah digunakan oleh customer lain." : error.message };
-
     return { success: true };
-  } catch (err: any) {
-    return { success: false, error: err.message };
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : "Failed to update customer" };
   }
 }
 
@@ -614,37 +693,36 @@ export async function deleteCustomer(
     if (!userScope) return { success: false, error: "No login session found. Please sign in again." };
 
     if (!userScope.isManager) {
-      const { data: existing } = await (supabase as any)
-        .from("a1_customers")
-        .select("created_by, created_by_name")
-        .eq("id", customerId)
-        .maybeSingle();
-      const ownerTokens = [existing?.created_by, existing?.created_by_name].filter(Boolean);
-      if (!existing || (ownerTokens.length > 0 && !ownerTokens.some((token: string) => userScope.identifiers.includes(token)))) {
+      const existing = await prisma.a1_customers.findUnique({
+        where: { id: customerId },
+        select: { created_by: true, created_by_name: true },
+      });
+      const ownerTokens = [existing?.created_by, existing?.created_by_name].filter((v): v is string => Boolean(v));
+      if (!existing || (ownerTokens.length > 0 && !ownerTokens.some((token) => userScope.identifiers.includes(token)))) {
         return { success: false, error: "Unauthorized: You can only delete your own customer." };
       }
     }
 
-    const now = new Date().toISOString();
+    const now = new Date();
 
-    const { error: meetingErr } = await (supabase as any)
-      .from("a1_meetings")
-      .update({ is_active: false, updated_at: now })
-      .eq("customer_id", customerId)
-      .eq("status", "scheduled")
-      .eq("is_active", true);
-    if (meetingErr) return { success: false, error: meetingErr.message };
-
-    const { error: companyErr } = await (supabase as any)
-      .from("a1_customers")
-      .update({ deleted_at: now, updated_at: now })
-      .eq("id", customerId);
-
-    if (companyErr) return { success: false, error: companyErr.message };
+    await prisma.$transaction([
+      prisma.a1_meetings.updateMany({
+        where: {
+          customer_id: customerId,
+          status: "scheduled",
+          is_active: true,
+        },
+        data: { is_active: false, updated_at: now },
+      }),
+      prisma.a1_customers.update({
+        where: { id: customerId },
+        data: { deleted_at: now, updated_at: now },
+      }),
+    ]);
 
     invalidateCompanyScope(userScope.user.id);
     return { success: true };
-  } catch (err: any) {
-    return { success: false, error: err.message };
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : "Failed to delete customer" };
   }
 }

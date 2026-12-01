@@ -1,5 +1,6 @@
 import type { User } from "@supabase/supabase-js";
 import { createAdminSupabaseClient } from "@/lib/supabase/server";
+import { prisma } from "@/lib/prisma";
 
 export interface AuthUserIdentity {
   id: string;
@@ -90,39 +91,28 @@ export async function isRegisterAccountActive(
   }
 
   // Fallback to b2_register.is_active when Auth metadata hasn't been toggled or admin client is unavailable.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const db = (admin || fallbackClient) as any;
-  if (!db) return inlineAuthFlag ?? true;
-
   try {
-    const { data: byId } = await db
-      .from("b2_register")
-      .select("id, is_active")
-      .eq("id", user.id)
-      .limit(1);
-
-    let profile = Array.isArray(byId) ? byId[0] : byId;
+    let profile = await prisma.b2_register.findUnique({
+      where: { id: user.id },
+      select: { id: true, is_active: true },
+    });
 
     const normalizedEmail = user.email?.toLowerCase().trim();
     if (!profile && normalizedEmail) {
-      const { data: byEmail } = await db
-        .from("b2_register")
-        .select("id, is_active")
-        .ilike("email", normalizedEmail)
-        .limit(1);
-      profile = Array.isArray(byEmail) ? byEmail[0] : byEmail;
+      profile = await prisma.b2_register.findFirst({
+        where: { email: { equals: normalizedEmail, mode: "insensitive" } },
+        select: { id: true, is_active: true },
+      });
     }
 
     const fullName = String(
       user.user_metadata?.full_name || user.user_metadata?.name || ""
     ).trim();
     if (!profile && fullName) {
-      const { data: byName } = await db
-        .from("b2_register")
-        .select("id, is_active")
-        .ilike("full_name", fullName)
-        .limit(1);
-      profile = Array.isArray(byName) ? byName[0] : byName;
+      profile = await prisma.b2_register.findFirst({
+        where: { full_name: { equals: fullName, mode: "insensitive" } },
+        select: { id: true, is_active: true },
+      });
     }
 
     if (profile && profile.is_active === false) {

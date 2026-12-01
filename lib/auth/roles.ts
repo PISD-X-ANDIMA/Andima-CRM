@@ -2,6 +2,7 @@ import { cache } from "react";
 import { User } from "@supabase/supabase-js";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { roleForCrmEmail } from "./crm-role-map";
+import { prisma } from "@/lib/prisma";
 
 export type CrmRole = "manager_customer_success" | "sales_executive" | "field_agent";
 
@@ -58,33 +59,25 @@ async function loadCurrentUserScope(): Promise<UserScope | null> {
   let name = String(user.user_metadata?.full_name || user.user_metadata?.name || user.email || "User").trim();
   let roleStr = String(user.app_metadata?.role || user.user_metadata?.role || "").trim();
 
-  // Check b2_register and d3_positions
+  // Check b2_register and d3_positions via Prisma (Neon)
   try {
-    let b2: any = null;
-    const { data: b2ById } = await supabase
-      .from("b2_register")
-      .select("id, full_name, position_id, email")
-      .eq("id", user.id)
-      .maybeSingle();
+    let b2 = await prisma.b2_register.findUnique({
+      where: { id: user.id },
+      select: { id: true, full_name: true, position_id: true, email: true },
+    });
 
-    if (b2ById) {
-      b2 = b2ById;
-    } else if (user.email) {
-      const { data: b2ByEmail } = await supabase
-        .from("b2_register")
-        .select("id, full_name, position_id, email")
-        .ilike("email", user.email.trim())
-        .maybeSingle();
-      if (b2ByEmail) b2 = b2ByEmail;
+    if (!b2 && user.email) {
+      b2 = await prisma.b2_register.findFirst({
+        where: { email: { equals: user.email.trim(), mode: "insensitive" } },
+        select: { id: true, full_name: true, position_id: true, email: true },
+      });
     }
 
     if (!b2 && name && name !== "User") {
-      const { data: b2ByName } = await supabase
-        .from("b2_register")
-        .select("id, full_name, position_id, email")
-        .ilike("full_name", name.trim())
-        .maybeSingle();
-      if (b2ByName) b2 = b2ByName;
+      b2 = await prisma.b2_register.findFirst({
+        where: { full_name: { equals: name.trim(), mode: "insensitive" } },
+        select: { id: true, full_name: true, position_id: true, email: true },
+      });
     }
 
     if (b2?.full_name) {
@@ -92,11 +85,10 @@ async function loadCurrentUserScope(): Promise<UserScope | null> {
     }
 
     if (b2?.position_id) {
-      const { data: pos } = await supabase
-        .from("d3_positions")
-        .select("id, code, title")
-        .eq("id", b2.position_id)
-        .maybeSingle();
+      const pos = await prisma.d3_positions.findUnique({
+        where: { id: b2.position_id },
+        select: { id: true, code: true, title: true },
+      });
 
       const resolved = resolveCrmRoleFromPosition(pos);
       if (resolved !== "no_role") {

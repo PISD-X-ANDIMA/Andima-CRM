@@ -4,6 +4,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getCurrentUserScope } from "@/lib/auth/roles";
 import { getCrmRosterEntry } from "@/lib/auth/crm-role-map";
 import { isRegisterAccountActive } from "@/lib/auth/account-status";
+import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
@@ -33,11 +34,10 @@ export async function GET(_request: NextRequest) {
       name = rosterEntry.name;
       role = rosterEntry.role;
     } else {
-      const { data: b2 } = await (supabase as any)
-        .from("b2_register")
-        .select("full_name")
-        .eq("id", user.id)
-        .maybeSingle();
+      const b2 = await prisma.b2_register.findUnique({
+        where: { id: user.id },
+        select: { full_name: true },
+      });
       if (b2?.full_name) {
         name = String(b2.full_name).trim();
       }
