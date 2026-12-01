@@ -16,6 +16,9 @@ interface NotificationItem {
   date: string | null;
   href: string;
   tone: "danger" | "warning" | "info" | "success";
+  isRead?: boolean;
+  markRead?: boolean;
+  conversationId?: string;
 }
 
 const POLL_INTERVAL_MS = 30_000;
@@ -207,6 +210,9 @@ export function HeaderNotificationBell({
                 ? `/dashboard/record-conversation?open_conv_id=${encodeURIComponent(a.conversation_id)}`
                 : "/dashboard/record-conversation",
               tone: responded ? ("success" as const) : ("warning" as const),
+              isRead: Boolean(a.is_read),
+              markRead: true,
+              conversationId: a.conversation_id,
             };
           })
         );
@@ -248,7 +254,24 @@ export function HeaderNotificationBell({
     };
   }, [isOpen, showAllModal]);
 
-  const count = items.length;
+  // Manager/field-agent items have no isRead, so they stay counted as before.
+  const count = items.filter((item) => !item.isRead).length;
+
+  const handleItemClick = (item: NotificationItem) => {
+    if (item.markRead && item.conversationId) {
+      // Optimistic: badge turun segera walau request ditutup oleh navigasi.
+      setItems((prev) =>
+        prev.map((row) => (row.id === item.id ? { ...row, isRead: true } : row))
+      );
+      void fetch("/api/record-conversation/alerts", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId: item.conversationId, is_read: true }),
+        keepalive: true,
+      }).catch(() => undefined);
+    }
+    setIsOpen(false);
+  };
 
   const labels = {
     title: isManager
@@ -336,7 +359,7 @@ export function HeaderNotificationBell({
                   <li key={item.id}>
                     <Link
                       href={item.href}
-                      onClick={() => setIsOpen(false)}
+                      onClick={() => handleItemClick(item)}
                       className="flex items-start gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50"
                     >
                       <span
@@ -434,6 +457,7 @@ export function HeaderNotificationBell({
                     type="button"
                     onClick={() => {
                       setShowAllModal(false);
+                      handleItemClick(item);
                       router.push(item.href);
                     }}
                     className="flex w-full cursor-pointer items-start gap-3 px-6 py-4 text-left transition-colors hover:bg-slate-50"

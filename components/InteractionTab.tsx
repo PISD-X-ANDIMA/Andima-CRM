@@ -7,6 +7,7 @@ import {
   ExternalLink, AlertCircle, Save, Trash2, HelpCircle,
   ShieldCheck, Lock as LockIcon, CheckCircle, XCircle
 } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
 import { useEscapeKey } from '@/lib/hooks/useEscapeKey';
 import { FigmaPagination } from '@/components/ui/FigmaPagination';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
@@ -247,6 +248,13 @@ interface InteractionTabProps {
 
 export default function InteractionTab({ currentUser }: InteractionTabProps = {}) {
   const { t, language } = useLanguage();
+  const searchParams = useSearchParams();
+  const openConvParam = searchParams.get('open_conv_id');
+  const wantsNeedAssist =
+    searchParams.get('need_assist') === 'true' ||
+    searchParams.get('need_assist') === 'yes' ||
+    searchParams.get('need_backup') === 'true' ||
+    searchParams.get('need_backup') === 'yes';
   // State nama akun aktif & role untuk PIC & Hak Akses
   const [activeUserName, setActiveUserName] = useState<string>(() => {
     if (currentUser?.name && currentUser.name.trim()) return currentUser.name.trim();
@@ -754,18 +762,14 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
     }
   }, [isCreateModalOpen, channelSelection, isLoadingCustomerMeetings, customerMeetings, linkedMeetingId, recordDate]);
 
-  // Auto-open Detail Modal if URL query param contains open_conv_id or need_assist
+  // Auto-open Detail Modal if URL query param contains open_conv_id or need_assist.
+  // Depends on searchParams so it also fires when only the query changes (same page).
   useEffect(() => {
     if (conversations.length === 0) return;
 
     try {
-      const urlParams = new URLSearchParams(window.location.search);
-      const openConvId = urlParams.get('open_conv_id');
-      const needAssistParam = urlParams.get('need_assist') || urlParams.get('need_backup');
-      const wantsNeedAssist = needAssistParam === 'true' || needAssistParam === 'yes';
-
-      if (openConvId || wantsNeedAssist) {
-        let targetItem = conversations.find(c => c.id === openConvId || c.conversation_id === openConvId);
+      if (openConvParam || wantsNeedAssist) {
+        let targetItem = conversations.find(c => c.id === openConvParam || c.conversation_id === openConvParam);
         if (!targetItem && wantsNeedAssist) {
           targetItem = conversations.find(c => c.need_assistance === true);
         }
@@ -779,7 +783,7 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
     } catch (e) {
       console.error('Error auto-opening conversation detail from URL:', e);
     }
-  }, [conversations]);
+  }, [conversations, openConvParam, wantsNeedAssist]);
 
   // Role comes from the server; localStorage is only a first-render fallback.
   useEffect(() => {
