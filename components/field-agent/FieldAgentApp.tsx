@@ -119,6 +119,7 @@ type ApiTask = {
   mawb_hawb?: string;
   location?: string;
   status?: string;
+  review_status?: string | null;
   field_status?: string;
   field_stage?: string;
   has_issue?: boolean;
@@ -193,8 +194,14 @@ function mapApiJob(task: ApiTask): Job {
       task.verification_status === "Issue Found",
   );
 
+  // Laporan yang sudah disetujui Sales (review Completed) dihitung selesai,
+  // walau dulu pernah punya kendala. Ini yang membuatnya masuk Field Reports.
+  const reviewCompleted = (task.review_status || "").trim().toUpperCase() === "COMPLETED";
+
   let currentStatus: Status | undefined = undefined;
-  if (isIssue) {
+  if (reviewCompleted) {
+    currentStatus = "Completed";
+  } else if (isIssue) {
     currentStatus = "Has Issue";
   } else if (isCompleted) {
     currentStatus = "Completed";
@@ -4888,8 +4895,9 @@ function InputMyTaskModal({
         });
       }
 
-      // 4. Update status di a3_tasks
-      await fetch("/api/feature/A3-tasks", {
+      // 4. Update status di a3_tasks.
+      // Status ini yang menentukan laporan masuk ke Field Reports, jadi jangan ditelan.
+      const taskUpdateRes = await fetch("/api/feature/A3-tasks", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -4900,9 +4908,13 @@ function InputMyTaskModal({
               ? issueNotes.trim() || "Issue reported on site"
               : undefined,
         }),
-      }).catch((err) => {
-        console.warn("A3-tasks update fallback:", err);
       });
+      if (!taskUpdateRes.ok) {
+        const errJson = await taskUpdateRes.json().catch(() => null);
+        throw new Error(
+          errJson?.error || "Failed to update task status. Report not submitted.",
+        );
+      }
 
       const newJob: Job = {
         id: createdJobNumber || "NEW",
@@ -4962,25 +4974,17 @@ function InputMyTaskModal({
 
   return (
     <>
-      <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/60 backdrop-blur-xs p-4 sm:p-6 overflow-y-auto">
-        <div
-          className={`relative w-full ${
-            step === 3
-              ? "max-w-[490px] sm:max-w-[520px]"
-              : step === 2
-                ? "max-w-[740px]"
-                : "max-w-[580px]"
-          } rounded-3xl bg-white border border-slate-200/90 p-6 sm:p-7 shadow-2xl my-6 transition-all duration-300`}
-        >
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in">
+        <div className="relative w-full max-h-[92vh] overflow-y-auto rounded-3xl bg-white border border-slate-200/90 p-5 sm:max-w-[640px] sm:p-7 shadow-2xl">
           {step === 1 ? (
-            <>
+            <div className="mx-auto w-full">
               {/* Header */}
               <div className="flex items-center justify-between pb-3.5 mb-4 border-b border-slate-100">
                 <div className="flex items-center gap-2.5">
                   <h2 className="text-[20px] leading-[30px] font-semibold tracking-tight text-slate-900">
                     Input My Task
                   </h2>
-                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                  <span className="rounded-full bg-slate-100 px-3 py-0.5 text-[11px] font-semibold text-slate-600">
                     Step 1 of 2
                   </span>
                 </div>
@@ -5478,7 +5482,7 @@ function InputMyTaskModal({
                   type="button"
                   onClick={onClose}
                   disabled={submitting}
-                  className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+                  className="rounded-xl border border-slate-200 bg-white px-6 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -5486,7 +5490,7 @@ function InputMyTaskModal({
                   type="button"
                   onClick={handleProceed}
                   disabled={submitting}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-5 py-2.5 text-[16px] leading-[20px] font-medium text-white shadow-xs transition cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-6 py-2.5 text-xs font-bold text-white shadow-xs transition cursor-pointer"
                 >
                   {submitting && (
                     <RefreshCw size={13} className="animate-spin" />
@@ -5494,7 +5498,7 @@ function InputMyTaskModal({
                   <span>Proceed to Documentation</span>
                 </button>
               </div>
-            </>
+            </div>
           ) : step === 2 ? (
             <>
               {/* Header Step 2 (Matching Image 1) */}
@@ -5504,14 +5508,14 @@ function InputMyTaskModal({
                     <h2 className="text-[20px] leading-[30px] font-semibold tracking-tight text-slate-900">
                       Input New Task
                     </h2>
-                    <span className="rounded-full bg-[#dbeafe] px-3 py-0.5 text-xs font-semibold text-blue-700">
+                    <span className="rounded-full bg-[#dbeafe] px-3 py-0.5 text-[11px] font-semibold text-blue-700">
                       Step 2 of 2
                     </span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3">
-                  <span className="text-[10px] sm:text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+                <div className="hidden items-center gap-3 sm:flex">
+                  <span className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
                     PT ANDIMA TRANSPORTINDO • C-TRACK
                   </span>
                 </div>
@@ -5520,7 +5524,7 @@ function InputMyTaskModal({
               <div className="my-3.5" />
 
               {/* Body Step 2 (Scrollable container matching Image 1) */}
-              <div className="space-y-4 max-h-[68dvh] overflow-y-auto pr-1">
+              <div className="space-y-4">
                 {/* 1. MANDATORY PHOTOS: 4 CARGO ANGLES */}
                 <div>
                   <div className="flex items-center justify-between mb-3">
@@ -5565,13 +5569,13 @@ function InputMyTaskModal({
                                     angleKey: angle.key,
                                   })
                                 }
-                                className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition shadow-xs"
+                                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition shadow-xs"
                                 title="Retake photo using camera"
                               >
                                 <Camera size={12} />
                                 <span>Retake</span>
                               </button>
-                              <label className="px-2.5 py-1.5 rounded-lg bg-white/95 hover:bg-white text-slate-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition shadow-xs">
+                              <label className="px-3 py-1.5 rounded-lg bg-white/95 hover:bg-white text-slate-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition shadow-xs">
                                 <Upload size={12} />
                                 <span>Replace</span>
                                 <input
@@ -5596,13 +5600,13 @@ function InputMyTaskModal({
                                     prev.map((f, i) => (i === idx ? null : f)),
                                   );
                                 }}
-                                className="p-1.5 rounded-lg bg-rose-600 text-white text-[11px] font-bold hover:bg-rose-700 transition cursor-pointer shadow-xs"
+                                className="p-2 rounded-lg bg-rose-600 text-white text-[11px] font-bold hover:bg-rose-700 transition cursor-pointer shadow-xs"
                                 title="Delete photo"
                               >
                                 <Trash2 size={13} />
                               </button>
                             </div>
-                            <div className="absolute bottom-1 left-2 right-2 bg-slate-900/85 backdrop-blur-xs rounded-lg px-2 py-0.5 flex items-center justify-between text-[10px] text-white">
+                            <div className="absolute bottom-1 left-2 right-2 bg-slate-900/85 backdrop-blur-xs rounded-lg px-2 py-0.5 flex items-center justify-between text-[11px] text-white">
                               <span className="truncate max-w-[130px] font-medium">
                                 {step2PhotoNames[idx]}
                               </span>
@@ -5613,7 +5617,7 @@ function InputMyTaskModal({
                             </div>
                           </div>
                         ) : (
-                          <div className="rounded-xl border-2 border-dashed border-slate-200 p-3 sm:p-3.5 text-center transition bg-slate-50/50">
+                          <div className="rounded-xl border-2 border-dashed border-slate-200 p-4 text-center transition bg-slate-50/50">
                             {uploadingAngle === idx ? (
                               <div className="py-5">
                                 <RefreshCw
@@ -5642,7 +5646,7 @@ function InputMyTaskModal({
                                         angleKey: angle.key,
                                       })
                                     }
-                                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-bold transition shadow-xs cursor-pointer"
+                                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-[11px] font-bold transition shadow-xs cursor-pointer"
                                     title="Take photo directly with camera"
                                   >
                                     <Camera size={13} />
@@ -5661,7 +5665,7 @@ function InputMyTaskModal({
 
                 {/* 2. MANDATORY DOCUMENTS */}
                 <div className="pt-2">
-                  <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-900 mb-2">
+                  <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-900 mb-3">
                     MANDATORY DOCUMENTS (PRIMARY &amp; SUPPORTING DOCUMENTS){" "}
                     <span className="text-rose-500">*</span>
                   </h3>
@@ -5690,7 +5694,7 @@ function InputMyTaskModal({
                               <span className="font-bold text-slate-800 block truncate">
                                 {primaryDoc.name}
                               </span>
-                              <span className="text-[10px] text-slate-400">
+                              <span className="text-[11px] text-slate-400">
                                 {primaryDoc.size}
                               </span>
                             </div>
@@ -5698,7 +5702,7 @@ function InputMyTaskModal({
                           <button
                             type="button"
                             onClick={() => setPrimaryDoc(null)}
-                            className="text-[10px] font-bold text-rose-600 hover:text-rose-700 shrink-0 cursor-pointer"
+                            className="text-[11px] font-bold text-rose-600 hover:text-rose-700 shrink-0 cursor-pointer"
                           >
                             Delete
                           </button>
@@ -5711,7 +5715,7 @@ function InputMyTaskModal({
                                 size={20}
                                 className="mx-auto text-blue-600 animate-spin mb-1"
                               />
-                              <span className="text-[11px] text-blue-600 font-semibold">
+                              <span className="text-xs text-blue-600 font-semibold">
                                 Uploading...
                               </span>
                             </div>
@@ -5763,7 +5767,7 @@ function InputMyTaskModal({
                               <span className="font-bold text-slate-800 block truncate">
                                 {supportingDoc.name}
                               </span>
-                              <span className="text-[10px] text-slate-400">
+                              <span className="text-[11px] text-slate-400">
                                 {supportingDoc.size}
                               </span>
                             </div>
@@ -5771,7 +5775,7 @@ function InputMyTaskModal({
                           <button
                             type="button"
                             onClick={() => setSupportingDoc(null)}
-                            className="text-[10px] font-bold text-rose-600 hover:text-rose-700 shrink-0 cursor-pointer"
+                            className="text-[11px] font-bold text-rose-600 hover:text-rose-700 shrink-0 cursor-pointer"
                           >
                             Delete
                           </button>
@@ -5784,7 +5788,7 @@ function InputMyTaskModal({
                                 size={20}
                                 className="mx-auto text-blue-600 animate-spin mb-1"
                               />
-                              <span className="text-[11px] text-blue-600 font-semibold">
+                              <span className="text-xs text-blue-600 font-semibold">
                                 Uploading...
                               </span>
                             </div>
@@ -5817,7 +5821,7 @@ function InputMyTaskModal({
 
                 {/* 3. FIELD ISSUES / PROBLEMS */}
                 <div className="pt-2">
-                  <h3 className="text-xs sm:text-sm font-bold text-slate-900 mb-2.5">
+                  <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-900 mb-3">
                     Are there any field issues / problems?{" "}
                     <span className="text-rose-500">*</span>
                   </h3>
@@ -5985,7 +5989,7 @@ function InputMyTaskModal({
                   type="button"
                   onClick={() => setStep(1)}
                   disabled={submitting}
-                  className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+                  className="rounded-xl border border-slate-200 bg-white px-6 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
                 >
                   Back
                 </button>
@@ -6004,7 +6008,7 @@ function InputMyTaskModal({
             </>
           ) : (
             /* Step 3: Success Indicator matching Image 2 */
-            <div className="space-y-4 animate-in fade-in zoom-in-95 duration-200">
+            <div className="space-y-4 animate-in fade-in zoom-in-95 duration-200 mx-auto max-w-[520px]">
               {/* Header matching Image 2 */}
               <div className="flex items-center gap-3 pb-3.5 border-b border-slate-100">
                 <div className="w-8 h-8 rounded-full bg-[#dcfce7] border border-[#86efac] flex items-center justify-center text-[#16a34a] shrink-0">

@@ -534,8 +534,46 @@ export async function PATCH(request: NextRequest) {
       });
     }
 
+    const rawStatus = String(body.status || "").trim().toUpperCase();
+    const status = rawStatus === "HAS_ISSUE" ? "Has Issue" : rawStatus === "COMPLETED" ? "Completed" : null;
+    if (!status) throw new A3HttpError(400, "status must be COMPLETED or HAS_ISSUE.");
+
+    const issueDescription =
+      typeof body.issueDescription === "string" && body.issueDescription.trim()
+        ? body.issueDescription.trim()
+        : null;
+
     const task = await findTaskByJobNumber(db, jobNumber);
-    if (!task) throw new A3HttpError(404, "Task not found.");
+
+    // Job bisa belum punya baris a3_tasks (belum pernah di-CLAIM). Laporan tetap harus tersimpan.
+    if (!task) {
+      const { data: corpJob } = await db
+        .from("corp_jobs")
+        .select("id, customer_id")
+        .eq("job_number", jobNumber)
+        .maybeSingle();
+      if (!corpJob) throw new A3HttpError(404, "Job not found.");
+      await assertJobBelongsToSupervisor(db, agentId, corpJob);
+
+      const insert: Record<string, unknown> = {
+        job_id: corpJob.id,
+        field_agent_id: agentId,
+        status,
+        updated_at: new Date().toISOString(),
+      };
+      if (status === "Completed") insert.completed_at = new Date().toISOString();
+      if (issueDescription) insert.issue_description = issueDescription;
+
+      const { data: created, error: insertError } = await db
+        .from("a3_tasks")
+        .insert(insert)
+        .select("id, status, issue_description, completed_at, updated_at")
+        .single();
+      if (insertError) throw insertError;
+
+      return NextResponse.json({ success: true, data: created });
+    }
+
     if (task.field_agent_id && task.field_agent_id !== agentId) {
       throw new A3HttpError(403, "This task belongs to another field agent.");
     }
@@ -548,18 +586,14 @@ export async function PATCH(request: NextRequest) {
       await assertJobBelongsToSupervisor(db, agentId, taskJob);
     }
 
-    const rawStatus = String(body.status || "").trim().toUpperCase();
-    const status = rawStatus === "HAS_ISSUE" ? "Has Issue" : rawStatus === "COMPLETED" ? "Completed" : null;
-    if (!status) throw new A3HttpError(400, "status must be COMPLETED or HAS_ISSUE.");
-
     const update: Record<string, unknown> = {
       status,
       field_agent_id: task.field_agent_id || agentId,
       updated_at: new Date().toISOString(),
     };
     if (status === "Completed") update.completed_at = new Date().toISOString();
-    if (status === "Has Issue" && typeof body.issueDescription === "string" && body.issueDescription.trim()) {
-      update.issue_description = body.issueDescription.trim();
+    if (status === "Has Issue" && issueDescription) {
+      update.issue_description = issueDescription;
     }
 
     const { data, error } = await db
