@@ -34,7 +34,7 @@ interface OverviewData {
 }
 
 export function ManagerCustomerSuccessDashboard() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const router = useRouter();
   const { setSelectedExecutive } = useManagerFilter();
 
@@ -255,7 +255,7 @@ export function ManagerCustomerSuccessDashboard() {
                         {issue.company_name}
                       </h3>
                       <span className="shrink-0 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-600">
-                        {issue.badge}
+                        {language === "id" ? "Butuh Bantuan" : issue.badge}
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-slate-500">
