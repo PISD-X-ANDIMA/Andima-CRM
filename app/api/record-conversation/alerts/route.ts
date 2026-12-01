@@ -175,6 +175,7 @@ export async function GET(request: NextRequest) {
       ])
     );
 
+    // Semua alert dikembalikan; bell yang memisahkan yang sudah/belum dibaca.
     const items = conversations.map((conv) => {
       const alert = alertByConv.get(conv.id);
       const salesInfo = conv.created_by ? empMap.get(conv.created_by) : undefined;
@@ -346,22 +347,42 @@ export async function PATCH(request: NextRequest) {
       where: readWhere,
       select: { id: true, conversation: { select: { customer_id: true } } },
     });
-    if (!alert) {
-      return NextResponse.json({ success: false, error: 'Alert not found' }, { status: 404 });
-    }
-    if (!scope.isManager) {
+
+    const readValue = Boolean(body.is_read);
+    const assertScope = async (customerId: string | null | undefined) => {
+      if (scope.isManager) return true;
       const companyScope = await getCompanyScope();
       const allowed = companyScope?.companyIds || [];
-      const customerId = alert.conversation?.customer_id;
-      if (!customerId || !allowed.includes(customerId)) {
+      return Boolean(customerId && allowed.includes(customerId));
+    };
+
+    if (alert) {
+      if (!(await assertScope(alert.conversation?.customer_id))) {
         return NextResponse.json({ success: false, error: 'Alert not found' }, { status: 404 });
       }
+      await prisma.a2_conversation_alerts.update({
+        where: { id: alert.id },
+        data: { is_read: readValue },
+      });
+      return NextResponse.json({ success: true, data: { id: alert.id, is_read: readValue } });
     }
-    await prisma.a2_conversation_alerts.update({
-      where: { id: alert.id },
-      data: { is_read: Boolean(body.is_read) },
+
+    // Percakapan need-assist lama bisa belum punya baris alert. Buat saat ditandai dibaca.
+    if (!body.conversationId || !readValue) {
+      return NextResponse.json({ success: false, error: 'Alert not found' }, { status: 404 });
+    }
+    const conversation = await prisma.a2_record_conversations.findUnique({
+      where: { id: body.conversationId },
+      select: { customer_id: true },
     });
-    return NextResponse.json({ success: true, data: { id: alert.id, is_read: Boolean(body.is_read) } });
+    if (!conversation || !(await assertScope(conversation.customer_id))) {
+      return NextResponse.json({ success: false, error: 'Alert not found' }, { status: 404 });
+    }
+    const created = await prisma.a2_conversation_alerts.create({
+      data: { conversation_id: body.conversationId, is_read: true },
+      select: { id: true },
+    });
+    return NextResponse.json({ success: true, data: { id: created.id, is_read: true } });
   }
 
   if (!scope.isManager) {

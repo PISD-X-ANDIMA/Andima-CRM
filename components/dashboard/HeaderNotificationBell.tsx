@@ -254,12 +254,12 @@ export function HeaderNotificationBell({
     };
   }, [isOpen, showAllModal]);
 
-  // Manager/field-agent items have no isRead, so they stay counted as before.
+  // Badge hanya menghitung yang belum dibaca. Item manager/field agent tidak punya isRead.
   const count = items.filter((item) => !item.isRead).length;
 
   const handleItemClick = (item: NotificationItem) => {
     if (item.markRead && item.conversationId) {
-      // Optimistic: badge turun segera walau request ditutup oleh navigasi.
+      // Optimistic: pindah ke bagian "sudah dibaca" dan badge turun seketika.
       setItems((prev) =>
         prev.map((row) => (row.id === item.id ? { ...row, isRead: true } : row))
       );
@@ -297,9 +297,76 @@ export function HeaderNotificationBell({
         : "No new notifications right now.",
     viewAll: lang === "ID" ? "Lihat semua" : "View all",
     close: lang === "ID" ? "Tutup" : "Close",
+    unread: lang === "ID" ? "Belum dibaca" : "Unread",
+    read: lang === "ID" ? "Sudah dibaca" : "Read",
   };
 
-  const previewItems = items.slice(0, 5);
+  const unreadItems = items.filter((item) => !item.isRead);
+  const readItems = items.filter((item) => item.isRead);
+  const previewUnread = unreadItems.slice(0, 5);
+  const previewRead = readItems.slice(0, Math.max(0, 5 - previewUnread.length));
+  const showGroupHeaders = readItems.length > 0;
+
+  const renderModalItem = (item: NotificationItem) => (
+    <button
+      key={item.id}
+      type="button"
+      onClick={() => {
+        setShowAllModal(false);
+        handleItemClick(item);
+        router.push(item.href);
+      }}
+      className={`flex w-full cursor-pointer items-start gap-3 px-6 py-4 text-left transition-colors hover:bg-slate-50 ${
+        item.isRead ? "opacity-60" : ""
+      }`}
+    >
+      <span
+        className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full ${
+          item.tone === "danger"
+            ? "bg-red-50 text-red-600"
+            : item.tone === "success"
+              ? "bg-emerald-50 text-emerald-600"
+              : item.tone === "info"
+                ? "bg-blue-50 text-blue-600"
+                : "bg-amber-50 text-amber-600"
+        }`}
+      >
+        {item.tone === "danger" ? (
+          <AlertTriangle size={15} />
+        ) : item.tone === "success" ? (
+          <CheckCircle2 size={15} />
+        ) : (
+          <Clock size={15} />
+        )}
+      </span>
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-bold text-slate-900">{item.title}</p>
+          <div className="flex items-center gap-2">
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                item.tone === "danger"
+                  ? "bg-red-50 text-red-700 border border-red-200"
+                  : item.tone === "success"
+                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    : item.tone === "info"
+                      ? "bg-blue-50 text-blue-700 border border-blue-200"
+                      : "bg-amber-50 text-amber-700 border border-amber-200"
+              }`}
+            >
+              {translateStatus(item.status, lang)}
+            </span>
+            <span className="text-[11px] font-medium text-slate-400">
+              {formatDate(item.date, lang)}
+            </span>
+          </div>
+        </div>
+        <p className="text-xs leading-relaxed text-slate-600">
+          {lang === "ID" ? item.subtitleId : item.subtitleEn}
+        </p>
+      </div>
+    </button>
+  );
 
   return (
     <>
@@ -348,19 +415,71 @@ export function HeaderNotificationBell({
                   {labels.retry}
                 </button>
               </div>
-            ) : previewItems.length === 0 ? (
+            ) : items.length === 0 ? (
               <div className="flex flex-col items-center gap-1.5 px-4 py-6 text-center">
                 <CheckCircle2 size={20} className="text-emerald-500" />
                 <p className="text-xs text-slate-500">{labels.empty}</p>
               </div>
             ) : (
               <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto">
-                {previewItems.map((item) => (
+                {showGroupHeaders && previewUnread.length > 0 && (
+                  <li className="bg-slate-50/80 px-4 py-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                    {labels.unread} ({unreadItems.length})
+                  </li>
+                )}
+                {previewUnread.map((item) => (
                   <li key={item.id}>
                     <Link
                       href={item.href}
                       onClick={() => handleItemClick(item)}
                       className="flex items-start gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50"
+                    >
+                      <span
+                        className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full ${
+                          item.tone === "danger"
+                            ? "bg-red-50 text-red-600"
+                            : item.tone === "success"
+                              ? "bg-emerald-50 text-emerald-600"
+                              : item.tone === "info"
+                                ? "bg-blue-50 text-blue-600"
+                                : "bg-amber-50 text-amber-600"
+                        }`}
+                      >
+                        {item.tone === "danger" ? (
+                          <AlertTriangle size={13} />
+                        ) : item.tone === "success" ? (
+                          <CheckCircle2 size={13} />
+                        ) : (
+                          <Clock size={13} />
+                        )}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="truncate text-xs font-semibold text-slate-800">
+                            {item.title}
+                          </p>
+                          <span className="shrink-0 text-[10px] font-medium text-slate-400">
+                            {formatDate(item.date, lang)}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-500">
+                          {lang === "ID" ? item.subtitleId : item.subtitleEn}
+                        </p>
+                      </div>
+                    </Link>
+                  </li>
+                ))}
+                {previewRead.length > 0 && (
+                  <li className="bg-slate-50/80 px-4 py-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                    {labels.read} ({readItems.length})
+                  </li>
+                )}
+                {previewRead.map((item) => (
+                  <li key={item.id}>
+                    <Link
+                      href={item.href}
+                      onClick={() => handleItemClick(item)}
+                      className="flex items-start gap-2.5 px-4 py-3 opacity-60 transition-colors hover:bg-slate-50"
                     >
                       <span
                         className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full ${
@@ -451,66 +570,20 @@ export function HeaderNotificationBell({
                   </p>
                 </div>
               ) : (
-                items.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setShowAllModal(false);
-                      handleItemClick(item);
-                      router.push(item.href);
-                    }}
-                    className="flex w-full cursor-pointer items-start gap-3 px-6 py-4 text-left transition-colors hover:bg-slate-50"
-                  >
-                    <span
-                      className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full ${
-                        item.tone === "danger"
-                          ? "bg-red-50 text-red-600"
-                          : item.tone === "success"
-                            ? "bg-emerald-50 text-emerald-600"
-                            : item.tone === "info"
-                              ? "bg-blue-50 text-blue-600"
-                              : "bg-amber-50 text-amber-600"
-                      }`}
-                    >
-                      {item.tone === "danger" ? (
-                        <AlertTriangle size={15} />
-                      ) : item.tone === "success" ? (
-                        <CheckCircle2 size={15} />
-                      ) : (
-                        <Clock size={15} />
-                      )}
-                    </span>
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-xs font-bold text-slate-900">
-                          {item.title}
-                        </p>
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                              item.tone === "danger"
-                                ? "bg-red-50 text-red-700 border border-red-200"
-                                : item.tone === "success"
-                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                  : item.tone === "info"
-                                    ? "bg-blue-50 text-blue-700 border border-blue-200"
-                                    : "bg-amber-50 text-amber-700 border border-amber-200"
-                            }`}
-                          >
-                            {translateStatus(item.status, lang)}
-                          </span>
-                          <span className="text-[11px] font-medium text-slate-400">
-                            {formatDate(item.date, lang)}
-                          </span>
-                        </div>
-                      </div>
-                      <p className="text-xs leading-relaxed text-slate-600">
-                        {lang === "ID" ? item.subtitleId : item.subtitleEn}
-                      </p>
+                <>
+                  {showGroupHeaders && unreadItems.length > 0 && (
+                    <div className="bg-slate-50/80 px-6 py-2 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                      {labels.unread} ({unreadItems.length})
                     </div>
-                  </button>
-                ))
+                  )}
+                  {unreadItems.map(renderModalItem)}
+                  {readItems.length > 0 && (
+                    <div className="bg-slate-50/80 px-6 py-2 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                      {labels.read} ({readItems.length})
+                    </div>
+                  )}
+                  {readItems.map(renderModalItem)}
+                </>
               )}
             </div>
 
