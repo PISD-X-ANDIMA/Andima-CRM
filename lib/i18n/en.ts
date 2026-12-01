@@ -287,7 +287,7 @@ export const en = {
   },
   // Record Conversation (Squad A2)
   recordConversation: {
-    title: "Record Customer Conversation",
+    title: "Record Conversation",
     subtitle: "Manage and view notes, meeting logs, and WhatsApp conversation history.",
     searchPlaceholder: "Search by Company, Summary...",
     channelTypeLabel: "Channel Type",
@@ -337,7 +337,7 @@ export const en = {
     previousAwaitingBadge: "Previous: Awaiting Response",
     managerNotesLabel: "MANAGER NOTES & INSTRUCTIONS",
     respondedByLabel: "Responded by:",
-    modalCreateTitle: "Record Customer Conversation",
+    modalCreateTitle: "Record Conversation",
     modalCreateSubtitle: "Log WhatsApp threads or meeting documents and declare assistance requirement.",
     selectCustomerLabel: "Select Customer",
     searchCustomerPlaceholder: "Search customer / company...",
@@ -371,6 +371,10 @@ export const en = {
     autoSyncedFooter: "Auto-synced with C-Track Timeline",
     saveRecordBtn: "Save Record",
     downloadFileBtn: "Download File",
+    uploadingFiles: "Uploading attachment...",
+    summaryRequiredError: "Text Summary is required.",
+    summaryMaxWordsError: "Maximum of {maxWords} words reached. Cannot add more words.",
+    summaryMaxWordCharsError: "A single word has reached the {maxChars}-character limit. Press space to continue to a new word.",
   },
   // Monitoring Task of Field Agent (Squad A2)
   taskFieldAgent: {

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, FormEvent, ChangeEvent } from 'react';
 import Link from 'next/link';
 import { hasSupabaseConfig, supabase } from '@/lib/supabaseClient';
+import { getCrmRosterEntry } from '@/lib/auth/crm-role-map';
 
 export default function LoginPage() {
   const [email, setEmail] = useState<string>('');
@@ -20,11 +21,27 @@ export default function LoginPage() {
   const [emailError, setEmailError] = useState<string>('');
   const [passwordError, setPasswordError] = useState<string>('');
 
-  // Automatically clear invalid refresh tokens if previous session expired
+  // Automatically clear invalid refresh tokens or inactive sessions on load
   useEffect(() => {
     if (!hasSupabaseConfig) return;
     let active = true;
     void (async () => {
+      const searchParams = new URLSearchParams(window.location.search);
+      const isInactiveRedirect = searchParams.get('inactive') === '1';
+      if (isInactiveRedirect) {
+        await supabase.auth.signOut({ scope: 'local' });
+        try {
+          localStorage.removeItem('andima_user');
+        } catch {
+          // Ignore storage error
+        }
+        if (active) {
+          setExistingSessionEmail(null);
+          setErrorMessage('Your account is currently inactive. Please contact your Sales Executive or Manager.');
+        }
+        return;
+      }
+
       const { data: { user }, error } = await supabase.auth.getUser();
       if (!active) return;
 
@@ -38,7 +55,30 @@ export default function LoginPage() {
         return;
       }
 
-      if (user) setExistingSessionEmail(user.email ?? null);
+      if (user) {
+        try {
+          const res = await fetch('/api/v1/account-status/me', { cache: 'no-store' });
+          if (res.ok) {
+            const statusJson = await res.json();
+            if (statusJson?.is_active === false) {
+              await supabase.auth.signOut({ scope: 'local' });
+              try {
+                localStorage.removeItem('andima_user');
+              } catch {
+                // Ignore storage error
+              }
+              if (active) {
+                setExistingSessionEmail(null);
+                setErrorMessage('Your account is currently inactive. Please contact your Sales Executive or Manager.');
+              }
+              return;
+            }
+          }
+        } catch {
+          // Ignore status probe error
+        }
+        if (active) setExistingSessionEmail(user.email ?? null);
+      }
     })();
     return () => { active = false; };
   }, []);
@@ -139,6 +179,12 @@ export default function LoginPage() {
         const normalizedMessage = error.message.toLowerCase();
         if (normalizedMessage.includes('invalid login credentials')) {
           handleFailedAttempt('Email or password is incorrect.');
+        } else if (
+          normalizedMessage.includes('banned') ||
+          normalizedMessage.includes('inactive') ||
+          normalizedMessage.includes('disabled')
+        ) {
+          setErrorMessage('Your account is currently inactive. Please contact your Sales Executive or Manager.');
         } else if (normalizedMessage.includes('email not confirmed')) {
           setErrorMessage('Your email has not been confirmed. Confirm it using the link sent to your inbox.');
         } else {
@@ -156,12 +202,13 @@ export default function LoginPage() {
       let positionName = '';
       let targetDashboard = '/dashboard';
 
+      let profileIsActive = true;
       try {
         let profile: any = null;
         if (authData?.user?.id) {
           const { data: profileById } = await supabase
             .from('b2_register')
-            .select('id, full_name, employment_status, position_id, departement_id, email')
+            .select('id, full_name, employment_status, position_id, departement_id, email, is_active')
             .eq('id', authData.user.id)
             .maybeSingle();
           profile = profileById;
@@ -171,10 +218,14 @@ export default function LoginPage() {
         if (!profile && normalizedEmail) {
           const { data: profileByEmail } = await supabase
             .from('b2_register')
-            .select('id, full_name, employment_status, position_id, departement_id, email')
+            .select('id, full_name, employment_status, position_id, departement_id, email, is_active')
             .ilike('email', normalizedEmail)
             .maybeSingle();
           profile = profileByEmail;
+        }
+
+        if (profile && profile.is_active === false) {
+          profileIsActive = false;
         }
 
         if (profile) {
@@ -225,6 +276,44 @@ export default function LoginPage() {
         }
       } catch (fetchErr) {
         console.warn('Profile fetch warning:', fetchErr);
+      }
+
+      // Override with authoritative CRM spreadsheet roster when matched
+      const rosterEntry = getCrmRosterEntry(authData?.user?.email || email);
+      if (rosterEntry) {
+        displayName = rosterEntry.name;
+        displayRole = rosterEntry.positionTitle;
+        targetDashboard =
+          rosterEntry.role === 'manager_customer_success'
+            ? '/dashboard/manager-customer-success'
+            : rosterEntry.role === 'field_agent'
+              ? '/dashboard/field-agent'
+              : '/dashboard/sales-executive';
+      }
+
+      let isAccountActive = profileIsActive;
+      try {
+        const statusRes = await fetch('/api/v1/account-status/me', { cache: 'no-store' });
+        if (statusRes.ok) {
+          const statusJson = await statusRes.json();
+          if (typeof statusJson?.is_active === 'boolean') {
+            isAccountActive = statusJson.is_active;
+          }
+        }
+      } catch {
+        // Fallback to profileIsActive and server-side layout guards
+      }
+
+      if (!isAccountActive) {
+        await supabase.auth.signOut({ scope: 'local' });
+        try {
+          localStorage.removeItem('andima_user');
+        } catch {
+          // Ignore storage error
+        }
+        setErrorMessage('Your account is currently inactive. Please contact your Sales Executive or Manager.');
+        setIsSigningIn(false);
+        return;
       }
 
       // Simpan data user ke localStorage

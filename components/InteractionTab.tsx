@@ -1925,7 +1925,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
             {/* Header with Title & Subtitle */}
             <div className="px-7 pt-6 pb-4 border-b border-slate-200/90 bg-white shrink-0">
               <h3 className="text-xl font-bold text-[#0f172a] tracking-tight">
-                {t('recordConversation.modalCreateTitle', 'Record Customer Conversation')}
+                {t('recordConversation.modalCreateTitle', 'Record Conversation')}
               </h3>
               <p className="text-xs text-slate-500 font-normal mt-1">
                 {t('recordConversation.modalCreateSubtitle', 'Log WhatsApp threads or meeting documents and declare assistance requirement.')}
@@ -2142,11 +2142,19 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                     const lastWord = words[words.length - 1] || '';
 
                     if (!finalVal.trim()) {
-                      setSummaryError('Text Summary belum diisi.');
+                      setSummaryError(t('recordConversation.summaryRequiredError', 'Text Summary is required.'));
                     } else if (count >= MAX_SUMMARY_WORDS) {
-                      setSummaryError(`Telah mencapai batas maksimal ${MAX_SUMMARY_WORDS} kata. Tidak dapat menambahkan kata lagi.`);
+                      setSummaryError(
+                        t('recordConversation.summaryMaxWordsError', `Maximum of ${MAX_SUMMARY_WORDS} words reached. Cannot add more words.`, {
+                          maxWords: MAX_SUMMARY_WORDS,
+                        })
+                      );
                     } else if (!finalVal.endsWith(' ') && !finalVal.endsWith('\n') && lastWord.length >= MAX_WORD_CHARS) {
-                      setSummaryError(`Satu kata telah mencapai batas ${MAX_WORD_CHARS} karakter. Tekan spasi untuk lanjut ke kata baru.`);
+                      setSummaryError(
+                        t('recordConversation.summaryMaxWordCharsError', `A single word has reached the ${MAX_WORD_CHARS}-character limit. Press space to continue to a new word.`, {
+                          maxChars: MAX_WORD_CHARS,
+                        })
+                      );
                     } else {
                       setSummaryError(null);
                     }

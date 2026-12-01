@@ -2,6 +2,7 @@ import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getCurrentUserScope } from "@/lib/auth/roles";
+import { isRegisterAccountActive } from "@/lib/auth/account-status";
 import { canAccessPath, roleHome } from "@/lib/auth/route-access";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -22,6 +23,9 @@ export default async function DashboardLayout({ children }: { children: ReactNod
 
   const scope = await getCurrentUserScope(supabase);
   if (!scope) redirect("/login");
+
+  const isActive = await isRegisterAccountActive(user, supabase);
+  if (!isActive) redirect("/login?inactive=1");
 
   const pathname = (await headers()).get("x-pathname");
   if (pathname && !canAccessPath(scope.role, pathname)) {
