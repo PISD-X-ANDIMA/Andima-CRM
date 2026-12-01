@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { CustomerListItem } from "@/types/customer";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
+import { TableHeaderSkeleton } from "@/components/ui/Skeleton";
 
 interface Props {
   customers: CustomerListItem[];
@@ -93,36 +94,7 @@ export function CustomerTable({
         {/* Desktop Skeleton Table */}
         <div aria-label="Loading company list" aria-busy="true" className="hidden md:block overflow-x-auto rounded-xl border border-slate-200/90 bg-white shadow-xs">
           <table className="w-full min-w-[1120px] table-fixed text-left">
-            <thead className="bg-[#edf4f8] text-slate-700">
-              <tr>
-                {(isManager
-                  ? [
-                      t("dashboard.company", "Company"),
-                      t("customer.companyCode", "Company Code"),
-                      t("nav.salesExecutive", "Sales Executive"),
-                      t("common.address", "Address"),
-                      t("dashboard.pic", "PIC"),
-                      t("dashboard.picNumber", "PIC Number"),
-                      t("common.meetingSchedule", "Meeting Schedule"),
-                      t("common.details", "Details"),
-                    ]
-                  : [
-                      t("dashboard.company", "Company"),
-                      t("customer.companyCode", "Company Code"),
-                      t("common.address", "Address"),
-                      t("dashboard.pic", "PIC"),
-                      t("dashboard.picNumber", "PIC Number"),
-                      t("common.meetingSchedule", "Meeting Schedule"),
-                      t("common.viewTask", "View Task"),
-                      t("common.action", "Action"),
-                    ]
-                ).map((heading) => (
-                  <th key={heading} className="px-4 py-4 text-sm font-semibold">
-                    {heading}
-                  </th>
-                ))}
-              </tr>
-            </thead>
+            <TableHeaderSkeleton columns={colCount} />
             <tbody>
               {Array.from({ length: 5 }, (_, row) => (
                 <tr key={row} className="border-t border-slate-100">

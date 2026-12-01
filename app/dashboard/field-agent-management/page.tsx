@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Check, ChevronDown, Lock, Search, SquarePen } from "lucide-react";
-import { PageHeaderSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
+import { PageHeaderSkeleton, PaginationSkeleton, TableHeaderSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { FigmaPagination } from "@/components/ui/FigmaPagination";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 
@@ -256,28 +256,32 @@ export default function FieldAgentManagementPage() {
       <div className="bg-[#F5F7FF] rounded-2xl border border-slate-200/80 shadow-xs">
         <div className="overflow-x-auto rounded-t-2xl">
           <table className="w-full min-w-[800px] border-collapse text-center">
-            <thead className="bg-[#F5F7FF] border-b border-slate-200/80">
-              <tr>
-                <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[16%] first:rounded-tl-2xl">
-                  {t("fieldAgentManagement.colAgentId")}
-                </th>
-                <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[22%]">
-                  {t("fieldAgentManagement.colFieldAgent")}
-                </th>
-                <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[24%]">
-                  {t("fieldAgentManagement.colEmail")}
-                </th>
-                <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[14%]">
-                  {t("fieldAgentManagement.colRole")}
-                </th>
-                <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[12%]">
-                  {t("fieldAgentManagement.colStatus")}
-                </th>
-                <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[12%] last:rounded-tr-2xl">
-                  {t("fieldAgentManagement.colAction")}
-                </th>
-              </tr>
-            </thead>
+            {isLoading ? (
+              <TableHeaderSkeleton columns={6} />
+            ) : (
+              <thead className="bg-[#F5F7FF] border-b border-slate-200/80">
+                <tr>
+                  <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[16%] first:rounded-tl-2xl">
+                    {t("fieldAgentManagement.colAgentId")}
+                  </th>
+                  <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[22%]">
+                    {t("fieldAgentManagement.colFieldAgent")}
+                  </th>
+                  <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[24%]">
+                    {t("fieldAgentManagement.colEmail")}
+                  </th>
+                  <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[14%]">
+                    {t("fieldAgentManagement.colRole")}
+                  </th>
+                  <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[12%]">
+                    {t("fieldAgentManagement.colStatus")}
+                  </th>
+                  <th className="py-4 px-6 text-sm font-bold text-slate-800 text-center tracking-normal w-[12%] last:rounded-tr-2xl">
+                    {t("fieldAgentManagement.colAction")}
+                  </th>
+                </tr>
+              </thead>
+            )}
             <tbody className="divide-y divide-slate-100 bg-white">
               {isLoading ? (
                 <TableSkeleton rows={5} columns={6} />
@@ -351,18 +355,22 @@ export default function FieldAgentManagementPage() {
 
         {/* DYNAMIC PAGINATION FOOTER */}
         <div className="py-3 px-6 bg-white border-t border-slate-100 rounded-b-2xl">
-          <FigmaPagination
-            total={filteredAccounts.length}
-            page={validPage}
-            perPage={perPage}
-            onPageChange={setPage}
-            onPerPageChange={(newPerPage) => {
-              setPerPage(newPerPage);
-              setPage(1);
-            }}
-            itemLabel={t("fieldAgentManagement.accountsLabel")}
-            className="pt-0!"
-          />
+          {isLoading ? (
+            <PaginationSkeleton />
+          ) : (
+            <FigmaPagination
+              total={filteredAccounts.length}
+              page={validPage}
+              perPage={perPage}
+              onPageChange={setPage}
+              onPerPageChange={(newPerPage) => {
+                setPerPage(newPerPage);
+                setPage(1);
+              }}
+              itemLabel={t("fieldAgentManagement.accountsLabel")}
+              className="pt-0!"
+            />
+          )}
         </div>
       </div>
 
