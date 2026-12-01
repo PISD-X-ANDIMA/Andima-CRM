@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Bell, CheckCircle2, Clock } from "lucide-react";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { useLanguage } from "@/lib/useLanguage";
+import { useLanguage } from "@/lib/i18n/LanguageContext";
 
 interface NotificationItem {
   id: string;
@@ -36,6 +36,8 @@ function translateStatus(status: string, lang: "EN" | "ID"): string {
   const key = status.trim().toLowerCase();
   if (key === "has issue") return "Bermasalah";
   if (key === "available") return "Tersedia";
+  if (key === "assigned") return "Ditugaskan";
+  if (key === "unassigned") return "Belum Ditugaskan";
   if (key === "in progress") return "Diproses";
   if (key === "pending") return "Menunggu";
   if (key === "completed") return "Selesai";
@@ -50,7 +52,8 @@ export function HeaderNotificationBell({
   isManager?: boolean;
   userRole?: string;
 }) {
-  const { lang } = useLanguage();
+  const { language } = useLanguage();
+  const lang: "EN" | "ID" = language === "id" ? "ID" : "EN";
   const router = useRouter();
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [isOpen, setIsOpen] = useState(false);
@@ -169,28 +172,34 @@ export function HeaderNotificationBell({
       }
 
       // Sales Executive or general CRM role
-      const res = await fetch("/api/record-conversation/worksheets?page=1&limit=50", {
-        cache: "no-store",
-      });
+      const res = await fetch("/api/record-conversation/tasks", { cache: "no-store" });
       const json = await res.json();
       if (res.ok && json?.success) {
         const rows = Array.isArray(json.data) ? json.data : [];
-        const actionable = rows.filter((r: any) => r.status !== "Completed");
+        // Hanya task yang masih butuh perhatian: sembunyikan yang sudah Completed/Archived.
+        const actionable = rows.filter(
+          (r: any) =>
+            r.review_status !== "Completed" && r.review_status !== "Archived"
+        );
         setItems(
           actionable.map((w: any) => {
-            const sub =
-              w.issue_description ||
-              w.task_title ||
-              `${w.origin || "-"} → ${w.destination || "-"}`;
+            const status = w.status || "Assigned";
+            const agent = w.field_agent_name ? ` · ${w.field_agent_name}` : "";
+            const subEn = w.issue_note || `${translateStatus(status, "EN")}${agent}`;
+            const subId = w.issue_note || `${translateStatus(status, "ID")}${agent}`;
+            const taskId = String(w.id).replace(/^tsk-/, "");
+            const params = new URLSearchParams();
+            if (w.customer_id) params.set("company_id", w.customer_id);
+            if (taskId) params.set("task_id", taskId);
             return {
               id: String(w.id),
-              title: `${w.job_number || w.transaction_number || "Worksheet"} · ${w.customer_name || w.customer || "-"}`,
-              subtitleEn: sub,
-              subtitleId: sub,
-              status: w.status || "Pending",
+              title: `${w.job_number || "Worksheet"} · ${w.customer_name || "-"}`,
+              subtitleEn: subEn,
+              subtitleId: subId,
+              status,
               date: w.updated_at || w.created_at || null,
-              href: "/dashboard/task-of-field-agent",
-              tone: w.status === "Has Issue" ? ("danger" as const) : ("warning" as const),
+              href: `/dashboard/task-of-field-agent${params.size > 0 ? `?${params.toString()}` : ""}`,
+              tone: w.has_issue ? ("danger" as const) : ("warning" as const),
             };
           })
         );

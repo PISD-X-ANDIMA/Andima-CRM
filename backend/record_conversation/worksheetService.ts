@@ -304,6 +304,8 @@ export async function getFieldAgentTasks(
           notes_timestamp: toIsoString(latestNote?.created_at) || undefined,
           notes_author: latestNote?.sales_id ? userMap.get(latestNote.sales_id) || 'Sales Executive' : 'Sales Executive',
           notes_role: 'Sales Executive',
+          created_at: t.created_at || undefined,
+          updated_at: t.updated_at || t.created_at || undefined,
         };
       }) as any;
   } catch (err) {
