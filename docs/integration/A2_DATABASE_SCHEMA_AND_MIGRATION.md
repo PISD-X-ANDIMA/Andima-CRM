@@ -424,4 +424,11 @@ Ditulis ke database oleh `PATCH /api/record-conversation/alerts`:
 - Sales: `is_read` saja, dibatasi ke alert pada company miliknya. Kalau percakapan need-assist lama belum punya baris alert, PATCH membuat baris alert baru dengan `is_read = true` agar status baca tersimpan.
 - Sebelum perbaikan, `manager_notes` hanya divalidasi lalu dibuang dan PATCH `is_read` tidak menulis apa pun.
 
+Penyimpanan di Neon:
+
+- Kolom `a2_conversation_alerts.is_read` sudah ada di Neon. Tidak perlu migration baru.
+- Migration `supabase/migrations/202612020001_a2_full_schema_neon.sql` sudah memuat kolom itu beserta default `false`.
+- Semua status baca ditulis lewat Prisma ke Neon (`NEON_DATABASE_URL`), bukan ke Supabase.
+- Supabase tidak dipakai lagi untuk tabel A2, jadi status baca tidak akan terbelah antar database.
+
 Status data Neon saat catatan ini dibuat: 17 percakapan `need_assist`, 3 di antaranya belum punya baris alert, 9 alert berstatus sudah dibaca.
