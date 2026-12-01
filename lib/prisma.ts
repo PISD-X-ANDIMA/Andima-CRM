@@ -26,18 +26,16 @@ function createPrismaClient(): PrismaClient {
   });
 }
 
-function getPrismaClient(): PrismaClient {
+function getPrisma(): PrismaClient {
   if (!globalForPrisma.prisma) {
     globalForPrisma.prisma = createPrismaClient();
   }
   return globalForPrisma.prisma;
 }
 
-// Lazy proxy agar import @/lib/prisma saat `next build` tidak langsung melempar error
-// bila NEON_DATABASE_URL hanya tersedia saat runtime.
-export const prisma = new Proxy({} as PrismaClient, {
+export const prisma: PrismaClient = new Proxy({} as PrismaClient, {
   get(_target, prop, receiver) {
-    const client = getPrismaClient();
+    const client = getPrisma();
     const value = Reflect.get(client, prop, receiver);
     return typeof value === "function" ? value.bind(client) : value;
   },
