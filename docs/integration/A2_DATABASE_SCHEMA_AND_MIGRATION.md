@@ -106,6 +106,9 @@ Menyimpan status permintaan bantuan ke manager.
 | `manager_id` | UUID | Ya | — | ID manager di `b2_register` |
 | `status` | TEXT | Tidak | `'Pending'` | Hanya boleh `Pending`, `In Progress`, atau `Reviewed` |
 | `alerted_at` | TIMESTAMPTZ | Tidak | waktu sekarang | Waktu alert dibuat |
+| `manager_notes` | TEXT | Ya | — | Balasan singkat manager. Dipakai sebagai isi notifikasi |
+| `responded_at` | TIMESTAMPTZ | Ya | — | Waktu manager merespons alert |
+| `is_read` | BOOLEAN | Tidak | `false` | Penanda notifikasi sudah dibaca |
 
 Aturan dan index:
 
@@ -262,15 +265,16 @@ Karena itu, untuk pindah total, data perlu disalin ulang dari awal. Lihat bagian
 
 | Hal | Status |
 | :--- | :--- |
-| Aplikasi membaca dan menulis A2 | Ke Supabase |
-| Tabel A2 di Neon | Sudah ada |
+| Aplikasi membaca dan menulis A2 | Ke Neon lewat Prisma (`lib/prisma.ts`) |
+| Tabel A2 di Neon | Sudah ada: tiga tabel A2 |
 | Data di Neon | Salinan 83, 14, dan 43 baris |
 | Tulis ke dua database sekaligus | Tidak ada |
 | Alamat Neon di `.env.local` | Ada, tetapi file ini tidak ikut di-commit |
-| Alamat Neon di Vercel | Belum ditambahkan |
-| Deploy besok | Tetap Supabase |
+| Alamat Neon di Vercel | Sudah ditambahkan untuk Production dan Preview |
+| File migration A2 | `supabase/migrations/202612020001_a2_full_schema_neon.sql` (khusus Neon) |
 
-Jadi, push besok tidak otomatis memakai Neon.
+Tanpa `NEON_DATABASE_URL`, semua query Prisma gagal dengan pesan
+`NEON_DATABASE_URL is not set. Tabel A2 berada di Neon.`
 
 ---
 
@@ -384,6 +388,33 @@ union all select 'a2_field_task_notes', count(*) from public.a2_field_task_notes
 
 - A2 punya tiga tabel. Rinciannya ada di bagian 2 dan di `prisma/schema.prisma`.
 - Neon sudah punya struktur dan salinan data A2.
-- Aplikasi masih memakai Supabase. Tidak ada penulisan ke dua database.
-- Untuk pindah total: siapkan alamat Neon di Vercel, ubah kode server, koordinasi dengan A1 dan A3, salin ulang data, deploy, lalu uji.
+- Aplikasi membaca dan menulis A2 ke Neon lewat Prisma. Tabel A3 dan `corp_jobs` masih di Supabase.
+- Pindah total sudah berjalan: alamat Neon ada di Vercel (Production + Preview) dan di `.env.local` tiap mesin.
+- File migration Neon: `supabase/migrations/202612020001_a2_full_schema_neon.sql`. Jangan dijalankan ke Supabase.
 - Titik paling rawan: file Area 3 milik A1 dan penulis catatan di modul A3. Tanpa koordinasi, data A2 akan terbelah antara Supabase dan Neon.
+
+---
+
+## 10. Notifikasi Need Assistance (Sales Executive)
+
+Sumber: `GET /api/record-conversation/alerts`. Untuk role sales, API mengembalikan alert pada percakapan `need_assist = true` yang company-nya masuk lingkup sales tersebut.
+
+Isi notifikasi di `components/dashboard/HeaderNotificationBell.tsx`:
+
+| Kolom database | Dipakai sebagai |
+| :--- | :--- |
+| `a1_customers.company_name` | Judul notifikasi |
+| `a2_conversation_alerts.manager_notes` | Isi: `{manager_name}: {manager_notes}` (status dianggap sudah direspons) |
+| `a2_conversation_alerts.status` / `responded_at` | Kalau `Reviewed` atau `responded_at` terisi: `{manager_name} telah merespons permintaan Need Assistance Anda.` |
+| `a2_record_conversations.summary` | Kalau belum direspons: `Menunggu jawaban manajer — {summary}` |
+| `a2_conversation_alerts.alerted_at` | Tanggal notifikasi |
+| `a2_conversation_alerts.id`, `conversation_id` | Kunci item dan target klik |
+
+Aturan tampilan:
+
+- Ikon centang untuk alert yang sudah direspons, ikon jam untuk yang masih menunggu.
+- Klik notifikasi membuka `/dashboard/record-conversation?open_conv_id=<conversation_id>`. Halaman Record Conversation membaca parameter itu dan langsung membuka detail percakapan terkait.
+- Hitungan badge = jumlah alert yang dikembalikan API, bukan jumlah task field agent.
+- Bahasa mengikuti `LanguageContext` yang sama dengan tombol EN/ID di header.
+
+Ditulis ke database oleh `PATCH /api/record-conversation/alerts`: `status`, `manager_id`, `manager_notes`, dan `responded_at`. Sebelumnya `manager_notes` hanya divalidasi lalu dibuang, sehingga notifikasi tidak pernah menampilkannya.
