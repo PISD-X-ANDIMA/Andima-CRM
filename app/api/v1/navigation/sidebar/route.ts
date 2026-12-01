@@ -24,9 +24,9 @@ const managerCustomerSuccessMenu = [
 ];
 
 const fieldAgentMenu = [
-  { label: "Dashboard", href: "/dashboard/field-agent?tab=dashboard" },
+  { label: "Field Agent Dashboard", href: "/dashboard/field-agent?tab=dashboard" },
   { label: "My Tasks", href: "/dashboard/field-agent?tab=tasks" },
-  { label: "History", href: "/dashboard/field-agent?tab=history" },
+  { label: "Field Reports", href: "/dashboard/field-agent?tab=history" },
 ];
 
 const sidebarCache = new Map<string, { data: any; expiresAt: number }>();

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getFieldAgentTasks, saveFieldTaskNote } from '@/backend/record_conversation/worksheetService';
 import { getCompanyScope } from '@/lib/services/access-scope';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { getA3WriteClient } from '@/lib/a3';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,8 +18,14 @@ export async function GET() {
   }
 
   try {
-    // Return all field agent tasks so they are synchronized across Manager and Sales Executive
-    const tasks = await getFieldAgentTasks(null);
+    let readClient: any = null;
+    try {
+      readClient = getA3WriteClient();
+    } catch {
+      readClient = await createServerSupabaseClient();
+    }
+    // Return all field agent tasks so they are synchronized across Manager, Sales Executive, and Field Agent
+    const tasks = await getFieldAgentTasks(null, readClient);
     const response = NextResponse.json({ success: true, data: tasks ?? [] });
     response.headers.set('Cache-Control', 'private, max-age=3, stale-while-revalidate=30');
     return response;
@@ -74,15 +81,39 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
+    const writeClient = (() => {
+      try {
+        return getA3WriteClient();
+      } catch {
+        return supabase;
+      }
+    })();
+
     const reviewStatus = action === 'approve' ? 'Completed' : action === 'archive' ? 'Archived' : 'Review';
-    const { error: updateError } = await supabase
+    const { error: updateError } = await writeClient
       .from('a3_tasks')
       .update({ review_status: reviewStatus, updated_at: new Date().toISOString() })
       .eq('id', taskId);
     if (updateError) throw updateError;
 
     if (typeof body.notes === 'string' && body.notes.trim()) {
-      await saveFieldTaskNote({ taskId, notes: body.notes, salesId: scope.userId || null });
+      await saveFieldTaskNote({ taskId, notes: body.notes, salesId: scope.userId || null, client: writeClient });
+    } else if (action === 'approve' && task.status === 'Has Issue') {
+      const { data: existingNotes } = await writeClient
+        .from('a2_field_task_notes')
+        .select('id, notes')
+        .eq('task_id', taskId);
+      const hasReply = (existingNotes || []).some(
+        (n: any) => !(typeof n.notes === 'string' && n.notes.startsWith('Handover location:'))
+      );
+      if (!hasReply) {
+        await saveFieldTaskNote({
+          taskId,
+          notes: 'Kendala telah ditinjau dan disetujui oleh Tim A2.',
+          salesId: scope.userId || null,
+          client: writeClient,
+        });
+      }
     }
 
     return NextResponse.json({ success: true, data: { taskId, review_status: reviewStatus } });
@@ -112,10 +143,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    let writeClient: any = null;
+    try {
+      writeClient = getA3WriteClient();
+    } catch {
+      writeClient = await createServerSupabaseClient();
+    }
+
     const result = await saveFieldTaskNote({
       taskId,
       notes,
       salesId: scope.userId || null,
+      client: writeClient,
     });
 
     if (!result.success) {
@@ -123,6 +162,22 @@ export async function POST(request: NextRequest) {
         { success: false, error: result.error || 'Failed to save note.' },
         { status: 400 }
       );
+    }
+
+    // Tandai issue di a3_tasks sudah ditangani A2 agar langsung masuk ke Field Reports A3
+    const cleanTaskId = String(taskId).replace(/^tsk-/, '');
+    if (writeClient && cleanTaskId) {
+      const { data: existingTask } = await writeClient
+        .from('a3_tasks')
+        .select('id, status, issue_description')
+        .eq('id', cleanTaskId)
+        .maybeSingle();
+      if (existingTask && (existingTask.status === 'Has Issue' || existingTask.issue_description)) {
+        await writeClient
+          .from('a3_tasks')
+          .update({ review_status: 'Completed', updated_at: new Date().toISOString() })
+          .eq('id', cleanTaskId);
+      }
     }
 
     return NextResponse.json(

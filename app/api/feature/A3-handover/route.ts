@@ -80,8 +80,8 @@ export async function POST(request: NextRequest) {
       task_id: task.id,
       total_koli: pieces,
       actual_weight_kg: weight,
-      latitude: body.gps?.latitude ?? null,
-      longitude: body.gps?.longitude ?? null,
+      latitude: body.gps?.latitude ?? body.latitude ?? null,
+      longitude: body.gps?.longitude ?? body.longitude ?? null,
       handover_time: new Date().toISOString(),
     };
 

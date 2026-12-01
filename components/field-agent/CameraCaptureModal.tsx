@@ -65,50 +65,70 @@ function drawWatermark(
 ) {
   if (!info) return;
   const lines: string[] = [];
-  lines.push(formatStamp(info.timestamp));
-  if (info.address) lines.push(info.address.toUpperCase());
+  
+  // 1. Latitude & Longitude (GPS)
   if (typeof info.latitude === "number" && typeof info.longitude === "number") {
-    lines.push(`${toDms(info.latitude, true)} ${toDms(info.longitude, false)}`);
+    lines.push(`LAT: ${info.latitude.toFixed(6)}, LON: ${info.longitude.toFixed(6)}`);
   }
-  const identity = [info.company, info.agent].filter(Boolean).join(" ");
-  if (identity) lines.push(identity);
+  
+  // 2. Alamat Origin
+  if (info.address) {
+    lines.push(`ORIGIN: ${info.address}`);
+  }
+  
+  // 3. Timestamp
+  lines.push(`WAKTU: ${formatStamp(info.timestamp)} WIB`);
 
-  const fontSize = Math.max(18, Math.round(width * 0.033));
-  const lineHeight = Math.round(fontSize * 1.55);
-  let y = Math.round(height * 0.52);
+  const fontSize = Math.max(16, Math.round(width * 0.026));
+  const lineHeight = Math.round(fontSize * 1.45);
+  const paddingX = Math.round(width * 0.035);
 
   ctx.save();
   ctx.font = `bold ${fontSize}px Arial, sans-serif`;
-  ctx.textBaseline = "top";
-  ctx.lineJoin = "round";
-  ctx.shadowColor = "rgba(0,0,0,0.85)";
-  ctx.shadowBlur = Math.round(fontSize * 0.35);
-  ctx.lineWidth = Math.max(2, Math.round(fontSize * 0.12));
-  ctx.strokeStyle = "rgba(0,0,0,0.65)";
-  ctx.fillStyle = "#ffffff";
 
-  const maxWidth = width * 0.92;
+  const maxWidth = width * 0.85;
+  const wrappedLines: string[] = [];
   for (const line of lines) {
-    // Simple wrap for long addresses.
     const words = line.split(" ");
     let current = "";
-    const wrapped: string[] = [];
     for (const word of words) {
       const next = current ? `${current} ${word}` : word;
       if (ctx.measureText(next).width > maxWidth && current) {
-        wrapped.push(current);
+        wrappedLines.push(current);
         current = word;
       } else {
         current = next;
       }
     }
-    if (current) wrapped.push(current);
-    for (const row of wrapped) {
-      ctx.strokeText(row, Math.round(width * 0.04), y);
-      ctx.fillText(row, Math.round(width * 0.04), y);
-      y += lineHeight;
-    }
-    y += Math.round(lineHeight * 0.15);
+    if (current) wrappedLines.push(current);
+  }
+
+  const boxHeight = wrappedLines.length * lineHeight + 20;
+  const startY = height - boxHeight - Math.round(height * 0.035);
+
+  // Semi-transparent dark background card in the bottom-left corner for guaranteed high contrast
+  ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+  const boxWidth = Math.min(width * 0.9, 780);
+  if (typeof ctx.roundRect === "function") {
+    ctx.beginPath();
+    ctx.roundRect(paddingX - 10, startY - 8, boxWidth, boxHeight, 8);
+    ctx.fill();
+  } else {
+    ctx.fillRect(paddingX - 10, startY - 8, boxWidth, boxHeight);
+  }
+
+  ctx.textBaseline = "top";
+  ctx.fillStyle = "#ffffff";
+  ctx.shadowColor = "rgba(0,0,0,0.9)";
+  ctx.shadowBlur = 4;
+  ctx.lineWidth = Math.max(2, Math.round(fontSize * 0.1));
+  ctx.strokeStyle = "rgba(0,0,0,0.65)";
+
+  let currentY = startY;
+  for (const row of wrappedLines) {
+    ctx.strokeText(row, paddingX, currentY);
+    ctx.fillText(row, paddingX, currentY);
+    currentY += lineHeight;
   }
   ctx.restore();
 }
@@ -523,7 +543,25 @@ export default function CameraCaptureModal({
                   <div className="w-6 h-6 border-t-2 border-r-2 border-blue-400" />
                 </div>
                 <div className="flex justify-between items-end">
-                  <div className="w-6 h-6 border-b-2 border-l-2 border-blue-400" />
+                  <div className="flex flex-col items-start gap-1">
+                    <div className="w-6 h-6 border-b-2 border-l-2 border-blue-400" />
+                    {/* Live corner watermark preview */}
+                    <div className="bg-slate-950/80 backdrop-blur-xs text-[9px] text-white p-2 rounded-lg border border-white/20 max-w-[280px] space-y-0.5 shadow-md">
+                      {typeof watermark?.latitude === "number" && typeof watermark?.longitude === "number" && (
+                        <p className="font-mono text-emerald-400 font-bold truncate">
+                          LAT: {watermark.latitude.toFixed(6)}, LON: {watermark.longitude.toFixed(6)}
+                        </p>
+                      )}
+                      {watermark?.address && (
+                        <p className="truncate text-slate-200">
+                          ORIGIN: {watermark.address}
+                        </p>
+                      )}
+                      <p className="text-slate-300 font-mono text-[9px]">
+                        WAKTU: {formatStamp(watermark?.timestamp)} WIB
+                      </p>
+                    </div>
+                  </div>
                   <div className="w-6 h-6 border-b-2 border-r-2 border-blue-400" />
                 </div>
               </div>
@@ -581,15 +619,8 @@ export default function CameraCaptureModal({
           ) : (
             /* Controls while live stream is active */
             <>
-              <button
-                type="button"
-                onClick={() => nativeInputRef.current?.click()}
-                className="text-[11px] text-slate-300 hover:text-white flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-700/60 transition cursor-pointer"
-                title="Open device native camera"
-              >
-                <Upload size={13} />
-                <span>Device Camera</span>
-              </button>
+              {/* Camera only mode — no file/gallery upload */}
+              <div className="w-16" />
 
               {/* Shutter Button */}
               <div className="flex-1 flex justify-center">

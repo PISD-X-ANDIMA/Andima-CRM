@@ -2,84 +2,28 @@
 
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useLanguage } from "@/lib/useLanguage";
 import {
   AlertTriangle,
+  Calendar,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   FileText,
   Search,
-  TrendingUp,
 } from "lucide-react";
 
 export interface DashboardJobItem {
   id: string;
-  conversation_id: string;
   job_number: string;
   customer: string;
-  pic: string;
-  route: string;
-  channel?: "Meeting" | "WhatsApp" | "Phone" | "Email";
+  origin: string;
+  destination: string;
   date: string;
-  status: "Completed" | "Has Issue";
+  created_at?: string;
+  status: "Pending" | "Completed" | "Has Issue";
 }
-
-export const DEFAULT_DASHBOARD_ITEMS: DashboardJobItem[] = [
-  {
-    id: "1",
-    conversation_id: "CONV-56750",
-    job_number: "#AINAT01",
-    customer: "PT Indofood CBP",
-    pic: "PIC: Bu Wulan",
-    route: "Cengkareng — SOP",
-    channel: "Meeting",
-    date: "03/03/2026",
-    status: "Completed",
-  },
-  {
-    id: "2",
-    conversation_id: "CONV-56751",
-    job_number: "#AINAT02",
-    customer: "PT Astra Otoparts",
-    pic: "PIC: Bu Wulan",
-    route: "Tg Perak — Tokyo",
-    channel: "Meeting",
-    date: "03/03/2026",
-    status: "Completed",
-  },
-  {
-    id: "3",
-    conversation_id: "CONV-56752",
-    job_number: "#AINAT03",
-    customer: "PT Kalbe Farma",
-    pic: "PIC: Bu Wulan",
-    route: "Cengkareng — KL",
-    channel: "WhatsApp",
-    date: "03/03/2026",
-    status: "Has Issue",
-  },
-  {
-    id: "4",
-    conversation_id: "CONV-56753",
-    job_number: "#AINAT04",
-    customer: "PT Samsung Electronics",
-    pic: "PIC: Bu Wulan",
-    route: "Tg Mas — Jakarta",
-    channel: "WhatsApp",
-    date: "03/03/2026",
-    status: "Completed",
-  },
-  {
-    id: "5",
-    conversation_id: "CONV-56754",
-    job_number: "#AINAT05",
-    customer: "PT Bio Farma",
-    pic: "PIC: Bu Wulan",
-    route: "Cengkareng — MKS",
-    channel: "WhatsApp",
-    date: "03/03/2026",
-    status: "Has Issue",
-  },
-];
 
 interface FieldAgentDashboardProps {
   jobs?: any[];
@@ -93,107 +37,108 @@ export default function FieldAgentDashboard({
   onShowTasks,
 }: FieldAgentDashboardProps) {
   const router = useRouter();
+  const { lang } = useLanguage();
+  const isId = lang === "ID";
   const [searchQuery, setSearchQuery] = useState("");
   const [periodFilter, setPeriodFilter] = useState("All");
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 5;
+  const [itemsPerPage, setItemsPerPage] = useState(5);
 
   const displayItems = useMemo<DashboardJobItem[]>(() => {
-    if (!jobs || jobs.length === 0) {
-      return DEFAULT_DASHBOARD_ITEMS;
-    }
+    if (!jobs || jobs.length === 0) return [];
 
     return jobs.map((j: any, idx: number) => {
-      const fallback =
-        DEFAULT_DASHBOARD_ITEMS[idx % DEFAULT_DASHBOARD_ITEMS.length];
-      const convId = j.transaction_number?.startsWith("CONV-")
-        ? j.transaction_number
-        : `CONV-${56750 + idx}`;
-      const jobNo = j.job_number?.startsWith("#")
-        ? j.job_number
-        : `#${j.job_number || "AINAT0" + (idx + 1)}`;
-      const customer = j.customer || fallback.customer;
-      const pic = j.sales_executive
-        ? `PIC: ${j.sales_executive}`
-        : fallback.pic;
-      const route =
-        j.origin && j.destination
-          ? `${j.origin} — ${j.destination}`
-          : fallback.route;
-      const isIssue = j.status === "Has Issue" || Boolean(j.has_issue);
-      const status: "Completed" | "Has Issue" = isIssue
-        ? "Has Issue"
-        : "Completed";
-      const channel: "Meeting" | "WhatsApp" = idx < 2 ? "Meeting" : "WhatsApp";
-      const date =
-        j.date && j.date !== "-"
-          ? j.date.includes(",")
-            ? j.date.split(",")[0].trim()
-            : j.date
-          : "03/03/2026";
+      const rawJobNo = j.job_number || j.id || `JOB-${idx + 1}`;
+      const jobNo = String(rawJobNo);
+      const customer = j.customer || "-";
+      const origin = j.origin && j.origin !== "[BELUM ADA]" ? j.origin : "-";
+      const destination =
+        j.destination && j.destination !== "[BELUM ADA]" ? j.destination : "-";
+
+      const rawStatus = String(j.status || "").trim().toUpperCase();
+      let status: "Pending" | "Completed" | "Has Issue" = "Pending";
+      if (rawStatus === "HAS ISSUE" || rawStatus === "HAS_ISSUE" || j.has_issue) {
+        status = "Has Issue";
+      } else if (rawStatus === "COMPLETED" || rawStatus === "SELESAI") {
+        status = "Completed";
+      } else {
+        status = "Pending";
+      }
 
       return {
         id: j.id || String(idx + 1),
-        conversation_id: convId,
         job_number: jobNo,
         customer,
-        pic,
-        route,
-        channel,
-        date,
+        origin,
+        destination,
+        date: j.date || "-",
+        created_at: j.created_at || j.updated_at,
         status,
       };
     });
   }, [jobs]);
 
   const filteredItems = useMemo(() => {
+    const now = new Date();
     return displayItems.filter((item) => {
-      // 1. Search Query
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const matchCustomer = item.customer.toLowerCase().includes(q);
-        const matchJobNo = item.job_number.toLowerCase().includes(q);
-        const matchConv = item.conversation_id.toLowerCase().includes(q);
-        const matchPic = item.pic.toLowerCase().includes(q);
-        const matchRoute = item.route.toLowerCase().includes(q);
-        if (
-          !matchCustomer &&
-          !matchJobNo &&
-          !matchConv &&
-          !matchPic &&
-          !matchRoute
-        ) {
-          return false;
+        const match =
+          item.job_number.toLowerCase().includes(q) ||
+          item.customer.toLowerCase().includes(q) ||
+          item.origin.toLowerCase().includes(q) ||
+          item.destination.toLowerCase().includes(q);
+        if (!match) return false;
+      }
+
+      if (periodFilter !== "All" && item.created_at) {
+        const d = new Date(item.created_at);
+        if (!isNaN(d.getTime())) {
+          if (periodFilter === "Today") {
+            if (
+              d.getDate() !== now.getDate() ||
+              d.getMonth() !== now.getMonth() ||
+              d.getFullYear() !== now.getFullYear()
+            ) {
+              return false;
+            }
+          } else if (periodFilter === "This Week") {
+            const startOfWeek = new Date(now);
+            const day = now.getDay();
+            startOfWeek.setDate(now.getDate() + (day === 0 ? -6 : 1 - day));
+            startOfWeek.setHours(0, 0, 0, 0);
+            if (d < startOfWeek) return false;
+          } else if (periodFilter === "This Month") {
+            if (
+              d.getMonth() !== now.getMonth() ||
+              d.getFullYear() !== now.getFullYear()
+            ) {
+              return false;
+            }
+          }
         }
       }
 
-      // 2. Period Filter
       return true;
     });
   }, [displayItems, searchQuery, periodFilter]);
 
   const totalTasks = displayItems.length;
-  const completedCount = displayItems.filter(
-    (j) => j.status === "Completed",
-  ).length;
-  const issueCount = displayItems.filter(
-    (j) => j.status === "Has Issue",
-  ).length;
-  const completedPct =
-    totalTasks > 0 ? Math.round((completedCount / totalTasks) * 100) : 60;
-  const issuePct =
-    totalTasks > 0 ? Math.round((issueCount / totalTasks) * 100) : 40;
+  const pendingCount = displayItems.filter((j) => j.status === "Pending").length;
+  const completedCount = displayItems.filter((j) => j.status === "Completed").length;
+  const issueCount = displayItems.filter((j) => j.status === "Has Issue").length;
 
-  // Pagination
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredItems.length / itemsPerPage),
-  );
-  const startIndex = (currentPage - 1) * itemsPerPage;
+  const pendingPct = totalTasks > 0 ? Math.round((pendingCount / totalTasks) * 100) : 0;
+  const completedPct = totalTasks > 0 ? Math.round((completedCount / totalTasks) * 100) : 0;
+  const issuePct = totalTasks > 0 ? Math.max(0, 100 - pendingPct - completedPct) : 0;
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / itemsPerPage));
+  const validPage = Math.min(currentPage, totalPages);
+  const startIndex = (validPage - 1) * itemsPerPage;
   const pagedJobs = filteredItems.slice(startIndex, startIndex + itemsPerPage);
   const showingRangeText =
     filteredItems.length > 0
-      ? `${startIndex + 1}-${Math.min(startIndex + itemsPerPage, filteredItems.length)}`
+      ? `${startIndex + 1}–${Math.min(startIndex + itemsPerPage, filteredItems.length)}`
       : "0";
 
   const handleOpenJobItem = (item: DashboardJobItem) => {
@@ -203,160 +148,141 @@ export default function FieldAgentDashboard({
       );
       if (found) {
         onOpenJob(found);
-      } else {
-        onOpenJob({
-          id: item.id,
-          job_number: item.job_number.replace(/^#/, ""),
-          transaction_number: item.conversation_id,
-          task_title: `Cargo Inspection - ${item.job_number}`,
-          customer: item.customer,
-          sales_executive: item.pic.replace(/^PIC:\s*/, ""),
-          shipper: item.customer,
-          consignee: "PT Andima Transportindo",
-          origin: item.route.split("—")[0]?.trim() || "Cengkareng",
-          destination: item.route.split("—")[1]?.trim() || "SOP",
-          location: item.route,
-          status: item.status,
-          has_issue: item.status === "Has Issue",
-          date: item.date,
-          field_stage:
-            item.status === "Completed" ? "Completed" : "In Progress",
-        });
+        return;
       }
-    } else {
-      router.push(
-        `/dashboard/field-agent?tab=tasks&search=${encodeURIComponent(item.job_number.replace(/^#/, ""))}`,
-      );
     }
+    router.push("/dashboard/field-agent?tab=tasks");
   };
 
-  const handleTasksClick = () => {
-    if (onShowTasks) {
-      onShowTasks();
-    } else {
-      router.push("/dashboard/field-agent?tab=tasks");
-    }
-  };
+  const donutBackground =
+    totalTasks > 0
+      ? `conic-gradient(#0550D7 0% ${pendingPct}%, #059669 ${pendingPct}% ${pendingPct + completedPct}%, #e11d48 ${pendingPct + completedPct}% 100%)`
+      : `conic-gradient(#e2e8f0 0% 100%)`;
 
   return (
-    <div className="w-full flex-1 flex flex-col space-y-6 pb-8">
+    <div className="w-full flex-1 flex flex-col space-y-5 pb-8">
       {/* Title Header */}
       <section>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-          Field Agent Dashboard
+        <h1 className="text-[36px] leading-[40px] font-semibold tracking-tight text-slate-900">
+          {isId ? "Dasbor Field Agent" : "Field Agent Dashboard"}
         </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Welcome to the field operations module. Manage worksheet tasks,
-          coordinate logistics routes, and track visit reports here.
+        <p className="mt-1 text-[14px] leading-[20px] font-normal text-slate-500">
+          {isId
+            ? "Selamat datang di modul operasional lapangan. Kelola tugas kerja, koordinasikan rute logistik, dan pantau laporan kunjungan di sini."
+            : "Welcome to the field operations module. Manage worksheet tasks, coordinate logistics routes, and track visit reports here."}
         </p>
       </section>
 
-      {/* 1. TOP METRIC CARDS */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {/* Card 1: Total Task Selesai */}
+      {/* 1. 3 KPI METRIC CARDS */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {/* Card 1: Total Task */}
         <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-600">
-                Total Completed Tasks
+              <span className="text-[14px] leading-[20px] font-semibold text-slate-600">
+                {isId ? "Total Tugas" : "Total Task"}
               </span>
-              <div className="h-8 w-8 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400">
+              <div className="h-8 w-8 rounded-lg bg-slate-100 flex items-center justify-center text-slate-500">
                 <FileText size={16} />
               </div>
             </div>
-            <div className="mt-3 flex items-baseline gap-2">
-              <span className="text-3xl font-extrabold text-slate-900">
+            <div className="mt-3">
+              <span className="text-3xl font-bold text-slate-900 block leading-tight">
                 {totalTasks}
               </span>
-              <span className="text-xs text-slate-500 font-medium">
-                recorded tasks
+              <span className="text-xs text-slate-500 font-normal mt-1 block">
+                {isId ? "tugas tercatat" : "recorded tasks"}
               </span>
             </div>
           </div>
-          <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-            <span className="text-slate-400">Active Worksheet</span>
-            <button
-              type="button"
-              onClick={handleTasksClick}
-              className="text-blue-600 hover:text-blue-700 font-semibold flex items-center gap-1 cursor-pointer transition-colors"
-            >
-              <span>Task details</span>
-              <span>&rarr;</span>
-            </button>
+          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+            <span className="text-slate-400">
+              {isId ? "Semua Operasional" : "All Operations"}
+            </span>
+            <span className="text-slate-500 font-medium">
+              {isId ? "Ringkasan" : "Summary"}
+            </span>
           </div>
         </section>
 
-        {/* Card 2: Completed (Tuntas) */}
+        {/* Card 3: Task Completed (Hijau -> View reports) */}
         <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-600">
-                Completed
+              <span className="text-[14px] leading-[20px] font-semibold text-slate-600">
+                {isId ? "Tugas Selesai" : "Task Completed"}
               </span>
               <div className="h-8 w-8 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600">
                 <Check size={16} strokeWidth={2.5} />
               </div>
             </div>
-            <div className="mt-3 flex items-baseline gap-2">
-              <span className="text-3xl font-extrabold text-emerald-600">
+            <div className="mt-3">
+              <span className="text-3xl font-bold text-emerald-600 block leading-tight">
                 {completedCount}
               </span>
-              <span className="text-xs text-slate-500 font-medium">
-                {completedPct}% success rate
+              <span className="text-xs text-slate-500 font-normal mt-1 block">
+                {isId ? "selesai" : "completed"}
               </span>
             </div>
           </div>
-          <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-            <span className="text-slate-400">Completed Visits</span>
+          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+            <span className="text-slate-400">
+              {isId ? "Kunjungan Selesai" : "Completed Visits"}
+            </span>
             <button
               type="button"
               onClick={() => router.push("/dashboard/field-agent?tab=history")}
-              className="text-emerald-600 hover:text-emerald-700 font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-600 font-semibold hover:bg-emerald-600 hover:text-white active:bg-emerald-700 active:text-white cursor-pointer transition-all shadow-2xs"
             >
-              <span>View reports</span>
+              <span>{isId ? "Lihat laporan" : "View reports"}</span>
               <span>&rarr;</span>
             </button>
           </div>
         </section>
 
-        {/* Card 3: Has Issue (Perlu Tindak Lanjut) */}
+        {/* Card 4: Task Has Issue (Merah -> Escalate issue) */}
         <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-600">
-                Has Issue (Needs Action)
+              <span className="text-[14px] leading-[20px] font-semibold text-slate-600">
+                {isId ? "Tugas Bermasalah" : "Task Has Issue"}
               </span>
               <div className="h-8 w-8 rounded-lg bg-rose-50 flex items-center justify-center text-rose-500">
                 <AlertTriangle size={16} />
               </div>
             </div>
-            <div className="mt-3 flex items-baseline gap-2">
-              <span className="text-3xl font-extrabold text-rose-500">
+            <div className="mt-3">
+              <span className="text-3xl font-bold text-rose-500 block leading-tight">
                 {issueCount}
               </span>
-              <span className="text-xs text-slate-500 font-medium">
-                {issuePct}% needs escalation
+              <span className="text-xs text-slate-500 font-normal mt-1 block">
+                {isId ? "perlu tindak lanjut" : "needs escalation"}
               </span>
             </div>
           </div>
-          <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-            <span className="text-slate-400">Needs Action</span>
+          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+            <span className="text-slate-400">
+              {isId ? "Perlu Tindakan" : "Needs Action"}
+            </span>
             <button
               type="button"
-              onClick={() => router.push("/dashboard/need-backup")}
-              className="text-rose-500 hover:text-rose-600 font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+              onClick={() =>
+                onShowTasks
+                  ? onShowTasks()
+                  : router.push("/dashboard/field-agent?tab=tasks")
+              }
+              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-rose-600 font-semibold hover:bg-rose-600 hover:text-white active:bg-rose-700 active:text-white cursor-pointer transition-all shadow-2xs"
             >
-              <span>Escalate issue</span>
+              <span>{isId ? "Tindak lanjut isu" : "Escalate issue"}</span>
               <span>&rarr;</span>
             </button>
           </div>
         </section>
       </div>
 
-      {/* 2. FILTER TOOLBAR (Without Input New Task Button) */}
-      <div className="flex flex-wrap items-center gap-3">
-        {/* Search Input */}
-        <div className="relative flex-1 min-w-[260px]">
+      {/* 2. SEARCH & PERIOD FILTER BAR */}
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-3 shadow-xs flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[240px]">
           <Search
             size={15}
             className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
@@ -368,12 +294,15 @@ export default function FieldAgentDashboard({
               setSearchQuery(e.target.value);
               setCurrentPage(1);
             }}
-            placeholder="Search by Employee's Name or Job Number..."
-            className="w-full bg-white border border-slate-200/90 rounded-xl py-2 pl-9 pr-3.5 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 shadow-2xs transition-colors"
+            placeholder={
+              isId
+                ? "Cari Nomor Job, Pelanggan, Asal, atau Tujuan..."
+                : "Search by Job Number, Customer, Origin, or Destination..."
+            }
+            className="w-full bg-slate-50/60 border border-slate-200/80 rounded-xl py-2 pl-9 pr-3.5 text-[14px] leading-[20px] text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 transition-colors"
           />
         </div>
 
-        {/* Periods */}
         <div className="relative">
           <select
             value={periodFilter}
@@ -381,182 +310,124 @@ export default function FieldAgentDashboard({
               setPeriodFilter(e.target.value);
               setCurrentPage(1);
             }}
-            className="appearance-none bg-white border border-slate-200/90 rounded-xl py-2 px-3.5 pr-8 text-xs font-semibold text-slate-700 shadow-2xs outline-none cursor-pointer hover:border-slate-300 transition-colors"
+            className="appearance-none bg-white border border-slate-200/90 rounded-xl py-2 px-3.5 pr-8 text-[14px] leading-[20px] font-medium text-slate-700 outline-none cursor-pointer hover:border-slate-300 transition-colors"
           >
-            <option value="All">All Periods</option>
-            <option value="Today">Today</option>
-            <option value="This Week">This Week</option>
-            <option value="This Month">This Month</option>
+            <option value="All">{isId ? "Semua Periode" : "All Periods"}</option>
+            <option value="Today">{isId ? "Hari Ini" : "Today"}</option>
+            <option value="This Week">{isId ? "Minggu Ini" : "This Week"}</option>
+            <option value="This Month">{isId ? "Bulan Ini" : "This Month"}</option>
           </select>
           <ChevronDown
-            size={13}
+            size={14}
             className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
           />
         </div>
       </div>
 
-      {/* 3. MAIN SECTION: PROPORSI STATUS PEKERJAAN & RECENT JOBS */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch gap-6">
-        {/* SISI KIRI (Col 4): PROPORSI STATUS PEKERJAAN */}
+      {/* 3. MAIN SECTION: TASK STATUS PROPORTION & RECENT JOBS */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch gap-5">
+        {/* LEFT CARD (Col 4): TASK STATUS PROPORTION */}
         <section className="lg:col-span-4 flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
           <div>
-            <div className="flex items-start justify-between">
-              <div>
-                <div className="flex items-center gap-2">
-                  <div className="h-3.5 w-3.5 rounded-full border-2 border-slate-700" />
-                  <h2 className="text-sm sm:text-base font-bold tracking-tight text-slate-900">
-                    Task Status Proportion
-                  </h2>
-                </div>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Summary of operational task statuses
-                </p>
-              </div>
-
-              <span className="rounded-full bg-blue-50 text-blue-600 border border-blue-100 px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap">
-                2 Active Statuses
-              </span>
+            <div className="flex items-center gap-2">
+              <div className="h-3.5 w-3.5 rounded-full border-2 border-slate-700 shrink-0" />
+              <h2 className="text-[18px] leading-[24px] font-semibold tracking-tight text-slate-900">
+                {isId ? "Proporsi Status Tugas" : "Task Status Proportion"}
+              </h2>
             </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {isId
+                ? "Ringkasan status tugas operasional"
+                : "Summary of operational task statuses"}
+            </p>
 
             {/* Donut Chart */}
-            <div className="mt-6 flex flex-col items-center">
+            <div className="mt-7 flex flex-col items-center">
               <div
-                className="relative grid h-[180px] w-[180px] shrink-0 place-items-center rounded-full shadow-2xs"
-                style={{
-                  background: `conic-gradient(#10b981 0% ${completedPct}%, #f43f5e ${completedPct}% 100%)`,
-                }}
+                className="relative grid h-[170px] w-[170px] shrink-0 place-items-center rounded-full shadow-2xs"
+                style={{ background: donutBackground }}
                 aria-label="Task status proportion chart"
               >
-                <div className="grid h-[120px] w-[120px] place-items-center rounded-full bg-white text-center shadow-inner">
+                <div className="grid h-[112px] w-[112px] place-items-center rounded-full bg-white text-center shadow-inner">
                   <div>
-                    <b className="block text-3xl font-black text-slate-900 leading-none">
+                    <b className="block text-2xl font-bold text-slate-900 leading-none">
                       {totalTasks}
                     </b>
                     <span className="mt-1 block text-[9px] font-bold tracking-widest text-slate-400 uppercase">
-                      TOTAL TASKS
+                      {isId ? "TOTAL TUGAS" : "TOTAL TASKS"}
                     </span>
                   </div>
                 </div>
               </div>
 
-              {/* Badges / Legend below chart */}
-              <div className="mt-6 w-full grid grid-cols-2 gap-3">
-                <div className="flex items-center justify-between rounded-xl bg-emerald-50/70 border border-emerald-100 px-3 py-2 text-xs">
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-[#10b981] shrink-0" />
-                    <span className="font-semibold text-slate-700 text-[11px]">
-                      Completed
+              {/* 3 Colored Status Pills below chart */}
+              <div className="mt-7 w-full space-y-2.5">
+                <div className="flex items-center justify-between rounded-xl bg-blue-50/80 border border-blue-100 px-3.5 py-2.5 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-[#0550D7] shrink-0" />
+                    <span className="font-semibold text-blue-700">
+                      {isId ? "Menunggu" : "Pending"}
                     </span>
                   </div>
-                  <span className="font-bold text-[#10b981] text-[11px]">
+                  <span className="font-semibold text-blue-700">
+                    {pendingCount} ({pendingPct}%)
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between rounded-xl bg-emerald-50/80 border border-emerald-100 px-3.5 py-2.5 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-[#059669] shrink-0" />
+                    <span className="font-semibold text-emerald-700">
+                      {isId ? "Selesai" : "Completed"}
+                    </span>
+                  </div>
+                  <span className="font-semibold text-emerald-700">
                     {completedCount} ({completedPct}%)
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between rounded-xl bg-rose-50/70 border border-rose-100 px-3 py-2 text-xs">
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-[#f43f5e] shrink-0" />
-                    <span className="font-semibold text-slate-700 text-[11px]">
-                      Has Issue
+                <div className="flex items-center justify-between rounded-xl bg-rose-50/80 border border-rose-100 px-3.5 py-2.5 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-[#e11d48] shrink-0" />
+                    <span className="font-semibold text-rose-600">
+                      {isId ? "Bermasalah" : "Has Issue"}
                     </span>
                   </div>
-                  <span className="font-bold text-[#f43f5e] text-[11px]">
+                  <span className="font-semibold text-rose-600">
                     {issueCount} ({issuePct}%)
                   </span>
                 </div>
               </div>
-
-              {/* Progress: Tingkat Keberhasilan */}
-              <div className="mt-5 w-full">
-                <div className="flex items-center justify-between text-xs mb-1.5">
-                  <span className="font-semibold text-slate-700 flex items-center gap-1.5 text-[11px]">
-                    <TrendingUp size={13} className="text-slate-500" />
-                    <span>Success Rate</span>
-                  </span>
-                  <span className="font-bold text-emerald-600 text-xs">
-                    {completedPct}%
-                  </span>
-                </div>
-                <div className="w-full h-2 rounded-full overflow-hidden flex bg-slate-100">
-                  <div
-                    className="bg-[#10b981] h-full transition-all duration-300"
-                    style={{ width: `${completedPct}%` }}
-                  />
-                  <div
-                    className="bg-[#f43f5e] h-full transition-all duration-300"
-                    style={{ width: `${issuePct}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Footer of Left Card */}
-          <div className="mt-6 pt-4 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs">
-            <div>
-              <p className="text-[11px] text-slate-500">
-                Normal Completed:{" "}
-                <strong className="font-bold text-slate-800">
-                  {completedCount}
-                </strong>
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1 truncate">
-                Officer:{" "}
-                <strong className="font-bold text-slate-800">
-                  Budi P (Squad A3)
-                </strong>
-              </p>
-            </div>
-            <div className="text-right flex flex-col justify-between items-end">
-              <p className="text-[11px] text-slate-500">
-                Logistics Issues:{" "}
-                <strong className="font-bold text-rose-500">
-                  {issueCount}
-                </strong>
-              </p>
-              <button
-                type="button"
-                onClick={handleTasksClick}
-                className="text-blue-600 hover:text-blue-700 font-semibold text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
-              >
-                <span>Summary Details</span>
-                <span>&rarr;</span>
-              </button>
             </div>
           </div>
         </section>
 
-        {/* SISI KANAN (Col 8): RECENT JOBS TABLE */}
+        {/* RIGHT CARD (Col 8): RECENT JOBS */}
         <section className="lg:col-span-8 flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
           <div>
             <div>
-              <h2 className="text-sm sm:text-base font-bold tracking-tight text-slate-900">
-                Recent Jobs
+              <h2 className="text-[18px] leading-[24px] font-semibold tracking-tight text-slate-900">
+                {isId ? "Pekerjaan Terbaru" : "Recent Jobs"}
               </h2>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Tasks allocated by CRM team • Click on any task row to view
-                field activity details.
+              <p className="text-xs text-slate-500 mt-0.5">
+                {isId
+                  ? "Daftar tugas terbaru yang Anda input dan kerjakan • Klik baris untuk melihat Detail Tugas."
+                  : "Latest tasks you entered and worked on • Click a row to view Task Details."}
               </p>
             </div>
 
             {/* Table */}
             <div className="mt-4 overflow-x-auto rounded-xl border border-slate-100">
-              <table className="w-full text-left text-xs text-slate-600">
-                <thead className="border-b border-slate-200/80 bg-[#edf4fb] text-xs font-bold text-slate-800">
+              <table className="w-full text-left text-[14px] leading-[20px] font-medium text-slate-700">
+                <thead className="border-b border-slate-200/80 bg-[#edf4fb] text-[14px] leading-[20px] font-semibold text-slate-800">
                   <tr>
-                    <th className="px-3.5 py-3 font-semibold text-slate-700 whitespace-nowrap">
-                      Conversation ID
+                    <th className="px-4 py-3 whitespace-nowrap">
+                      {isId ? "Nomor Job" : "Job Number"}
                     </th>
-                    <th className="px-3.5 py-3 font-semibold text-slate-700 whitespace-nowrap">
-                      Job Number
-                    </th>
-                    <th className="px-3.5 py-3 font-semibold text-slate-700">
-                      Company / Customer
-                    </th>
-                    <th className="px-3.5 py-3 font-semibold text-slate-700 whitespace-nowrap">
-                      Date
-                    </th>
-                    <th className="px-3.5 py-3 font-semibold text-slate-700 text-center whitespace-nowrap">
+                    <th className="px-4 py-3">{isId ? "Pelanggan" : "Customer"}</th>
+                    <th className="px-4 py-3">{isId ? "Asal" : "Origin"}</th>
+                    <th className="px-4 py-3">{isId ? "Tujuan" : "Destination"}</th>
+                    <th className="px-4 py-3 text-center whitespace-nowrap">
                       Status
                     </th>
                   </tr>
@@ -566,50 +437,47 @@ export default function FieldAgentDashboard({
                     <tr>
                       <td
                         colSpan={5}
-                        className="py-8 text-center text-xs text-slate-400"
+                        className="py-10 text-center text-xs text-slate-400"
                       >
-                        No tasks match the filter.
+                        {isId
+                          ? "Belum ada data pekerjaan yang tersedia."
+                          : "No job data available yet."}
                       </td>
                     </tr>
                   ) : (
                     pagedJobs.map((item) => (
                       <tr
                         key={item.id}
-                        className="hover:bg-slate-50/80 transition-colors"
+                        onClick={() => handleOpenJobItem(item)}
+                        className="hover:bg-slate-50/80 transition-colors cursor-pointer"
                       >
-                        <td className="px-3.5 py-3 font-mono text-[11px] font-semibold text-slate-700 whitespace-nowrap">
-                          {item.conversation_id}
+                        <td className="px-4 py-3.5 font-medium text-slate-800 whitespace-nowrap">
+                          {item.job_number}
                         </td>
-                        <td className="px-3.5 py-3 font-bold text-blue-600 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenJobItem(item)}
-                            className="cursor-pointer hover:underline text-left font-bold"
-                          >
-                            {item.job_number}
-                          </button>
+                        <td className="px-4 py-3.5 font-medium text-slate-800">
+                          {item.customer}
                         </td>
-                        <td className="px-3.5 py-3">
-                          <p className="font-bold text-slate-900 text-xs">
-                            {item.customer}
-                          </p>
-                          <p className="text-[11px] text-slate-400 mt-0.5">
-                            {item.pic} • {item.route}
-                          </p>
+                        <td className="px-4 py-3.5 text-slate-600">
+                          {item.origin}
                         </td>
-                        <td className="px-3.5 py-3 text-slate-600 text-[11px] whitespace-nowrap">
-                          {item.date}
+                        <td className="px-4 py-3.5 text-slate-600">
+                          {item.destination}
                         </td>
-                        <td className="px-3.5 py-3 text-center whitespace-nowrap">
+                        <td className="px-4 py-3.5 text-center whitespace-nowrap">
                           {item.status === "Completed" ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 px-2.5 py-0.5 text-[11px] font-semibold">
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 px-3 py-0.5 text-[11px] font-semibold">
                               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                              <span>Completed</span>
+                              <span>{isId ? "Selesai" : "Completed"}</span>
+                            </span>
+                          ) : item.status === "Has Issue" ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200/60 px-3 py-0.5 text-[11px] font-semibold">
+                              <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                              <span>{isId ? "Bermasalah" : "Has Issue"}</span>
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200/60 px-2.5 py-0.5 text-[11px] font-semibold">
-                              <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-                              <span>Has Issue</span>
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200/60 px-3 py-0.5 text-[11px] font-semibold">
+                              <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
+                              <span>{isId ? "Menunggu" : "Pending"}</span>
                             </span>
                           )}
                         </td>
@@ -623,17 +491,39 @@ export default function FieldAgentDashboard({
 
           {/* Table Pagination Footer */}
           <div className="mt-4 pt-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <span className="text-slate-500 text-[11px]">
-              Showing {showingRangeText} of {filteredItems.length} records
-            </span>
+            <div className="flex items-center gap-3 text-slate-500">
+              <span>
+                {isId ? "Menampilkan" : "Showing"}{" "}
+                <strong className="text-slate-700">{showingRangeText}</strong>{" "}
+                {isId ? "dari" : "of"} {filteredItems.length}{" "}
+                {isId ? "tugas" : "tasks"}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <span>{isId ? "Per halaman" : "Per page"}</span>
+                <select
+                  value={itemsPerPage}
+                  onChange={(e) => {
+                    setItemsPerPage(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 outline-none cursor-pointer"
+                >
+                  <option value={5}>5</option>
+                  <option value={10}>10</option>
+                  <option value={20}>20</option>
+                </select>
+              </div>
+            </div>
+
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
-                className="px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-medium text-slate-600 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 transition cursor-pointer"
+                disabled={validPage === 1}
+                className="h-7 w-7 rounded-lg border border-slate-200 text-slate-600 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 transition cursor-pointer flex items-center justify-center"
+                aria-label="Previous page"
               >
-                Previous
+                <ChevronLeft size={14} />
               </button>
               {Array.from({ length: totalPages }, (_, i) => i + 1).map(
                 (pageNum) => (
@@ -641,10 +531,10 @@ export default function FieldAgentDashboard({
                     key={pageNum}
                     type="button"
                     onClick={() => setCurrentPage(pageNum)}
-                    className={`h-7 w-7 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center justify-center ${
-                      currentPage === pageNum
+                    className={`h-7 w-7 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center justify-center ${
+                      validPage === pageNum
                         ? "bg-blue-600 text-white shadow-xs"
-                        : "border border-slate-200 text-slate-700 hover:bg-slate-50 "
+                        : "text-slate-600 hover:bg-slate-100"
                     }`}
                   >
                     {pageNum}
@@ -656,10 +546,11 @@ export default function FieldAgentDashboard({
                 onClick={() =>
                   setCurrentPage((p) => Math.min(totalPages, p + 1))
                 }
-                disabled={currentPage === totalPages}
-                className="px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-medium text-slate-600 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 transition cursor-pointer"
+                disabled={validPage === totalPages}
+                className="h-7 w-7 rounded-lg border border-slate-200 text-slate-600 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 transition cursor-pointer flex items-center justify-center"
+                aria-label="Next page"
               >
-                Next
+                <ChevronRight size={14} />
               </button>
             </div>
           </div>

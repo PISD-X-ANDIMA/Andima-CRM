@@ -5,10 +5,24 @@ import Image from "next/image";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { supabase } from '@/lib/supabaseClient';
+import { useLanguage } from "@/lib/useLanguage";
 import {
   Users,
   ChevronDown,
 } from "lucide-react";
+
+const menuTranslationsId: Record<string, string> = {
+  "Dashboard": "Dasbor",
+  "Field Agent Dashboard": "Dasbor Field Agent",
+  "My Tasks": "Tugas Saya",
+  "Field Reports": "Laporan Lapangan",
+  "Company List": "Daftar Perusahaan",
+  "Meeting Schedule": "Jadwal Rapat",
+  "Record Conversation": "Catat Percakapan",
+  "Task of Field Agent": "Tugas Field Agent",
+  "Field Agent Management": "Manajemen Field Agent",
+  "Manage Accounts": "Kelola Akun",
+};
 
 interface SubMenuItem {
   name: string;
@@ -25,9 +39,9 @@ const defaultSalesExecutiveMenus: SubMenuItem[] = [
 ];
 
 const defaultFieldAgentMenus: SubMenuItem[] = [
-  { name: "Dashboard", href: "/dashboard/field-agent?tab=dashboard" },
+  { name: "Field Agent Dashboard", href: "/dashboard/field-agent?tab=dashboard" },
   { name: "My Tasks", href: "/dashboard/field-agent?tab=tasks" },
-  { name: "History", href: "/dashboard/field-agent?tab=history" },
+  { name: "Field Reports", href: "/dashboard/field-agent?tab=history" },
 ];
 
 const defaultManagerMenus: SubMenuItem[] = [
@@ -43,6 +57,7 @@ export function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { lang } = useLanguage();
 
   // Instant role detection from localStorage or pathname to eliminate the 1-2s delay
   const initialRole = (() => {
@@ -175,21 +190,23 @@ export function Sidebar() {
 
         {crmOpen && (
           <div className="ml-3 mt-2 border-l-2 border-white/25 pl-3">
-            <Link
-              href={sectionHref}
-              prefetch
-              aria-current={isCurrentDashboard ? "page" : undefined}
-              className={`flex items-center rounded-md border-l-2 px-2 py-[7px] text-[12.5px] font-semibold transition-colors ${
-                isCurrentDashboard
-                  ? "border-transparent bg-[#B0C6D4] text-[#44525c]"
-                  : "border-transparent text-white hover:bg-white/10"
-              }`}
-            >
-              {isCurrentDashboard && (
-                <span className="mr-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
-              )}
-              <span className="truncate">{roleTitle}</span>
-            </Link>
+            {sectionHref !== "/dashboard/field-agent" && (
+              <Link
+                href={sectionHref}
+                prefetch
+                aria-current={isCurrentDashboard ? "page" : undefined}
+                className={`flex items-center rounded-md border-l-2 px-2 py-[7px] text-[12.5px] font-semibold transition-colors ${
+                  isCurrentDashboard
+                    ? "border-transparent bg-[#B0C6D4] text-[#44525c]"
+                    : "border-transparent text-white hover:bg-white/10"
+                }`}
+              >
+                {isCurrentDashboard && (
+                  <span className="mr-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                )}
+                <span className="truncate">{roleTitle}</span>
+              </Link>
+            )}
 
             <div className="space-y-0.5">
               {submenuItems
@@ -198,9 +215,11 @@ export function Sidebar() {
                 const [rawItemPath, itemQuery] = item.href.split("?");
                 const itemPath = rawItemPath.replace(/\/+$/, "");
                 const currentPath = pathname.replace(/\/+$/, "");
+                const currentQuery = searchParams.toString();
                 // Item tanpa query aktif untuk path itu sendiri dan semua sub-path-nya.
                 const isActive = itemQuery
-                  ? itemPath === currentPath && itemQuery === searchParams.toString()
+                  ? itemPath === currentPath &&
+                    (itemQuery === currentQuery || (itemQuery === "tab=dashboard" && !currentQuery))
                   : itemPath === currentPath || currentPath.startsWith(`${itemPath}/`);
 
                 return (
@@ -217,7 +236,9 @@ export function Sidebar() {
                     {isActive && (
                       <span className="mr-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
                     )}
-                    <span className="truncate">{item.name}</span>
+                    <span className="truncate">
+                      {lang === "ID" ? menuTranslationsId[item.name] || item.name : item.name}
+                    </span>
                   </Link>
                 );
               })}
@@ -237,7 +258,7 @@ export function Sidebar() {
           }}
           className="flex h-10 w-full items-center justify-center rounded-full border-2 border-[#D9364F] bg-transparent px-4 text-base font-bold text-[#D9364F] transition-colors hover:bg-[#D9364F] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D9364F] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0F2342]"
         >
-          <span>Logout</span>
+          <span>{lang === "ID" ? "Keluar" : "Logout"}</span>
         </button>
       </div>
     </aside>

@@ -103,6 +103,18 @@ export async function POST(request: NextRequest) {
     const { data, error } = await db.from("a3_task_documents").insert(rows).select();
     if (error) throw error;
 
+    if (body.gps_penerimaan && typeof body.gps_penerimaan.latitude === "number") {
+      try {
+        await db.from("a2_field_task_notes").insert({
+          task_id: task.id,
+          sales_id: null,
+          notes: `GPS Penerimaan: Lat ${body.gps_penerimaan.latitude.toFixed(6)}, Lon ${body.gps_penerimaan.longitude?.toFixed(6)} (Akurasi ±${Math.round(body.gps_penerimaan.accuracy || 8)}m)`,
+        });
+      } catch {
+        // ignore note logging error
+      }
+    }
+
     return NextResponse.json(
       {
         success: true,

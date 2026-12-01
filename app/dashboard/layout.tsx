@@ -28,5 +28,14 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     redirect(roleHome(scope.role));
   }
 
-  return <DashboardShell><DashboardHeader isManager={Boolean(scope.isManager)} />{children}</DashboardShell>;
+  return (
+    <DashboardShell>
+      <DashboardHeader
+        isManager={Boolean(scope.isManager)}
+        userRole={scope.role}
+        initialUsername={scope.name}
+      />
+      {children}
+    </DashboardShell>
+  );
 }

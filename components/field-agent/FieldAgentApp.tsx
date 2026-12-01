@@ -4,12 +4,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import FieldAgentDashboard from "./FieldAgentDashboard";
 import CameraCaptureModal from "./CameraCaptureModal";
+import TaskOfFieldAgent from "../TaskOfFieldAgent";
 import {
   exportMyTaskToPdfFile,
   openMyTaskPrintReport,
 } from "@/lib/myTaskExport";
 import { searchCountryLocations } from "@/lib/countryLocations";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { useLanguage } from "@/lib/useLanguage";
 import {
   AlertTriangle,
   ArrowDown,
@@ -44,13 +46,16 @@ import {
   Eye,
   Zap,
   X,
+  ZoomIn,
+  ZoomOut,
+  Crosshair,
 } from "lucide-react";
 
 /* =========================================================
  TYPES
 ========================================================= */
 
-type Status = "Completed" | "Has Issue";
+type Status = "Available" | "In Progress" | "Completed" | "Has Issue";
 
 type Screen =
   | "dashboard"
@@ -60,7 +65,8 @@ type Screen =
   | "detail"
   | "handover"
   | "documentation"
-  | "history";
+  | "history"
+  | "need-backup";
 
 type Job = {
   id: string;
@@ -69,6 +75,8 @@ type Job = {
   task_title?: string;
   customer?: string;
   sales_executive?: string;
+  field_agent_id?: string | null;
+  is_mine?: boolean;
   field_agent_name?: string;
   shipper?: string;
   consignee?: string;
@@ -102,6 +110,8 @@ type ApiTask = {
   customer?: string;
   sales_executive?: string;
   sales_pic?: string;
+  field_agent_id?: string | null;
+  is_mine?: boolean;
   shipper?: string;
   consignee?: string;
   origin?: string;
@@ -127,8 +137,9 @@ type ApiTask = {
 ========================================================= */
 
 const statusClass: Record<Status, string> = {
+  Available: "bg-sky-50 text-sky-700 border-sky-200",
+  "In Progress": "bg-amber-50 text-amber-700 border-amber-200",
   Completed: "bg-emerald-50 text-emerald-700 border-emerald-200",
-
   "Has Issue": "bg-red-50 text-red-700 border-red-200",
 };
 
@@ -150,9 +161,16 @@ function mapDatabaseStatus(
   if (
     hasIssue === true ||
     raw === "HAS_ISSUE" ||
+    raw === "HAS ISSUE" ||
     verificationStatus === "Issue Found"
   ) {
     return "Has Issue";
+  }
+  if (raw === "IN PROGRESS" || raw === "IN_PROGRESS") {
+    return "In Progress";
+  }
+  if (raw === "AVAILABLE") {
+    return "Available";
   }
   if (raw === "COMPLETED" || raw === "SELESAI") {
     return "Completed";
@@ -166,9 +184,12 @@ function mapDatabaseStatus(
 function mapApiJob(task: ApiTask): Job {
   const rawStatus = (task.status || "").trim().toUpperCase();
   const isCompleted = rawStatus === "COMPLETED" || rawStatus === "SELESAI";
+  const isInProgress = rawStatus === "IN PROGRESS" || rawStatus === "IN_PROGRESS";
+  const isAvailable = rawStatus === "AVAILABLE";
   const isIssue = Boolean(
     task.has_issue === true ||
       rawStatus === "HAS_ISSUE" ||
+      rawStatus === "HAS ISSUE" ||
       task.verification_status === "Issue Found",
   );
 
@@ -177,6 +198,14 @@ function mapApiJob(task: ApiTask): Job {
     currentStatus = "Has Issue";
   } else if (isCompleted) {
     currentStatus = "Completed";
+  } else if (isInProgress) {
+    currentStatus = "In Progress";
+  } else if (isAvailable) {
+    currentStatus = "Available";
+  } else if (task.field_agent_id) {
+    currentStatus = "In Progress";
+  } else {
+    currentStatus = "Available";
   }
 
   const originVal =
@@ -219,6 +248,8 @@ function mapApiJob(task: ApiTask): Job {
     task_title: task.task_title,
     customer: task.customer,
     sales_executive: salesVal,
+    field_agent_id: task.field_agent_id ?? null,
+    is_mine: Boolean(task.is_mine),
     shipper: task.shipper,
     consignee: task.consignee,
     origin: originVal,
@@ -314,7 +345,7 @@ export default function FieldAgentApp({
   useEffect(() => {
     if (
       urlTab &&
-      ["field-agent", "tasks", "history", "dashboard"].includes(urlTab)
+      ["field-agent", "tasks", "history", "dashboard", "need-backup"].includes(urlTab)
     ) {
       setScreen(urlTab);
     }
@@ -348,10 +379,10 @@ export default function FieldAgentApp({
     [currentUser.id, currentUser.name],
   );
 
-  // State Add Task & Claiming & Reassign
-  const [isAddTaskOpen, setIsAddTaskOpen] = useState(false);
-  const [isClaimingJob, setIsClaimingJob] = useState(false);
-  const [reassignModalJob, setReassignModalJob] = useState<Job | null>(null);
+  // State Claiming & Loading & Input My Task Modal
+  const [loadingTasks, setLoadingTasks] = useState(true);
+  const [claimingJobNumber, setClaimingJobNumber] = useState<string | null>(null);
+  const [inputTaskJob, setInputTaskJob] = useState<Job | null>(null);
 
   /* =======================================================
  LOAD DATA FROM SUPABASE THROUGH API
@@ -359,8 +390,8 @@ export default function FieldAgentApp({
 
   const loadA3Tasks = async () => {
     try {
+      setLoadingTasks(true);
       setApiError(null);
-      setNotice("Loading task data...");
 
       const response = await fetch("/api/feature/A3-tasks", {
         method: "GET",
@@ -383,17 +414,11 @@ export default function FieldAgentApp({
 
       setJobs(mappedJobs);
 
-      if (mappedJobs.length > 0) {
+      if (mappedJobs.length > 0 && !selected) {
         setSelected(mappedJobs[0]);
-      } else {
+      } else if (mappedJobs.length === 0) {
         setSelected(null);
       }
-
-      setNotice(`${mappedJobs.length} tasks successfully loaded.`);
-
-      setTimeout(() => {
-        setNotice("");
-      }, 2500);
     } catch (error) {
       console.error("Failed to load A3 tasks:", error);
 
@@ -404,6 +429,8 @@ export default function FieldAgentApp({
 
       setApiError(errorMessage);
       setNotice("Failed to load tasks from database.");
+    } finally {
+      setLoadingTasks(false);
     }
   };
 
@@ -411,124 +438,58 @@ export default function FieldAgentApp({
     loadA3Tasks();
   }, []);
 
-  const handleSelectAvailableJob = (newJob: Job) => {
-    setSelected(newJob);
-    setIsClaimingJob(true);
-    setIsAddTaskOpen(false);
-    setScreen("handover");
-  };
+  const handleClaimJob = async (jobToClaim: Job) => {
+    const jobNumberStr = no(jobToClaim);
+    if (!jobNumberStr || jobNumberStr === "-" || claimingJobNumber) return;
 
-  const handleReleaseJob = async (jobToRelease: Job) => {
-    if (!jobToRelease) return;
-    const jobNumberStr = no(jobToRelease);
-    const confirmed = window.confirm(
-      `Are you sure you want to release job ${jobNumberStr}?`,
-    );
-    if (!confirmed) return;
-
-    setSaving(true);
-    setNotice("Processing job release...");
+    setClaimingJobNumber(jobNumberStr);
+    setNotice("");
 
     try {
-      const res = await fetch("/api/feature/A3-release-job", {
-        method: "POST",
+      const response = await fetch("/api/feature/A3-tasks", {
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           jobNumber: jobNumberStr,
-          fieldAgentId: currentAgent.id,
-          performedBy: currentAgent.name,
+          action: "CLAIM",
         }),
       });
 
-      const resJson = await res.json().catch(() => null);
+      const result = await response.json().catch(() => null);
 
-      if (!res.ok) {
-        const errorMsg = resJson?.error || "Failed to release job.";
-        throw new Error(errorMsg);
+      if (!response.ok || !result?.success) {
+        const msg =
+          result?.error ||
+          "Pekerjaan ini sudah diambil oleh Field Agent lain.";
+        setNotice(msg);
+        window.alert(msg);
+        await loadA3Tasks();
+        return;
       }
 
-      setNotice("Job released successfully.");
       await loadA3Tasks();
-      setScreen("tasks");
-    } catch (err) {
-      console.error("Error releasing job:", err);
-      setNotice(err instanceof Error ? err.message : "Failed to release job.");
-    } finally {
-      setSaving(false);
-    }
-  };
 
-  const handleReassignJob = async (
-    jobToReassign: Job,
-    targetAgent: { id: string | null; name: string },
-    reason: string,
-  ) => {
-    if (!jobToReassign) return;
-    const jobNumberStr = no(jobToReassign);
-
-    setSaving(true);
-    setNotice(`Reassigning job to ${targetAgent.name}...`);
-
-    try {
-      const res = await fetch("/api/feature/A3-reassign-job", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jobNumber: jobNumberStr,
-          targetAgentId: targetAgent.id,
-          targetAgentName: targetAgent.name,
-          reason,
-          performedBy: currentAgent.name,
-        }),
-      });
-
-      const resJson = await res.json().catch(() => null);
-
-      if (!res.ok) {
-        const errorMsg = resJson?.error || "Failed to reassign job.";
-        throw new Error(errorMsg);
-      }
-
-      // Sync ke localStorage andima_field_agent_figma_tasks jika ada
-      if (typeof window !== "undefined") {
-        try {
-          const cached = localStorage.getItem("andima_field_agent_figma_tasks");
-          if (cached) {
-            const parsed = JSON.parse(cached);
-            if (Array.isArray(parsed)) {
-              const updated = parsed.map((t: any) => {
-                if (
-                  t.job_number === jobToReassign.job_number ||
-                  t.id === jobToReassign.id
-                ) {
-                  return {
-                    ...t,
-                    field_agent_id: targetAgent.id,
-                    assigned_to: targetAgent.name,
-                  };
-                }
-                return t;
-              });
-              localStorage.setItem(
-                "andima_field_agent_figma_tasks",
-                JSON.stringify(updated),
-              );
-            }
-          }
-        } catch (e) {
-          console.warn("Error updating local storage cache:", e);
-        }
-      }
-
-      setNotice(`Job successfully reassigned to ${targetAgent.name}.`);
-      setReassignModalJob(null);
+      const claimedJob: Job = {
+        ...jobToClaim,
+        status: "In Progress",
+        field_agent_id: currentAgent.id,
+        assigned_to: currentAgent.name,
+        is_mine: true,
+      };
+      setSelected(claimedJob);
+      setInputTaskJob(claimedJob);
+      setNotice(`Pekerjaan ${jobNumberStr} berhasil diambil (In Progress).`);
+      setTimeout(() => setNotice(""), 3000);
+    } catch (error) {
+      const msg =
+        error instanceof Error
+          ? error.message
+          : "Gagal mengambil pekerjaan. Silakan coba lagi.";
+      setNotice(msg);
+      window.alert(msg);
       await loadA3Tasks();
-      setScreen("tasks");
-    } catch (err) {
-      console.error("Error reassigning job:", err);
-      setNotice(err instanceof Error ? err.message : "Failed to reassign job.");
     } finally {
-      setSaving(false);
+      setClaimingJobNumber(null);
     }
   };
 
@@ -573,6 +534,8 @@ export default function FieldAgentApp({
   const counts = useMemo(
     () => ({
       All: activeJobs.length,
+      Available: activeJobs.filter((j) => j.status === "Available").length,
+      "In Progress": activeJobs.filter((j) => j.status === "In Progress").length,
       "Has Issue": activeJobs.filter(
         (j) => j.status === "Has Issue" || j.has_issue,
       ).length,
@@ -585,6 +548,8 @@ export default function FieldAgentApp({
       const matchesFilter =
         filter === "All" ||
         filter === "All Tasks" ||
+        (filter === "Available" && job.status === "Available") ||
+        (filter === "In Progress" && job.status === "In Progress") ||
         (filter === "Has Issue" &&
           (job.status === "Has Issue" || job.has_issue));
 
@@ -612,7 +577,7 @@ export default function FieldAgentApp({
 
   const openJob = (job: Job) => {
     setSelected(job);
-    setScreen("detail");
+    setInputTaskJob(job);
     setNotice("");
   };
 
@@ -739,7 +704,7 @@ export default function FieldAgentApp({
           notes: data.gps
             ? `GPS: ${data.gps.latitude.toFixed(6)}, ${data.gps.longitude.toFixed(6)} (Accuracy: ±${Math.round(data.gps.accuracy)}m) | Area: ${data.location} | Server Timestamp: ${data.serverTimestamp || new Date().toISOString()} | Task: ${taskIdStr}`
             : null,
-          claimJob: isClaimingJob,
+          claimJob: false,
           fieldAgentId: currentAgent.id,
           performedBy: currentAgent.name,
         }),
@@ -750,11 +715,6 @@ export default function FieldAgentApp({
         throw new Error(
           errJson?.error || "Failed to save physical cargo handover.",
         );
-      }
-
-      if (isClaimingJob) {
-        setIsClaimingJob(false);
-        await loadA3Tasks();
       }
 
       // 2. Simpan Dokumentasi & Foto
@@ -987,30 +947,14 @@ export default function FieldAgentApp({
               setFilter={setFilter}
               setQuery={setQuery}
               openJob={openJob}
-              onAddTask={() => setIsAddTaskOpen(true)}
+              onClaimJob={handleClaimJob}
+              claimingJobNumber={claimingJobNumber}
+              loading={loadingTasks}
+              apiError={apiError}
+              onRetry={loadA3Tasks}
               activeAgentName={
                 currentAgent?.name || "Andima WebDev (Field Inspector)"
               }
-            />
-          )}
-
-          {screen === "detail" && (
-            <JobDetail
-              job={selected}
-              onBack={() => setScreen("tasks")}
-              onHandover={() => setScreen("handover")}
-              onRelease={() => selected && handleReleaseJob(selected)}
-              onReassign={() => selected && setReassignModalJob(selected)}
-              releasing={saving}
-            />
-          )}
-
-          {(screen === "handover" || screen === "documentation") && (
-            <UnifiedJobForm
-              job={selected}
-              back={() => setScreen(isClaimingJob ? "tasks" : "detail")}
-              onSubmit={handleUnifiedJobSubmit}
-              saving={saving}
             />
           )}
 
@@ -1019,9 +963,21 @@ export default function FieldAgentApp({
               jobs={jobs}
               query={query}
               setQuery={setQuery}
+              loading={loadingTasks}
               apiError={apiError}
               onRetry={loadA3Tasks}
             />
+          )}
+
+          {screen === "need-backup" && (
+            <div className="w-full">
+              <TaskOfFieldAgent
+                currentUser={{
+                  name: currentAgent?.name || "Field Agent",
+                  role: "Field Agent",
+                }}
+              />
+            </div>
           )}
         </div>
       </div>
@@ -1047,39 +1003,16 @@ export default function FieldAgentApp({
         />
       )}
 
-      {isAddTaskOpen && (
-        <AddTaskModal
-          onClose={() => setIsAddTaskOpen(false)}
+      {inputTaskJob && (
+        <InputMyTaskModal
+          job={inputTaskJob}
           currentAgent={currentAgent}
-          existingJobs={jobs}
-          onSelectJob={(newJob) => {
-            setJobs((prev) => [
-              newJob,
-              ...prev.filter((j) => no(j) !== no(newJob)),
-            ]);
-            setSelected(newJob);
-            setIsClaimingJob(false);
-            setIsAddTaskOpen(false);
-            setScreen("tasks");
-            setNotice("");
-          }}
+          onClose={() => setInputTaskJob(null)}
+          onCompleted={loadA3Tasks}
         />
       )}
 
-      {reassignModalJob && (
-        <ReassignModal
-          job={reassignModalJob}
-          currentAgent={currentAgent}
-          availableAgents={[]}
-          onClose={() => setReassignModalJob(null)}
-          onConfirm={(targetAgent, reason) =>
-            handleReassignJob(reassignModalJob, targetAgent, reason)
-          }
-          saving={saving}
-        />
-      )}
-
-      {notice && !isAddTaskOpen && !completionOpen && (
+      {notice && !completionOpen && !inputTaskJob && (
         <div className="fixed bottom-6 right-6 z-50 rounded-lg border border-blue-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 shadow-lg">
           {notice}
         </div>
@@ -1608,14 +1541,12 @@ function Tabs({
   filter,
   counts,
   setFilter,
-  onAddTask,
   onPrint,
   onDownloadPdf,
 }: {
   filter: string;
   counts: Record<string, number>;
   setFilter: (v: string) => void;
-  onAddTask?: () => void;
   onPrint?: () => void;
   onDownloadPdf?: () => void;
 }) {
@@ -1638,6 +1569,8 @@ function Tabs({
 
   const tabItems = [
     { id: "All", label: "All Tasks", count: counts["All"] || 0 },
+    { id: "Available", label: "Available", count: counts["Available"] || 0 },
+    { id: "In Progress", label: "In Progress", count: counts["In Progress"] || 0 },
     { id: "Has Issue", label: "Has Issue", count: counts["Has Issue"] || 0 },
   ];
 
@@ -1748,17 +1681,6 @@ function Tabs({
             </div>
           )}
         </div>
-
-        {onAddTask && (
-          <button
-            type="button"
-            onClick={onAddTask}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition cursor-pointer"
-          >
-            <Plus size={15} />
-            <span>Add New Task</span>
-          </button>
-        )}
       </div>
     </div>
   );
@@ -1771,6 +1693,8 @@ function Searchbar({
   query: string;
   setQuery: (v: string) => void;
 }) {
+  const { lang } = useLanguage();
+  const isId = lang === "ID";
   return (
     <div className="mb-4 flex rounded-xl border border-slate-200 bg-white p-2 shadow-xs">
       <label className="relative flex-1">
@@ -1779,8 +1703,12 @@ function Searchbar({
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search Job Number, Customer, or MAWB/HAWB..."
-          className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-9 pr-3 text-xs text-slate-700 placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+          placeholder={
+            isId
+              ? "Cari Nomor Job, Pelanggan, atau MAWB/HAWB..."
+              : "Search Job Number, Customer, or MAWB/HAWB..."
+          }
+          className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-[14px] leading-[20px] font-normal text-slate-700 placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
         />
       </label>
     </div>
@@ -1795,7 +1723,11 @@ function TaskList({
   setFilter,
   setQuery,
   openJob,
-  onAddTask,
+  onClaimJob,
+  claimingJobNumber,
+  loading = false,
+  apiError,
+  onRetry,
   activeAgentName = "Andima WebDev (Field Inspector)",
 }: {
   jobs: Job[];
@@ -1805,39 +1737,72 @@ function TaskList({
   setFilter: (v: string) => void;
   setQuery: (v: string) => void;
   openJob: (j: Job) => void;
-  onAddTask?: () => void;
+  onClaimJob?: (j: Job) => void;
+  claimingJobNumber?: string | null;
+  loading?: boolean;
+  apiError?: string | null;
+  onRetry?: () => void;
   activeAgentName?: string;
 }) {
+  const { lang } = useLanguage();
+  const isId = lang === "ID";
   return (
     <>
       <section className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            My Task
+          <h1 className="text-[36px] leading-[40px] font-semibold tracking-tight text-slate-900">
+            {isId ? "Tugas Saya" : "My Task"}
           </h1>
 
-          <p className="mt-1 text-xs text-slate-500">
-            List of tasks assigned to you.
+          <p className="mt-1 text-[14px] leading-[20px] font-normal text-slate-500">
+            {isId
+              ? "Daftar tugas lapangan yang tersedia dan ditugaskan dari database."
+              : "List of available and assigned field tasks from the database."}
           </p>
         </div>
       </section>
 
-      {/* Searchbar (Gambar 2) berada di atas */}
+      {apiError && (
+        <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+          <div className="flex items-center gap-2 font-medium">
+            <AlertCircle size={15} className="shrink-0 text-red-500" />
+            <span>Gagal memuat data pekerjaan: {apiError}</span>
+          </div>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 transition cursor-pointer shrink-0"
+            >
+              <RefreshCw size={12} />
+              <span>Coba Lagi</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Searchbar berada di atas */}
       <Searchbar query={query} setQuery={setQuery} />
 
-      {/* Tabs & Action bar (Gambar 1) berada di bawah search */}
+      {/* Tabs & Action bar berada di bawah search */}
       <Tabs
         filter={filter}
         counts={counts}
         setFilter={setFilter}
-        onAddTask={onAddTask}
         onPrint={() => openMyTaskPrintReport(jobs, activeAgentName, filter)}
         onDownloadPdf={() =>
           exportMyTaskToPdfFile(jobs, activeAgentName, filter)
         }
       />
 
-      <JobsTable jobs={jobs} action={openJob} history={false} />
+      <JobsTable
+        jobs={jobs}
+        action={openJob}
+        onClaimJob={onClaimJob}
+        claimingJobNumber={claimingJobNumber}
+        loading={loading}
+        history={false}
+      />
     </>
   );
 }
@@ -1845,12 +1810,22 @@ function TaskList({
 function JobsTable({
   jobs,
   action,
+  onProblemClick,
+  onClaimJob,
+  claimingJobNumber,
+  loading = false,
   history,
 }: {
   jobs: Job[];
   action?: (j: Job) => void;
+  onProblemClick?: (j: Job) => void;
+  onClaimJob?: (j: Job) => void;
+  claimingJobNumber?: string | null;
+  loading?: boolean;
   history: boolean;
 }) {
+  const { lang } = useLanguage();
+  const isId = lang === "ID";
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 8;
 
@@ -1868,124 +1843,89 @@ function JobsTable({
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[800px] text-left text-xs text-slate-600">
-          <thead className="border-b border-slate-200/80 bg-[#edf4fb] text-xs font-bold text-slate-800">
+        <table className="w-full min-w-[800px] text-left text-[14px] leading-[20px] font-medium text-slate-600">
+          <thead className="border-b border-slate-200/80 bg-[#edf4fb] text-[14px] leading-[20px] font-semibold text-slate-800">
             {history ? (
               <tr>
-                <th className="px-4 py-3.5">Field Agent Name</th>
+                <th className="px-4 py-3.5">{isId ? "Nomor Job" : "Job Number"}</th>
+
+                <th className="px-4 py-3.5">{isId ? "Pelanggan" : "Customer"}</th>
+
+                <th className="px-4 py-3.5">Field Agent</th>
 
                 <th className="px-4 py-3.5">Sales Executive</th>
 
-                <th className="px-4 py-3.5">Job Number</th>
+                <th className="px-4 py-3.5">{isId ? "Asal" : "Origin"}</th>
 
-                <th className="px-4 py-3.5">Customer</th>
+                <th className="px-4 py-3.5">{isId ? "Tujuan" : "Destination"}</th>
 
-                <th className="px-4 py-3.5">Origin</th>
+                <th className="px-4 py-3.5 text-center">Status</th>
 
-                <th className="px-4 py-3.5">Destination</th>
-
-                <th className="px-4 py-3.5 text-center">
-                  Problem/Issue (Yes/No)
-                </th>
-
-                <th className="px-4 py-3.5 text-center">Action</th>
+                <th className="px-4 py-3.5 text-center">{isId ? "Detail" : "Detail"}</th>
               </tr>
             ) : (
               <tr>
-                <th className="px-4 py-3.5">Job Number</th>
+                <th className="px-4 py-3.5">{isId ? "Nomor Job" : "Job Number"}</th>
 
-                <th className="px-4 py-3.5">Customer</th>
+                <th className="px-4 py-3.5">{isId ? "Pelanggan" : "Customer"}</th>
 
-                <th className="px-4 py-3.5">Sales Executive</th>
+                <th className="px-4 py-3.5">Sales</th>
 
-                <th className="px-4 py-3.5">
-                  Route (Origin &rarr; Destination)
-                </th>
-
-                <th className="px-4 py-3.5 text-center">Problem (Yes/No)</th>
+                <th className="px-4 py-3.5">{isId ? "Rute" : "Route"}</th>
 
                 <th className="px-4 py-3.5 text-center">Status</th>
+
+                <th className="px-4 py-3.5 text-center">Detail</th>
               </tr>
             )}
           </thead>
 
           <tbody className="divide-y divide-slate-100">
-            {paginatedJobs.map((job) => (
+            {loading ? (
+              Array.from({ length: 5 }).map((_, idx) => (
+                <tr key={`skeleton-${idx}`} className="animate-pulse">
+                  {history ? (
+                    <>
+                      <td className="px-4 py-3.5"><div className="h-4 w-24 rounded bg-slate-200" /></td>
+                      <td className="px-4 py-3.5"><div className="h-4 w-40 rounded bg-slate-200" /></td>
+                      <td className="px-4 py-3.5"><div className="h-4 w-28 rounded bg-slate-200" /></td>
+                      <td className="px-4 py-3.5"><div className="h-4 w-28 rounded bg-slate-200" /></td>
+                      <td className="px-4 py-3.5"><div className="h-4 w-28 rounded bg-slate-200" /></td>
+                      <td className="px-4 py-3.5"><div className="h-4 w-28 rounded bg-slate-200" /></td>
+                      <td className="px-4 py-3.5 text-center"><div className="mx-auto h-5 w-14 rounded-full bg-slate-200" /></td>
+                      <td className="px-4 py-3.5 text-center"><div className="mx-auto h-4 w-16 rounded bg-slate-200" /></td>
+                    </>
+                  ) : (
+                    <>
+                      <td className="px-4 py-3.5">
+                        <div className="h-4 w-28 rounded bg-slate-200" />
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <div className="h-4 w-44 rounded bg-slate-200" />
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <div className="h-4 w-28 rounded bg-slate-200" />
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <div className="h-4 w-36 rounded bg-slate-200" />
+                      </td>
+                      <td className="px-4 py-3.5 text-center">
+                        <div className="mx-auto h-5 w-14 rounded-full bg-slate-200" />
+                      </td>
+                      <td className="px-4 py-3.5 text-center">
+                        <div className="mx-auto h-4 w-20 rounded bg-slate-200" />
+                      </td>
+                    </>
+                  )}
+                </tr>
+              ))
+            ) : (
+              paginatedJobs.map((job) => (
               <tr
                 key={job.id}
                 className="hover:bg-slate-50/80 transition-colors"
               >
                 {history ? (
-                  <>
-                    <td className="px-4 py-3.5 text-xs text-slate-700 font-medium">
-                      {job.assigned_to || "-"}
-                    </td>
-
-                    <td className="px-4 py-3.5 text-xs text-slate-600">
-                      {job.sales_executive || "-"}
-                    </td>
-
-                    <td className="px-4 py-3.5 font-semibold text-blue-600">
-                      {action ? (
-                        <button
-                          type="button"
-                          onClick={() => action(job)}
-                          className="cursor-pointer hover:underline text-left font-semibold text-blue-600"
-                        >
-                          {no(job)}
-                        </button>
-                      ) : (
-                        no(job)
-                      )}
-                    </td>
-
-                    <td className="px-4 py-3.5 text-xs text-slate-700 font-medium">
-                      {job.customer || "-"}
-                    </td>
-
-                    <td className="px-4 py-3.5 text-xs text-slate-600">
-                      {job.origin && job.origin !== "[BELUM ADA]"
-                        ? job.origin
-                        : "-"}
-                    </td>
-
-                    <td className="px-4 py-3.5 text-xs text-slate-600">
-                      {job.destination && job.destination !== "[BELUM ADA]"
-                        ? job.destination
-                        : "-"}
-                    </td>
-
-                    <td className="px-4 py-3.5 text-center">
-                      {job.has_issue === true || job.status === "Has Issue" ? (
-                        <span className="inline-flex items-center rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-semibold text-red-700 border border-red-200">
-                          Yes
-                        </span>
-                      ) : job.has_issue === false ? (
-                        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
-                          No
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-500 border border-slate-200">
-                          -
-                        </span>
-                      )}
-                    </td>
-
-                    <td className="px-4 py-3.5 text-center whitespace-nowrap">
-                      {action && (
-                        <button
-                          type="button"
-                          onClick={() => action(job)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-50 text-blue-600 hover:bg-blue-100 border border-blue-200/80 transition-all cursor-pointer shadow-2xs active:scale-[0.98]"
-                          title="Open field report details"
-                        >
-                          <Eye size={13} />
-                          <span>Report Details</span>
-                        </button>
-                      )}
-                    </td>
-                  </>
-                ) : (
                   <>
                     <td className="px-4 py-3.5 font-semibold text-blue-600 whitespace-nowrap">
                       {action ? (
@@ -2005,8 +1945,85 @@ function JobsTable({
                       {job.customer || "-"}
                     </td>
 
+                    <td className="px-4 py-3.5 text-xs text-slate-700 font-medium whitespace-nowrap">
+                      {job.assigned_to || "-"}
+                    </td>
+
+                    <td className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
+                      {job.sales_executive || "-"}
+                    </td>
+
+                    <td className="px-4 py-3.5 text-xs text-slate-600">
+                      {job.origin && job.origin !== "[BELUM ADA]"
+                        ? job.origin
+                        : "-"}
+                    </td>
+
+                    <td className="px-4 py-3.5 text-xs text-slate-600">
+                      {job.destination && job.destination !== "[BELUM ADA]"
+                        ? job.destination
+                        : "-"}
+                    </td>
+
+                    <td className="px-4 py-3.5 text-center whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => onProblemClick && onProblemClick(job)}
+                        title={
+                          isId
+                            ? "Klik untuk melihat status laporan"
+                            : "Click to view report status"
+                        }
+                        className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition cursor-pointer"
+                      >
+                        {isId ? "Selesai" : "Completed"}
+                      </button>
+                    </td>
+
+                    <td className="px-4 py-3.5 text-center whitespace-nowrap">
+                      {action && (
+                        <button
+                          type="button"
+                          onClick={() => action(job)}
+                          className="text-xs font-semibold text-blue-600 hover:underline transition cursor-pointer"
+                          title={isId ? "Buka detail laporan" : "Open field report details"}
+                        >
+                          {isId ? "Lihat Detail" : "See More"}
+                        </button>
+                      )}
+                    </td>
+                  </>
+                ) : (
+                  <>
+                    <td className="px-4 py-3.5 font-semibold text-blue-600 whitespace-nowrap">
+                      {job.status === "Available" ? (
+                        <button
+                          type="button"
+                          disabled={claimingJobNumber === no(job)}
+                          onClick={() => onClaimJob && onClaimJob(job)}
+                          className="cursor-pointer hover:underline text-left font-semibold text-blue-600 disabled:opacity-60"
+                        >
+                          {no(job)}
+                        </button>
+                      ) : action && (job.is_mine || (job.status === "Has Issue" && !job.field_agent_id)) ? (
+                        <button
+                          type="button"
+                          onClick={() => action(job)}
+                          className="cursor-pointer hover:underline text-left font-semibold text-blue-600"
+                        >
+                          {no(job)}
+                        </button>
+                      ) : (
+                        <span className="font-semibold text-slate-800">{no(job)}</span>
+                      )}
+                    </td>
+
+                    <td className="px-4 py-3.5 text-xs text-slate-700 font-medium">
+                      {job.customer || "-"}
+                    </td>
+
                     <td className="px-4 py-3.5 text-xs text-slate-700 font-semibold whitespace-nowrap">
-                      {job.sales_executive || "Ms. Wulan"}
+                      {job.sales_executive || "-"}
                     </td>
 
                     <td className="px-4 py-3.5 text-xs text-slate-600">
@@ -2027,34 +2044,71 @@ function JobsTable({
                     </td>
 
                     <td className="px-4 py-3.5 text-center whitespace-nowrap">
-                      {job.has_issue || job.status === "Has Issue" ? (
-                        <span className="inline-flex items-center rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-semibold text-red-700 border border-red-200">
-                          Yes (Has Issue)
+                      {job.status === "Available" ||
+                      job.is_mine ||
+                      (job.status === "Has Issue" && !job.field_agent_id) ? (
+                        <span className="inline-flex items-center rounded-full bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 border border-sky-200">
+                          {isId ? "Penugasan" : "Assignment"}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
-                          No (All Good)
+                        <span className="inline-flex items-center rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-semibold text-red-700 border border-red-200">
+                          {isId ? "Bermasalah" : "Has Issue"}
                         </span>
                       )}
                     </td>
 
                     <td className="px-4 py-3.5 text-center whitespace-nowrap">
-                      <StatusBadge
-                        status={job.status}
-                        onClick={action ? () => action(job) : undefined}
-                      />
+                      {job.status === "Available" ? (
+                        <button
+                          type="button"
+                          disabled={claimingJobNumber === no(job)}
+                          onClick={() => onClaimJob && onClaimJob(job)}
+                          className="inline-flex items-center justify-center gap-1 text-xs font-semibold text-blue-600 hover:underline disabled:opacity-60 transition cursor-pointer"
+                        >
+                          {claimingJobNumber === no(job) && (
+                            <RefreshCw size={12} className="animate-spin" />
+                          )}
+                          <span>{isId ? "Lihat Detail..." : "See more..."}</span>
+                        </button>
+                      ) : job.is_mine || (job.status === "Has Issue" && !job.field_agent_id) ? (
+                        action && (
+                          <button
+                            type="button"
+                            onClick={() => action(job)}
+                            className="text-xs font-semibold text-blue-600 hover:underline transition cursor-pointer"
+                          >
+                            {isId ? "Lihat Detail..." : "See more..."}
+                          </button>
+                        )
+                      ) : (
+                        <span
+                          title={
+                            isId
+                              ? "Pekerjaan sedang dikerjakan oleh Field Agent lain"
+                              : "Task is currently being handled by another Field Agent"
+                          }
+                          className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 select-none"
+                        >
+                          {isId ? "Diproses" : "In Progress"}
+                        </span>
+                      )}
                     </td>
                   </>
                 )}
               </tr>
-            ))}
+            ))
+            )}
           </tbody>
         </table>
       </div>
 
-      {jobs.length === 0 && (
-        <div className="p-10 text-center text-xs text-slate-500">
-          No tasks match the filter.
+      {!loading && jobs.length === 0 && (
+        <div className="flex flex-col items-center justify-center p-10 text-center text-xs text-slate-500">
+          <Package size={24} className="mb-2 text-slate-300" />
+          <p className="font-semibold text-slate-700">Belum ada pekerjaan tersedia</p>
+          <p className="mt-1 text-slate-400">
+            Tidak ada data pekerjaan yang cocok dengan filter saat ini.
+          </p>
         </div>
       )}
 
@@ -2125,1276 +2179,6 @@ function JobsTable({
 }
 
 /* =========================================================
- JOB DETAIL
-========================================================= */
-
-function JobDetail({
-  job,
-  onHandover,
-  onRelease,
-  onReassign,
-  onBack,
-  releasing,
-}: {
-  job: Job | null;
-  onHandover: () => void;
-  onRelease?: () => void;
-  onReassign?: () => void;
-  onBack?: () => void;
-  releasing?: boolean;
-}) {
-  if (!job) {
-    return (
-      <div className="w-full rounded-xl border border-slate-100 p-8">
-        Job not found.
-      </div>
-    );
-  }
-
-  const canRelease = Boolean(
-    job.field_stage === "Assigned" || job.field_stage === "Draft",
-  );
-
-  const info = [
-    ["Job Number", no(job)],
-    ["Transaction Number", job.transaction_number || "-"],
-    ["Task", job.task_title || "-"],
-    ["Customer", job.customer || "-"],
-    ["Shipper", job.shipper || "-"],
-    ["Consignee", job.consignee || "-"],
-    ["MAWB / HAWB", mawb(job)],
-    ["Location", job.location || "-"],
-    ["Assigned To", job.assigned_to || "-"],
-    ["Handover Status", job.handover_status || "PENDING"],
-    ["Actual Cargo", job.actual_cargo || "-"],
-    ["Documentation", job.documentation_status || "PENDING"],
-    ["Supporting Documents", job.supporting_documents_status || "PENDING"],
-  ];
-
-  return (
-    <div className="w-full rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 md:p-6">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/60 pb-4">
-        <div className="flex items-center gap-3">
-          {onBack && (
-            <button
-              type="button"
-              onClick={onBack}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 hover:text-blue-600 transition cursor-pointer"
-            >
-              <ArrowLeft size={14} />
-              <span>Back</span>
-            </button>
-          )}
-          <div>
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900">
-              Job Details
-            </h1>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Complete cargo assignment details and field execution access.
-            </p>
-          </div>
-        </div>
-
-        <StatusBadge status={job.status} />
-      </div>
-
-      <section className="rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs">
-        <h2 className="mb-4 text-base font-bold text-slate-900 tracking-tight">
-          Job Information
-        </h2>
-
-        <div className="grid gap-x-10 gap-y-1 lg:grid-cols-2">
-          {info.map(([label, value]) => (
-            <div
-              className="grid grid-cols-[160px_1fr] border-b border-slate-100 py-3 text-xs"
-              key={label}
-            >
-              <span className="text-slate-500">{label}</span>
-
-              <b className="text-right font-semibold text-slate-900 leading-5">
-                {value}
-              </b>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="mt-6 rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {canRelease && onRelease && (
-              <button
-                type="button"
-                onClick={onRelease}
-                disabled={releasing}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-100 transition cursor-pointer disabled:opacity-50"
-              >
-                <Trash2 size={14} />
-                <span>{releasing ? "Releasing Job..." : "Release Job"}</span>
-              </button>
-            )}
-
-            {onReassign && job.status !== "Completed" && (
-              <button
-                type="button"
-                onClick={onReassign}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-100 transition cursor-pointer"
-              >
-                <Users size={14} />
-                <span>Reassign Task</span>
-              </button>
-            )}
-          </div>
-
-          {job.status !== "Completed" && (
-            <button
-              onClick={onHandover}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-blue-700 transition cursor-pointer"
-            >
-              <span>
-                {job.handover_status === "COMPLETED"
-                  ? "Continue Field Form"
-                  : "Start Field Form"}
-              </span>
-              <ChevronRight size={14} />
-            </button>
-          )}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-/* =========================================================
- UNIFIED FIELD JOB FORM (ALL-IN-ONE SCREEN)
-========================================================= */
-
-function UnifiedJobForm({
-  job,
-  back,
-  onSubmit,
-  saving,
-}: {
-  job: Job | null;
-  back: () => void;
-  onSubmit: (data: {
-    deliveringParty: string;
-    receivingParty: string;
-    actualPieces: number;
-    actualGrossWeight: number;
-    location: string;
-    gps?: {
-      latitude: number;
-      longitude: number;
-      accuracy: number;
-      recordedAt: Date;
-    } | null;
-    serverTimestamp?: string;
-    taskId?: string;
-    photos: string[];
-    documents: string[];
-    docDetails: { name: string; url: string; size: string }[];
-    hasIssue: boolean;
-    issueDescription?: string;
-  }) => void;
-  saving?: boolean;
-}) {
-  const [deliveringParty, setDeliveringParty] = useState(job?.shipper || "");
-  const [receivingParty, setReceivingParty] = useState("");
-  const [location, setLocation] = useState(job?.location || "");
-  const [actualPieces, setActualPieces] = useState<string>("");
-  const [actualGrossWeight, setActualGrossWeight] = useState<string>("");
-  const [piecesError, setPiecesError] = useState<string | null>(null);
-  const [weightError, setWeightError] = useState<string | null>(null);
-
-  // Data manifest bawaan dokumen
-  const docPieces = 10;
-  const docWeight = 200;
-  const currentActualWeightNum = Number(actualGrossWeight) || 0;
-  const isWeightDiscrepancy = Boolean(
-    actualGrossWeight && currentActualWeightNum !== docWeight,
-  );
-  const weightDiff = currentActualWeightNum - docWeight;
-
-  // 4 GPS Status Conditions:"idle" (Belum Diambil) |"loading" (Mengambil Lokasi) |"success" (Lokasi Berhasil Direkam) |"error" (Gagal Mengambil Lokasi)
-  type GpsStatusType = "idle" | "loading" | "success" | "error";
-  const [gpsStatus, setGpsStatus] = useState<GpsStatusType>("idle");
-  const [gpsData, setGpsData] = useState<{
-    latitude: number;
-    longitude: number;
-    accuracy: number;
-    regionName: string;
-    serverTimestamp: string;
-    recordedAt: Date;
-  } | null>(null);
-  const [gpsErrorMessage, setGpsErrorMessage] = useState("");
-
-  const handleTakeGps = () => {
-    setGpsStatus("loading");
-    setGpsErrorMessage("");
-
-    if (typeof window === "undefined" || !navigator.geolocation) {
-      setGpsErrorMessage(
-        "GPS / Geolocation feature is not supported by this browser or device.",
-      );
-      setGpsStatus("error");
-      return;
-    }
-
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const lat = pos.coords.latitude;
-        const lon = pos.coords.longitude;
-        const accuracy = Math.round(pos.coords.accuracy || 10);
-
-        // 1. Ambil Timestamp Resmi Otomatis dari Server
-        let serverTs = "";
-        try {
-          const sRes = await fetch("/api/feature/server-time");
-          if (sRes.ok) {
-            const sData = await sRes.json();
-            serverTs = sData.formattedTimestamp || sData.displayTimestamp || "";
-          }
-        } catch (e) {
-          console.warn("Server time fetch warning:", e);
-        }
-        if (!serverTs) {
-          const now = new Date();
-          const pad = (n: number) => String(n).padStart(2, "0");
-          serverTs = `${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} WIB`;
-        }
-
-        // 2. Reverse Geocoding untuk Nama Wilayah
-        let region = "";
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 3500);
-          const rRes = await fetch(
-            `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`,
-            { signal: controller.signal },
-          );
-          clearTimeout(timeoutId);
-          if (rRes.ok) {
-            const data = await rRes.json();
-            const locality =
-              data.locality || data.city || data.principalSubdivisionText || "";
-            const subDiv = data.principalSubdivision || "";
-            const country = data.countryName || "Indonesia";
-            if (locality) {
-              region = `${locality}${subDiv && subDiv !== locality ? `, ${subDiv}` : ""}, ${country}`;
-            }
-          }
-        } catch (e) {
-          // ignore
-        }
-
-        if (!region) {
-          try {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 3500);
-            const nRes = await fetch(
-              `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=14&addressdetails=1`,
-              {
-                headers: { Accept: "application/json" },
-                signal: controller.signal,
-              },
-            );
-            clearTimeout(timeoutId);
-            if (nRes.ok) {
-              const data = await nRes.json();
-              const addr = data.address || {};
-              const place =
-                addr.suburb ||
-                addr.city_district ||
-                addr.town ||
-                addr.city ||
-                addr.county ||
-                "";
-              const state = addr.state || "";
-              if (place) {
-                region = `${place}${state ? `, ${state}` : ""}, Indonesia`;
-              }
-            }
-          } catch (e) {
-            // ignore
-          }
-        }
-
-        if (!region) {
-          region = `GPS Coordinates (${lat.toFixed(6)}, ${lon.toFixed(6)})`;
-        }
-
-        setGpsData({
-          latitude: lat,
-          longitude: lon,
-          accuracy,
-          regionName: region,
-          serverTimestamp: serverTs,
-          recordedAt: new Date(),
-        });
-        setLocation(region);
-        setGpsStatus("success");
-      },
-      (err) => {
-        let msg = "Failed to retrieve device GPS location.";
-        if (err.code === err.PERMISSION_DENIED) {
-          msg =
-            "Location permission denied by user/device. Please allow location access in your browser.";
-        } else if (err.code === err.POSITION_UNAVAILABLE) {
-          msg = "Location cannot be found or device GPS signal is weak.";
-        } else if (err.code === err.TIMEOUT) {
-          msg = "Location request timed out. Please try again.";
-        }
-        setGpsErrorMessage(msg);
-        setGpsStatus("error");
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 0,
-      },
-    );
-  };
-
-  // 4 Mandatory Cargo Photos
-  const photoLabels = [
-    "Overall Cargo",
-    "Marking & Shipping Label",
-    "Container Seal",
-    "Damage Area / Detail",
-  ];
-
-  const [photos, setPhotos] = useState<(string | null)[]>([
-    null,
-    null,
-    null,
-    null,
-  ]);
-  const [photoUrls, setPhotoUrls] = useState<(string | null)[]>([
-    null,
-    null,
-    null,
-    null,
-  ]);
-  const [cameraModalConfig, setCameraModalConfig] = useState<{
-    isOpen: boolean;
-    angleIndex: number;
-    title: string;
-    subtitle: string;
-    angleKey: string;
-  }>({
-    isOpen: false,
-    angleIndex: 0,
-    title: "",
-    subtitle: "",
-    angleKey: "cargo",
-  });
-
-  // 2 Mandatory Documents
-  const [docs, setDocs] = useState<{
-    main: string | null;
-    supporting: string | null;
-  }>({
-    main: null,
-    supporting: null,
-  });
-
-  const [docDetails, setDocDetails] = useState<{
-    main?: { name: string; url: string; size: string };
-    supporting?: { name: string; url: string; size: string };
-  }>({});
-
-  // Issue / Problem state
-  const [hasProblem, setHasProblem] = useState<"no" | "yes">("no");
-  const [problemDescription, setProblemDescription] = useState("");
-
-  // Upload status & errors
-  const [uploadingItem, setUploadingItem] = useState<string | null>(null);
-  const [uploadError, setUploadError] = useState("");
-
-  const setPhoto = async (index: number, file?: File) => {
-    if (!file) return;
-
-    if (file.size > 5 * 1024 * 1024) {
-      setUploadError("Maximum photo size is 5 MB.");
-      return;
-    }
-
-    setUploadError("");
-    setUploadingItem(`photo-${index}`);
-
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("jobNumber", no(job));
-      formData.append("category", `cargo_photo_${index + 1}`);
-
-      const res = await fetch("/api/feature/field-agent/upload", {
-        method: "POST",
-        body: formData,
-      });
-
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Failed to upload photo.");
-      }
-
-      const uploadedUrl = json.data.file_url;
-
-      setPhotos((current) =>
-        current.map((item, i) => (i === index ? file.name : item)),
-      );
-      setPhotoUrls((current) =>
-        current.map((item, i) => (i === index ? uploadedUrl : item)),
-      );
-    } catch (err: any) {
-      console.error(err);
-      setUploadError(err.message || "Failed to upload photo to storage.");
-    } finally {
-      setUploadingItem(null);
-    }
-  };
-
-  const setDoc = async (key: "main" | "supporting", file?: File) => {
-    if (!file) return;
-
-    if (file.size > 5 * 1024 * 1024) {
-      setUploadError("Maximum document size is 5 MB.");
-      return;
-    }
-
-    setUploadError("");
-    setUploadingItem(`doc-${key}`);
-
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("jobNumber", no(job));
-      formData.append(
-        "category",
-        key === "main" ? "main_doc" : "supporting_doc",
-      );
-
-      const res = await fetch("/api/feature/field-agent/upload", {
-        method: "POST",
-        body: formData,
-      });
-
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Failed to upload document.");
-      }
-
-      const uploadedUrl = json.data.file_url;
-      const sizeFormatted =
-        json.data.file_size_kb < 1024
-          ? `${json.data.file_size_kb} KB`
-          : `${(json.data.file_size_kb / 1024).toFixed(1)} MB`;
-
-      setDocs((current) => ({
-        ...current,
-        [key]: file.name,
-      }));
-
-      setDocDetails((current) => ({
-        ...current,
-        [key]: {
-          name: file.name,
-          url: uploadedUrl,
-          size: sizeFormatted,
-        },
-      }));
-    } catch (err: any) {
-      console.error(err);
-      setUploadError(err.message || "Failed to upload document to storage.");
-    } finally {
-      setUploadingItem(null);
-    }
-  };
-
-  const filledPhotos = photos.filter(Boolean).length;
-  const docsReady = Boolean(docs.main) && Boolean(docs.supporting);
-  const problemReady =
-    hasProblem === "no" ||
-    (hasProblem === "yes" && problemDescription.trim().length > 0);
-
-  // Validasi ketat Actual Cargo & GPS
-  const parsedPieces = parseInt(actualPieces, 10);
-  const isPiecesValid =
-    !isNaN(parsedPieces) &&
-    parsedPieces > 0 &&
-    String(parsedPieces) === actualPieces.trim();
-  const parsedWeight = parseFloat(actualGrossWeight);
-  const isWeightValid = !isNaN(parsedWeight) && parsedWeight > 0;
-  const isGpsRecorded = gpsStatus === "success" && gpsData !== null;
-
-  const canSubmit = Boolean(
-    isGpsRecorded &&
-      isPiecesValid &&
-      isWeightValid &&
-      deliveringParty.trim() &&
-      receivingParty.trim() &&
-      filledPhotos === 4 &&
-      docsReady &&
-      problemReady &&
-      !uploadingItem &&
-      !saving,
-  );
-
-  return (
-    <div className="w-full pb-8">
-      {/* CLEAN MODERN HEADER */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/80 pb-4">
-        <div className="flex items-center gap-3.5">
-          <button
-            type="button"
-            onClick={back}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 hover:text-blue-600 transition cursor-pointer"
-          >
-            <ArrowLeft size={14} />
-            <span>Back</span>
-          </button>
-          <div>
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900">
-              Field Handover Execution
-            </h1>
-            <p className="mt-0.5 text-xs text-slate-500 flex items-center gap-2">
-              <span className="font-semibold text-slate-700 font-mono">
-                Job #{no(job)}
-              </span>
-              <span>•</span>
-              <span className="truncate max-w-[280px]">
-                {job?.customer || "-"}
-              </span>
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200/80">
-            <span className="h-2 w-2 rounded-full bg-blue-500" />
-            <span>Unified Form</span>
-          </span>
-        </div>
-      </div>
-
-      {uploadError && (
-        <div className="mb-5 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs font-bold text-red-600 flex items-center gap-2">
-          <AlertTriangle size={16} className="shrink-0" />
-          <span>{uploadError}</span>
-        </div>
-      )}
-
-      {/* 1. DATA PENYERAH & PENERIMA */}
-      <section className="mb-5">
-        <h2 className="text-sm font-bold uppercase tracking-wider text-slate-600 mb-3 flex items-center gap-2">
-          <span className="grid h-5 w-5 place-items-center rounded-full bg-blue-600 text-[11px] text-white font-bold">
-            1
-          </span>
-          Delivering &amp; Receiving Parties
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <PersonCard
-            title="Delivering Party"
-            dot="bg-blue-600"
-            name={deliveringParty}
-            company={job?.customer}
-            onChangeName={setDeliveringParty}
-          />
-          <PersonCard
-            title="Receiving Party"
-            dot="bg-emerald-500"
-            name={receivingParty}
-            company={job?.customer}
-            onChangeName={setReceivingParty}
-          />
-        </div>
-      </section>
-
-      {/* 2. LOKASI HANDOVER (BAGIAN GPS) */}
-      <section className="mb-5 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between border-b border-slate-100 pb-3 mb-4 gap-2">
-          <div className="flex items-center gap-2">
-            <span className="grid h-6 w-6 place-items-center rounded-full bg-blue-600 text-xs text-white font-bold">
-              2
-            </span>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                Handover Location
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                GPS satellite coordinate capture and official server time
-                verification
-              </p>
-            </div>
-          </div>
-
-          {/* Status GPS Indicator Badge */}
-          <div>
-            {gpsStatus === "idle" && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-                <span className="h-2 w-2 rounded-full bg-slate-400" />
-                <span>GPS Status: Not Captured</span>
-              </span>
-            )}
-            {gpsStatus === "loading" && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200">
-                <RefreshCw size={12} className="animate-spin text-sky-600" />
-                <span>GPS Status: Capturing Location</span>
-              </span>
-            )}
-            {gpsStatus === "success" && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <CheckCircle size={13} className="text-emerald-600" />
-                <span>GPS Status: Location Recorded</span>
-              </span>
-            )}
-            {gpsStatus === "error" && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-                <AlertCircle size={13} className="text-rose-600" />
-                <span>GPS Status: Failed to Capture Location</span>
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* KONDISI 1: Belum Diambil */}
-        {gpsStatus === "idle" && (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 p-6 text-center space-y-3">
-            <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-blue-50 text-blue-600">
-              <MapPin size={26} />
-            </div>
-            <div>
-              <h4 className="text-sm font-bold text-slate-800">
-                Handover location not yet recorded
-              </h4>
-              <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                Please click the button below to allow device location access
-                and record actual coordinates.
-              </p>
-            </div>
-            <div>
-              <button
-                type="button"
-                onClick={handleTakeGps}
-                className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition cursor-pointer"
-              >
-                <MapPin size={15} />
-                <span>Capture GPS Location</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* KONDISI 2: Sedang Mengambil Lokasi */}
-        {gpsStatus === "loading" && (
-          <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-6 text-center space-y-3">
-            <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-sky-100 text-sky-600">
-              <RefreshCw size={26} className="animate-spin text-sky-600" />
-            </div>
-            <div>
-              <h4 className="text-sm font-bold text-sky-900">
-                Capturing device location...
-              </h4>
-              <p className="text-xs text-sky-700/80 mt-1">
-                Connecting to GPS satellites and syncing official server
-                timestamp...
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* KONDISI 3: Lokasi Berhasil Direkam */}
-        {gpsStatus === "success" && gpsData && (
-          <div className="space-y-4">
-            {/* Banner Konfirmasi Hijau */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs">
-              <div className="flex items-center gap-2.5">
-                <div className="grid h-7 w-7 place-items-center rounded-lg bg-emerald-100 text-emerald-700">
-                  <CheckCircle size={16} />
-                </div>
-                <div>
-                  <span className="font-bold text-emerald-900 block">
-                    Location Recorded Successfully
-                  </span>
-                  <span className="text-[11px] text-emerald-700">
-                    Satellite accuracy: ±{gpsData.accuracy} meters
-                  </span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleTakeGps}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 transition cursor-pointer"
-              >
-                <RefreshCw size={12} />
-                <span>Update GPS Location</span>
-              </button>
-            </div>
-
-            {/* Watermark lokasi ala kamera lapangan */}
-            <div className="relative overflow-hidden rounded-2xl bg-slate-900 px-5 py-6 text-white shadow-lg">
-              <div className="absolute inset-0 bg-gradient-to-br from-slate-800 via-slate-900 to-black opacity-95" />
-              <div className="relative space-y-4">
-                <p className="text-xl sm:text-2xl font-bold tracking-tight">
-                  {formatWatermarkTimestamp(gpsData.serverTimestamp)}
-                </p>
-                <p className="text-base sm:text-lg font-extrabold uppercase leading-snug">
-                  {gpsData.regionName}
-                </p>
-                <p className="text-base sm:text-lg font-mono font-semibold">
-                  {toDms(gpsData.latitude, true)} {toDms(gpsData.longitude, false)}
-                </p>
-                <p className="text-base sm:text-lg font-bold tracking-wide">
-                  {[job?.customer, job?.assigned_to].filter(Boolean).join(" ")}
-                </p>
-                <p className="text-[11px] text-white/70">
-                  Satellite accuracy: ±{gpsData.accuracy} m
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* KONDISI 4: Gagal Mengambil Lokasi */}
-        {gpsStatus === "error" && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-5 space-y-3">
-            <div className="flex items-start gap-3">
-              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-rose-100 text-rose-600">
-                <AlertCircle size={20} />
-              </div>
-              <div className="flex-1">
-                <h4 className="text-xs font-bold text-rose-900">
-                  Failed to Capture Location
-                </h4>
-                <p className="text-xs text-rose-700 mt-1">
-                  {gpsErrorMessage ||
-                    "Device GPS location retrieval could not be completed."}
-                </p>
-                <p className="text-[11px] text-rose-600/80 mt-1">
-                  All input data you entered (Piece Count, Actual Weight, etc.)
-                  remains safe and preserved.
-                </p>
-              </div>
-            </div>
-
-            <div className="pt-2 border-t border-rose-100 flex justify-end">
-              <button
-                type="button"
-                onClick={handleTakeGps}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 px-4 py-2 text-xs font-bold text-white shadow-xs transition cursor-pointer"
-              >
-                <RefreshCw size={13} />
-                <span>Try Again</span>
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* 3. ACTUAL CARGO (INTEGRASI TEPAT DI BAWAH GPS) */}
-      <section className="mb-5 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between border-b border-slate-100 pb-3 mb-4 gap-2">
-          <div className="flex items-center gap-2">
-            <span className="grid h-6 w-6 place-items-center rounded-full bg-blue-600 text-xs text-white font-bold">
-              3
-            </span>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                Actual Cargo
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Actual physical cargo input at handover location (Data is
-                preserved when GPS is retried)
-              </p>
-            </div>
-          </div>
-          {isWeightDiscrepancy && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-              <AlertTriangle size={13} />
-              <span>
-                Weight Discrepancy:{" "}
-                {weightDiff > 0 ? `+${weightDiff}` : weightDiff} kg
-              </span>
-            </span>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {/* Sisi Kiri: Data Dokumen (Read-only) */}
-          <div className="rounded-xl border border-slate-200/90 bg-slate-50/70 p-4">
-            <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-3">
-              Manifest Cargo Data (Read-only)
-            </span>
-            <div className="space-y-3">
-              <div>
-                <span className="block text-[11px] font-semibold text-slate-500">
-                  Document Piece Count
-                </span>
-                <b className="text-sm font-bold text-slate-800">
-                  {docPieces} Pcs
-                </b>
-              </div>
-              <div className="border-t border-slate-200/60 pt-2.5">
-                <span className="block text-[11px] font-semibold text-slate-500">
-                  Document Weight
-                </span>
-                <b className="text-sm font-bold text-slate-800">
-                  {docWeight} kg
-                </b>
-              </div>
-            </div>
-          </div>
-
-          {/* Sisi Kanan: Input Fisik Aktual Kargo (Wajib Validasi) */}
-          <div className="rounded-xl border border-blue-200 bg-blue-50/30 p-4 space-y-3.5">
-            <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-blue-700">
-              Actual Physical Cargo Input *
-            </span>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Piece Count <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={actualPieces}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setActualPieces(val);
-                    if (!val.trim()) {
-                      setPiecesError(null);
-                    } else if (/[a-zA-Z]/.test(val) || /[^0-9]/.test(val)) {
-                      setPiecesError("Numbers only");
-                    } else if (Number(val) <= 0) {
-                      setPiecesError("Piece count must be greater than 0");
-                    } else {
-                      setPiecesError(null);
-                    }
-                  }}
-                  placeholder="Example: 10 (Positive integer)"
-                  className={`w-full rounded-xl border ${
-                    piecesError
-                      ? "border-rose-500 ring-1 ring-rose-500 bg-rose-50/20 text-rose-700"
-                      : "border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  } px-3 py-2 text-xs font-semibold font-mono`}
-                />
-                <span className="pointer-events-none absolute right-3 top-2 text-[11px] font-semibold text-slate-400">
-                  Pcs
-                </span>
-              </div>
-              {piecesError ? (
-                <p className="text-[11px] font-semibold text-rose-500 flex items-center gap-1 mt-1">
-                  <AlertCircle size={12} className="shrink-0" />
-                  <span>{piecesError}</span>
-                </p>
-              ) : (
-                <p className="text-[10px] text-slate-400 mt-1">
-                  Accepts positive integers only (minimum 1)
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Actual Weight (kg) <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={actualGrossWeight}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setActualGrossWeight(val);
-                    if (!val.trim()) {
-                      setWeightError(null);
-                    } else if (/[a-zA-Z]/.test(val)) {
-                      setWeightError("Numbers only");
-                    } else if (!/^\d+(\.\d+)?$/.test(val.trim())) {
-                      setWeightError("Invalid number format (example: 200.5)");
-                    } else if (Number(val) <= 0) {
-                      setWeightError("Actual weight must be greater than 0");
-                    } else {
-                      setWeightError(null);
-                    }
-                  }}
-                  placeholder="Example: 200.5 (Positive / decimal)"
-                  className={`w-full rounded-xl border ${
-                    weightError
-                      ? "border-rose-500 ring-1 ring-rose-500 bg-rose-50/20 text-rose-700"
-                      : "border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  } px-3 py-2 text-xs font-semibold font-mono`}
-                />
-                <span className="pointer-events-none absolute right-3 top-2 text-[11px] font-semibold text-slate-400">
-                  Kg
-                </span>
-              </div>
-              {weightError ? (
-                <p className="text-[11px] font-semibold text-rose-500 flex items-center gap-1 mt-1">
-                  <AlertCircle size={12} className="shrink-0" />
-                  <span>{weightError}</span>
-                </p>
-              ) : (
-                <p className="text-[10px] text-slate-400 mt-1">
-                  Accepts positive numbers only (including decimals)
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 4. DOKUMENTASI 4 FOTO WAJIB KARGO (KAMERA DEVICE & GALERI) */}
-      <section className="mb-5 rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs">
-        <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-              <span className="grid h-5 w-5 place-items-center rounded-full bg-blue-600 text-[11px] text-white font-bold">
-                4
-              </span>
-              Mandatory Cargo Photo Documentation (4 Photos)
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Capture directly using device camera or upload from gallery.
-            </p>
-          </div>
-
-          <span
-            className={`rounded-full px-3 py-1 text-xs font-bold border ${
-              filledPhotos === 4
-                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                : "bg-blue-50 text-blue-600 border-blue-200"
-            }`}
-          >
-            {filledPhotos}/4 Completed
-          </span>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {photoLabels.map((label, index) => (
-            <div
-              key={label}
-              className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs flex flex-col justify-between"
-            >
-              <div>
-                <div className="mb-2.5 flex items-center justify-between">
-                  <b className="text-xs font-bold text-slate-800 truncate">
-                    {index + 1}. {label}
-                  </b>
-
-                  {photos[index] && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPhotos((current) =>
-                          current.map((item, i) => (i === index ? null : item)),
-                        );
-                        setPhotoUrls((current) =>
-                          current.map((item, i) => (i === index ? null : item)),
-                        );
-                      }}
-                      className="text-red-500 hover:text-red-700 transition cursor-pointer p-0.5"
-                      title="Delete photo"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  )}
-                </div>
-
-                <div
-                  className={`h-[135px] rounded-lg border overflow-hidden relative flex items-center justify-center ${
-                    photos[index]
-                      ? "border-emerald-300 bg-emerald-50"
-                      : "border-slate-200 bg-slate-50"
-                  }`}
-                >
-                  {uploadingItem === `photo-${index}` ? (
-                    <div className="flex flex-col items-center gap-1.5 p-2 text-center">
-                      <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-                      <span className="text-[10px] text-blue-600 font-semibold">
-                        Uploading (Max 5 MB)...
-                      </span>
-                    </div>
-                  ) : photos[index] ? (
-                    photoUrls[index] ? (
-                      <img
-                        src={photoUrls[index]!}
-                        alt={photos[index]!}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="p-2 text-center">
-                        <Check size={24} className="mx-auto text-emerald-600" />
-                        <p className="mt-1 text-xs font-medium text-slate-700 truncate max-w-[140px]">
-                          {photos[index]}
-                        </p>
-                      </div>
-                    )
-                  ) : (
-                    <div className="text-center p-2">
-                      <Camera
-                        size={26}
-                        className="mx-auto text-slate-400 mb-1"
-                      />
-                      <span className="text-[11px] text-slate-400 font-medium">
-                        No photo yet
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* ACTION BUTTONS: KAMERA & GALERI */}
-              <div className="mt-3 flex items-center gap-2">
-                {/* 1. Ambil Kamera Device Langsung */}
-                <button
-                  type="button"
-                  title="Capture photo directly with camera"
-                  onClick={() =>
-                    setCameraModalConfig({
-                      isOpen: true,
-                      angleIndex: index,
-                      title: `Take Photo: ${label}`,
-                      subtitle: "Field Task Documentation",
-                      angleKey: `angle_${index + 1}`,
-                    })
-                  }
-                  disabled={Boolean(uploadingItem)}
-                  className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-[11px] font-bold cursor-pointer transition shadow-2xs ${
-                    uploadingItem === `photo-${index}`
-                      ? "opacity-50 pointer-events-none"
-                      : ""
-                  }`}
-                >
-                  <Camera size={13} />
-                  <span>Camera</span>
-                </button>
-
-                {/* 2. Pilih Dari File / Galeri */}
-                <label
-                  title="Choose file from gallery or computer"
-                  className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer transition ${
-                    uploadingItem === `photo-${index}`
-                      ? "opacity-50 pointer-events-none"
-                      : ""
-                  }`}
-                >
-                  <Upload size={13} />
-                  <span>Gallery</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={Boolean(uploadingItem)}
-                    className="sr-only"
-                    onChange={(event) =>
-                      setPhoto(index, event.target.files?.[0])
-                    }
-                  />
-                </label>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* 5. DOKUMEN WAJIB (SURAT JALAN & BERITA ACARA) */}
-      <section className="mb-5 rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs">
-        <div className="mb-3 border-b border-slate-100 pb-2">
-          <h2 className="text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <span className="grid h-5 w-5 place-items-center rounded-full bg-blue-600 text-[11px] text-white font-bold">
-              5
-            </span>
-            Mandatory Job Documents (2 Documents)
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Upload Delivery Order / Waybill and Handover Minutes (both
-            mandatory).
-          </p>
-        </div>
-
-        <div className="mt-4 grid gap-4 lg:grid-cols-2">
-          <DocumentUpload
-            title="Delivery Order (DO) / Waybill"
-            value={docs.main}
-            isUploading={uploadingItem === "doc-main"}
-            onChange={(file) => setDoc("main", file)}
-            onClear={() => {
-              setDocs((current) => ({ ...current, main: null }));
-              setDocDetails((current) => ({ ...current, main: undefined }));
-            }}
-          />
-
-          <DocumentUpload
-            title="Handover Minutes / Official Report"
-            value={docs.supporting}
-            isUploading={uploadingItem === "doc-supporting"}
-            onChange={(file) => setDoc("supporting", file)}
-            onClear={() => {
-              setDocs((current) => ({ ...current, supporting: null }));
-              setDocDetails((current) => ({
-                ...current,
-                supporting: undefined,
-              }));
-            }}
-          />
-        </div>
-      </section>
-
-      {/* 6. PROBLEM / KENDALA LAPANGAN */}
-      <section className="mb-5 rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs">
-        <h2 className="text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-          <span className="grid h-5 w-5 place-items-center rounded-full bg-blue-600 text-[11px] text-white font-bold">
-            6
-          </span>
-          Field Issues / Problems
-        </h2>
-        <p className="mt-0.5 text-xs text-slate-500">
-          Are there any issues, damage, or complaints found in the field?
-        </p>
-
-        <div className="mt-4 flex items-center gap-6">
-          <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700">
-            <input
-              type="radio"
-              name="hasProblem"
-              value="no"
-              checked={hasProblem === "no"}
-              onChange={() => setHasProblem("no")}
-              className="h-4 w-4 text-blue-600 focus:ring-blue-500"
-            />
-            No (No Issues)
-          </label>
-
-          <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700">
-            <input
-              type="radio"
-              name="hasProblem"
-              value="yes"
-              checked={hasProblem === "yes"}
-              onChange={() => setHasProblem("yes")}
-              className="h-4 w-4 text-blue-600 focus:ring-blue-500"
-            />
-            Yes (Issue Found)
-          </label>
-        </div>
-
-        {hasProblem === "yes" && (
-          <div className="mt-4">
-            <label className="mb-1.5 block text-xs font-bold text-slate-700">
-              Brief Issue Description *
-            </label>
-            <textarea
-              value={problemDescription}
-              onChange={(e) => setProblemDescription(e.target.value)}
-              rows={3}
-              placeholder="Describe the issue, cargo damage, or problem found on site..."
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-            />
-          </div>
-        )}
-      </section>
-
-      {/* BOTTOM ACTION BAR */}
-      <div className="mt-7 flex flex-wrap items-center justify-between gap-4 border-t border-slate-200/80 pt-5">
-        <button
-          type="button"
-          onClick={back}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 transition cursor-pointer"
-        >
-          <ArrowLeft size={14} />
-          <span>Back to Details</span>
-        </button>
-
-        <div className="flex flex-col sm:flex-row items-end sm:items-center gap-3">
-          {!isGpsRecorded && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-amber-600 bg-amber-50 px-3 py-1.5 rounded-lg border border-amber-200 font-medium">
-              <AlertTriangle size={13} />
-              <span>GPS location must be recorded before saving</span>
-            </span>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              if (!canSubmit || !gpsData) return;
-              const validPhotos = photos
-                .map((p, i) => photoUrls[i] || p)
-                .filter((p): p is string => Boolean(p));
-
-              const finalDocDetails = [
-                docDetails.main || {
-                  name: docs.main!,
-                  url: "/documents/Dokumen_Utama_Reimbursement_AENAT.pdf",
-                  size: "3.5 KB",
-                },
-                docDetails.supporting || {
-                  name: docs.supporting!,
-                  url: "/documents/Dokumen_Utama_Reimbursement_AENAT.pdf",
-                  size: "1.2 MB",
-                },
-              ];
-
-              onSubmit({
-                deliveringParty: deliveringParty.trim(),
-                receivingParty: receivingParty.trim(),
-                actualPieces: Number(actualPieces),
-                actualGrossWeight: Number(actualGrossWeight),
-                location:
-                  gpsData.regionName ||
-                  location.trim() ||
-                  `GPS Coordinates (${gpsData.latitude.toFixed(6)}, ${gpsData.longitude.toFixed(6)})`,
-                gps: {
-                  latitude: gpsData.latitude,
-                  longitude: gpsData.longitude,
-                  accuracy: gpsData.accuracy,
-                  recordedAt: gpsData.recordedAt,
-                },
-                serverTimestamp: gpsData.serverTimestamp,
-                taskId: no(job),
-                photos: validPhotos,
-                documents: [finalDocDetails[0].url, finalDocDetails[1].url],
-                docDetails: finalDocDetails,
-                hasIssue: hasProblem === "yes",
-                issueDescription: problemDescription.trim(),
-              });
-            }}
-            disabled={!canSubmit}
-            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-blue-700 transition cursor-pointer disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none"
-          >
-            <span>{saving ? "Saving Handover..." : "Save Handover"}</span>
-            <Send size={14} />
-          </button>
-        </div>
-      </div>
-
-      {/* CAMERA CAPTURE MODAL */}
-      <CameraCaptureModal
-        isOpen={cameraModalConfig.isOpen}
-        onClose={() =>
-          setCameraModalConfig((prev) => ({ ...prev, isOpen: false }))
-        }
-        title={cameraModalConfig.title}
-        subtitle={cameraModalConfig.subtitle}
-        angleKey={cameraModalConfig.angleKey}
-        watermark={{
-          timestamp: gpsData?.serverTimestamp || null,
-          address: gpsData?.regionName || location,
-          latitude: gpsData?.latitude ?? null,
-          longitude: gpsData?.longitude ?? null,
-          company: job?.customer,
-          agent: job?.assigned_to,
-        }}
-        onCapture={(file) => {
-          setPhoto(cameraModalConfig.angleIndex, file);
-        }}
-      />
-    </div>
-  );
-}
-
-/* =========================================================
  HISTORY
 ========================================================= */
 
@@ -3402,18 +2186,22 @@ function HistoryList({
   jobs,
   query,
   setQuery,
+  loading = false,
   apiError,
   onRetry,
 }: {
   jobs: Job[];
   query: string;
   setQuery: (v: string) => void;
+  loading?: boolean;
   apiError?: string | null;
   onRetry?: () => void;
 }) {
+  const { lang } = useLanguage();
   const [detailJob, setDetailJob] = useState<Job | null>(null);
+  const [problemJob, setProblemJob] = useState<Job | null>(null);
 
-  // Field Reports HANYA menampilkan pekerjaan yang benar-benar sudah selesai (status COMPLETED / SELESAI di database)
+  // Field Reports menampilkan laporan yang berstatus Completed (clear tanpa issue atau sudah diselesaikan/dibalas A2)
   const completedJobs = useMemo(() => {
     return jobs.filter((j) => {
       const s = (j.status || "").trim().toUpperCase();
@@ -3453,18 +2241,23 @@ function HistoryList({
     <>
       <section className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            Field Reports
+          <h1 className="text-[36px] leading-[40px] font-semibold tracking-tight text-slate-900">
+            {lang === "ID" ? "Laporan Lapangan" : "Field Reports"}
           </h1>
 
-          <p className="mt-1 text-xs text-slate-500">
-            List of completed cargo task reports submitted by Field Agents.
+          <p className="mt-1 text-[14px] leading-[20px] font-normal text-slate-500">
+            {lang === "ID"
+              ? "Daftar laporan lapangan yang telah dikirim oleh Field Agent."
+              : "List of submitted field reports from Field Agents."}
           </p>
         </div>
 
         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
           <Check size={13} className="stroke-[2.5]" />
-          <span>{completedJobs.length} Completed Tasks</span>
+          <span>
+            {completedJobs.length}{" "}
+            {lang === "ID" ? "Laporan Terkirim" : "Submitted Reports"}
+          </span>
         </span>
       </section>
 
@@ -3491,6 +2284,8 @@ function HistoryList({
       <JobsTable
         jobs={filteredJobs}
         action={(job) => setDetailJob(job)}
+        onProblemClick={(job) => setProblemJob(job)}
+        loading={loading}
         history
       />
 
@@ -3498,6 +2293,13 @@ function HistoryList({
         <FieldReportDetailModal
           job={detailJob}
           onClose={() => setDetailJob(null)}
+        />
+      )}
+
+      {problemJob && (
+        <FieldReportProblemModal
+          job={problemJob}
+          onClose={() => setProblemJob(null)}
         />
       )}
     </>
@@ -3534,13 +2336,15 @@ interface ReportRelationalData {
     updated_at?: string | null;
   };
   handover: {
-    id: string;
-    job_number: string;
+    id?: string;
+    job_number?: string;
     delivering_party?: string | null;
     receiving_party?: string | null;
     actual_pieces?: number | null;
     actual_gross_weight?: number | null;
     location?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
     notes?: string | null;
     created_at?: string | null;
   } | null;
@@ -3573,6 +2377,12 @@ interface ReportRelationalData {
     status?: string | null;
     reported_by?: string | null;
     reported_at?: string | null;
+  }[];
+  notes?: {
+    id: string;
+    notes: string;
+    author?: string | null;
+    created_at?: string | null;
   }[];
   history: {
     id: string;
@@ -3666,19 +2476,36 @@ function FieldReportDetailModal({
   const mawbDisplay =
     currentTask?.mawb_hawb || job.mawb_hawb || "Not available yet";
 
-  // Informasi Handover
+  // Informasi GPS & Handover
   const handoverGpsLocation =
-    currentHandover?.location || currentTask?.location || "Not available yet";
+    currentHandover?.location || currentTask?.location || "-";
+  const handoverLatitude =
+    typeof currentHandover?.latitude === "number"
+      ? currentHandover.latitude.toFixed(6)
+      : "-";
+  const handoverLongitude =
+    typeof currentHandover?.longitude === "number"
+      ? currentHandover.longitude.toFixed(6)
+      : "-";
   const handoverTimestamp =
     currentHandover?.created_at ||
     currentTask?.updated_at ||
     currentTask?.created_at;
   const formattedHandoverTime = handoverTimestamp
-    ? new Date(handoverTimestamp).toLocaleString("en-US", {
+    ? new Date(handoverTimestamp).toLocaleString("id-ID", {
         dateStyle: "medium",
         timeStyle: "short",
       })
-    : "Not available yet";
+    : "-";
+  const cargoQtyDisplay =
+    currentHandover?.actual_pieces != null
+      ? `${currentHandover.actual_pieces} Pcs`
+      : "-";
+  const actualWeightDisplay =
+    currentHandover?.actual_gross_weight != null
+      ? `${currentHandover.actual_gross_weight} Kg`
+      : "-";
+  const taskStatusDisplay = currentTask?.status || job.status || "-";
 
   // Foto aktual dari Supabase
   const uploadedPhotos = Array.isArray(currentDoc?.photos)
@@ -3822,12 +2649,12 @@ function FieldReportDetailModal({
             </div>
           ) : (
             <>
-              {/* 1. INFORMASI PEKERJAAN */}
+              {/* A. JOB INFORMATION */}
               <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
                 <div className="flex items-center gap-2 mb-4 pb-3 border-b border-slate-100">
                   <Package size={16} className="text-blue-600" />
                   <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                    Task Information
+                    A. Job Information
                   </h3>
                 </div>
 
@@ -3855,7 +2682,7 @@ function FieldReportDetailModal({
 
                   <div className="space-y-1">
                     <span className="text-slate-400 font-medium">
-                      Field Agent Name:
+                      Field Agent:
                     </span>
                     <p
                       className="font-bold text-slate-800 truncate"
@@ -3876,83 +2703,115 @@ function FieldReportDetailModal({
                       {salesName}
                     </p>
                   </div>
-
-                  <div className="space-y-1 pt-3 border-t border-slate-100">
-                    <span className="text-slate-400 font-medium">Origin:</span>
-                    <p
-                      className="font-semibold text-slate-700 truncate"
-                      title={originVal}
-                    >
-                      {originVal}
-                    </p>
-                  </div>
-
-                  <div className="space-y-1 pt-3 border-t border-slate-100">
-                    <span className="text-slate-400 font-medium">
-                      Destination:
-                    </span>
-                    <p
-                      className="font-semibold text-slate-700 truncate"
-                      title={destVal}
-                    >
-                      {destVal}
-                    </p>
-                  </div>
-
-                  <div className="space-y-1 pt-3 border-t border-slate-100">
-                    <span className="text-slate-400 font-medium">
-                      Cargo &amp; Weight Data:
-                    </span>
-                    <p
-                      className="font-semibold text-slate-700 truncate"
-                      title={cargoDisplay}
-                    >
-                      {cargoDisplay}
-                    </p>
-                  </div>
-
-                  <div className="space-y-1 pt-3 border-t border-slate-100">
-                    <span className="text-slate-400 font-medium">
-                      MAWB / HAWB:
-                    </span>
-                    <p
-                      className="font-mono font-semibold text-slate-700 truncate"
-                      title={mawbDisplay}
-                    >
-                      {mawbDisplay}
-                    </p>
-                  </div>
                 </div>
               </div>
 
-              {/* 2. INFORMASI HANDOVER (SERAH TERIMA) */}
+              {/* B. LOCATION INFORMATION */}
               <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
                 <div className="flex items-center gap-2 mb-4 pb-3 border-b border-slate-100">
                   <MapPin size={16} className="text-emerald-600" />
                   <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                    Handover Information
+                    B. Location Information
                   </h3>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-xs">
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                     <span className="block text-slate-400 font-medium mb-1">
-                      Handover Location (GPS-Based):
+                      Origin Address:
+                    </span>
+                    <p className="font-bold text-slate-800" title={originVal}>
+                      {originVal}
+                    </p>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                    <span className="block text-slate-400 font-medium mb-1">
+                      Destination Address:
+                    </span>
+                    <p className="font-bold text-slate-800" title={destVal}>
+                      {destVal}
+                    </p>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                    <span className="block text-slate-400 font-medium mb-1">
+                      Timestamp:
+                    </span>
+                    <p className="font-bold text-slate-800">
+                      {formattedHandoverTime}
+                    </p>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                    <span className="block text-slate-400 font-medium mb-1">
+                      Latitude:
+                    </span>
+                    <p className="font-mono font-bold text-slate-800">
+                      {handoverLatitude}
+                    </p>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                    <span className="block text-slate-400 font-medium mb-1">
+                      Longitude:
+                    </span>
+                    <p className="font-mono font-bold text-slate-800">
+                      {handoverLongitude}
+                    </p>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                    <span className="block text-slate-400 font-medium mb-1">
+                      GPS Recorded Location:
                     </span>
                     <p
-                      className="text-sm font-extrabold text-slate-800"
+                      className="font-bold text-slate-800 truncate"
                       title={handoverGpsLocation}
                     >
                       {handoverGpsLocation}
                     </p>
                   </div>
+                </div>
+              </div>
 
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
-                    <span className="block text-slate-400 font-medium mb-1">
-                      Handover Date &amp; Time (Server Timestamp):
+              {/* C. WORK INFORMATION */}
+              <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
+                <div className="flex items-center gap-2 mb-4 pb-3 border-b border-slate-100">
+                  <ClipboardCheck size={16} className="text-blue-600" />
+                  <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                    C. Work Information
+                  </h3>
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
+                  <div className="space-y-1">
+                    <span className="text-slate-400 font-medium">
+                      Cargo Quantity:
                     </span>
-                    <p className="text-sm font-extrabold text-slate-800">
-                      {formattedHandoverTime}
+                    <p className="font-bold text-slate-800">{cargoQtyDisplay}</p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-slate-400 font-medium">
+                      Actual Weight:
+                    </span>
+                    <p className="font-bold text-slate-800">{actualWeightDisplay}</p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-slate-400 font-medium">
+                      Status Pekerjaan:
+                    </span>
+                    <p className="font-bold text-slate-800">{taskStatusDisplay}</p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-slate-400 font-medium">
+                      MAWB / HAWB:
+                    </span>
+                    <p className="font-mono font-semibold text-slate-700 truncate">
+                      {mawbDisplay}
                     </p>
                   </div>
                 </div>
@@ -3969,13 +2828,13 @@ function FieldReportDetailModal({
                 )}
               </div>
 
-              {/* 3. DOKUMENTASI BARANG */}
+              {/* D. DOCUMENTATION */}
               <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs space-y-5">
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                   <div className="flex items-center gap-2">
                     <Camera size={16} className="text-blue-600" />
                     <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                      Cargo Documentation
+                      D. Documentation
                     </h3>
                   </div>
                   {uploadedPhotos.length > 0 && (
@@ -3983,6 +2842,21 @@ function FieldReportDetailModal({
                       Click photo to view full size
                     </span>
                   )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 rounded-xl bg-slate-50 border border-slate-100 px-3.5 py-2.5 text-[11px] text-slate-600">
+                  <span>
+                    <strong className="text-slate-700">Alamat:</strong> {handoverGpsLocation}
+                  </span>
+                  <span>
+                    <strong className="text-slate-700">Lat/Lon:</strong>{" "}
+                    {handoverLatitude !== "-" && handoverLongitude !== "-"
+                      ? `${handoverLatitude}, ${handoverLongitude}`
+                      : "-"}
+                  </span>
+                  <span>
+                    <strong className="text-slate-700">Timestamp:</strong> {formattedHandoverTime}
+                  </span>
                 </div>
 
                 {/* GALERI 4 SUDUT FOTO BARANG */}
@@ -4182,64 +3056,150 @@ function FieldReportDetailModal({
                 </div>
 
                 {hasIssueYes ? (
-                  <div className="space-y-3">
-                    <span className="text-xs font-bold text-red-800 block">
-                      Issue Description Details:
-                    </span>
-                    {issueList.length > 0 ? (
-                      issueList.map((iss) => (
-                        <div
-                          key={iss.id}
-                          className="rounded-xl border border-red-200 bg-red-50/60 p-4 text-xs space-y-2"
-                        >
-                          <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <span className="font-extrabold text-red-900 text-sm">
-                              {iss.issue_type || iss.category || "Field Issue"}
-                            </span>
-                            <div className="flex items-center gap-2">
-                              {iss.severity && (
-                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                                  Severity: {iss.severity}
-                                </span>
-                              )}
-                              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-red-200/80 text-red-900">
-                                Status: {iss.status || "Reported"}
+                  <div className="space-y-4">
+                    <div className="space-y-2.5">
+                      <span className="text-xs font-bold text-red-800 block">
+                        Isu yang Dikirim ke Tim A2:
+                      </span>
+                      {issueList.length > 0 ? (
+                        issueList.map((iss) => (
+                          <div
+                            key={iss.id}
+                            className="rounded-xl border border-red-200 bg-red-50/60 p-4 text-xs space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <span className="font-extrabold text-red-900 text-sm">
+                                {iss.issue_type || iss.category || "Field Issue"}
                               </span>
+                              <div className="flex items-center gap-2">
+                                {iss.severity && (
+                                  <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                                    Severity: {iss.severity}
+                                  </span>
+                                )}
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                    iss.status === "Resolved"
+                                      ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                      : "bg-red-200/80 text-red-900"
+                                  }`}
+                                >
+                                  Status: {iss.status || "Reported"}
+                                </span>
+                              </div>
                             </div>
-                          </div>
-                          <p className="text-slate-800 leading-relaxed font-medium">
-                            {iss.description ||
-                              "No issue description details provided."}
-                          </p>
-                          {iss.reported_at && (
-                            <p className="text-[11px] text-slate-500 pt-1">
-                              Reported:{" "}
-                              {new Date(iss.reported_at).toLocaleString(
-                                "en-US",
-                              )}
+                            <p className="text-slate-800 leading-relaxed font-medium">
+                              {iss.description ||
+                                "No issue description details provided."}
                             </p>
-                          )}
+                            {iss.reported_at && (
+                              <p className="text-[11px] text-slate-500 pt-1">
+                                Reported:{" "}
+                                {new Date(iss.reported_at).toLocaleString(
+                                  "id-ID",
+                                )}
+                              </p>
+                            )}
+                          </div>
+                        ))
+                      ) : (
+                        <div className="rounded-xl border border-red-200 bg-red-50/50 p-3 text-xs text-red-700">
+                          <span>
+                            This task was flagged with an operational issue in the
+                            database records.
+                          </span>
                         </div>
-                      ))
-                    ) : (
-                      <div className="rounded-xl border border-red-200 bg-red-50/50 p-3 text-xs text-red-700">
-                        <span>
-                          This task was flagged with an operational issue in the
-                          database records.
-                        </span>
-                      </div>
-                    )}
+                      )}
+                    </div>
+
+                    {/* Jawaban / Tindak Lanjut Tim A2 */}
+                    <div className="space-y-2 pt-3 border-t border-slate-100">
+                      <span className="text-xs font-bold text-blue-800 block">
+                        Jawaban / Tindak Lanjut Tim A2:
+                      </span>
+                      {detailData?.notes && detailData.notes.length > 0 ? (
+                        <div className="space-y-2">
+                          {detailData.notes.map((n) => (
+                            <div
+                              key={n.id}
+                              className="rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 text-xs space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[11px]">
+                                <span className="font-bold text-blue-900">
+                                  {n.author || "Tim A2"}
+                                </span>
+                                {n.created_at && (
+                                  <span className="text-slate-400">
+                                    {new Date(n.created_at).toLocaleString("id-ID", {
+                                      dateStyle: "medium",
+                                      timeStyle: "short",
+                                    })}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-slate-800 leading-relaxed font-medium">
+                                {n.notes}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      ) : issueList.some((i) => i.status === "Resolved") ||
+                        currentTask?.verification_status === "Completed" ? (
+                        <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 text-xs text-blue-900 font-medium">
+                          Kendala telah ditinjau dan diselesaikan oleh Tim A2.
+                        </div>
+                      ) : (
+                        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
+                          Menunggu jawaban / tindak lanjut dari tim A2.
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ) : hasIssueNo ? (
-                  <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-4 text-xs text-emerald-800 flex items-center gap-2.5">
-                    <CheckCircle2
-                      size={18}
-                      className="text-emerald-600 shrink-0"
-                    />
-                    <span className="font-medium">
-                      No issues or defects reported for this task. Cargo
-                      verified in good condition.
-                    </span>
+                  <div className="space-y-3">
+                    <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-4 text-xs text-emerald-800 flex items-center gap-2.5">
+                      <CheckCircle2
+                        size={18}
+                        className="text-emerald-600 shrink-0"
+                      />
+                      <span className="font-medium">
+                        No issues or defects reported for this task. Cargo
+                        verified in good condition.
+                      </span>
+                    </div>
+
+                    {detailData?.notes && detailData.notes.length > 0 && (
+                      <div className="space-y-2 pt-2 border-t border-slate-100">
+                        <span className="text-xs font-bold text-blue-800 block">
+                          Jawaban / Catatan Tim A2:
+                        </span>
+                        <div className="space-y-2">
+                          {detailData.notes.map((n) => (
+                            <div
+                              key={n.id}
+                              className="rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 text-xs space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[11px]">
+                                <span className="font-bold text-blue-900">
+                                  {n.author || "Tim A2"}
+                                </span>
+                                {n.created_at && (
+                                  <span className="text-slate-400">
+                                    {new Date(n.created_at).toLocaleString("id-ID", {
+                                      dateStyle: "medium",
+                                      timeStyle: "short",
+                                    })}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-slate-800 leading-relaxed font-medium">
+                                {n.notes}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 text-xs text-slate-600">
@@ -4290,16 +3250,329 @@ function FieldReportDetailModal({
                 <X size={18} />
               </button>
             </div>
-            <div className="p-2 bg-black flex items-center justify-center max-h-[70dvh] overflow-hidden">
+            <div className="p-2 bg-black flex items-center justify-center max-h-[65dvh] overflow-hidden">
               <img
                 src={previewPhoto.url}
                 alt={previewPhoto.title}
-                className="max-h-[68dvh] w-auto object-contain rounded-lg shadow-lg"
+                className="max-h-[63dvh] w-auto object-contain rounded-lg shadow-lg"
               />
+            </div>
+            <div className="px-4 py-3 bg-slate-950 border-t border-slate-800 flex flex-wrap items-center gap-4 text-[11px] text-slate-300">
+              <span>
+                <strong className="text-white">Alamat:</strong> {handoverGpsLocation}
+              </span>
+              <span>
+                <strong className="text-white">Lat/Lon:</strong>{" "}
+                {handoverLatitude !== "-" && handoverLongitude !== "-"
+                  ? `${handoverLatitude}, ${handoverLongitude}`
+                  : "-"}
+              </span>
+              <span>
+                <strong className="text-white">Timestamp:</strong> {formattedHandoverTime}
+              </span>
             </div>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/* =========================================================
+ FIELD REPORT PROBLEM ISSUE MODAL (YES / NO + NOTES TIM A2)
+ ========================================================= */
+
+function FieldReportProblemModal({
+  job,
+  onClose,
+}: {
+  job: Job;
+  onClose: () => void;
+}) {
+  const jobNumberClean = no(job);
+  const hasIssue = job.has_issue === true || job.status === "Has Issue";
+
+  const [loading, setLoading] = useState(hasIssue);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [issueDetails, setIssueDetails] = useState<
+    Array<{
+      id: string;
+      category?: string;
+      description?: string;
+      status?: string;
+      reported_at?: string;
+    }>
+  >([]);
+  const [notesList, setNotesList] = useState<
+    Array<{
+      id: string;
+      notes: string;
+      author: string;
+      created_at?: string;
+    }>
+  >([]);
+  const [noteInput, setNoteInput] = useState("");
+  const [savingNote, setSavingNote] = useState(false);
+  const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
+
+  const loadIssueAndNotes = async () => {
+    if (!hasIssue) return;
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(
+        `/api/feature/A3-issues?jobNumber=${encodeURIComponent(jobNumberClean)}`,
+        { cache: "no-store" },
+      );
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || `HTTP ${res.status}`);
+      }
+      setIssueDetails(Array.isArray(json.data) ? json.data : []);
+      setNotesList(Array.isArray(json.notes) ? json.notes : []);
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Gagal memuat detail kendala dari database.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (hasIssue) {
+      loadIssueAndNotes();
+    }
+  }, [jobNumberClean, hasIssue]);
+
+  const handleSaveNote = async () => {
+    const trimmed = noteInput.trim();
+    if (!trimmed || savingNote) return;
+    setSavingNote(true);
+    setErrorMsg(null);
+    setSaveSuccessMsg(null);
+    try {
+      const res = await fetch("/api/feature/A3-issues", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jobNumber: jobNumberClean,
+          action: "ADD_NOTE",
+          note: trimmed,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || "Gagal menyimpan catatan ke database.");
+      }
+      setNotesList((prev) => [json.data, ...prev]);
+      setNoteInput("");
+      setSaveSuccessMsg("Catatan berhasil disimpan ke database dan diteruskan ke tim A2.");
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Gagal menyimpan catatan.");
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  const reportTimeDisplay = job.updated_at || job.created_at
+    ? new Date(job.updated_at || job.created_at!).toLocaleString("id-ID", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : "-";
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs animate-in fade-in"
+      onClick={onClose}
+    >
+      <div
+        className={`w-full ${!hasIssue ? "max-w-md" : "max-w-xl"} rounded-3xl border border-slate-200 bg-white shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+          <div className="flex items-center gap-2.5">
+            {hasIssue && (
+              <div className="grid h-9 w-9 place-items-center rounded-xl bg-red-50 text-red-600 border border-red-200">
+                <AlertTriangle size={18} />
+              </div>
+            )}
+            <div>
+              <h3 className="text-[18px] leading-[26px] font-bold text-slate-900">
+                Problem Issue Details
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Job #{jobNumberClean} • {job.customer || "-"}
+              </p>
+            </div>
+          </div>
+          {hasIssue && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+            >
+              <X size={18} />
+            </button>
+          )}
+        </div>
+
+        {/* Body */}
+        <div className="p-6 space-y-4 overflow-y-auto text-xs">
+          {!hasIssue ? (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-6 py-7 text-center space-y-3">
+              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+                <Check size={20} strokeWidth={2.5} />
+              </div>
+              <p className="text-sm font-bold text-slate-900">
+                No Issue Found
+              </p>
+              <p className="text-xs leading-relaxed text-emerald-700">
+                No operational issues were reported for Job #{jobNumberClean}.
+              </p>
+            </div>
+          ) : loading ? (
+            <div className="space-y-3" aria-busy="true">
+              <Skeleton className="h-20 w-full" />
+              <Skeleton className="h-28 w-full" />
+            </div>
+          ) : (
+            <>
+              {/* Info Pekerjaan Terkait */}
+              <div className="grid grid-cols-2 gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                <div>
+                  <span className="text-slate-400 block">Job Number</span>
+                  <strong className="font-mono text-blue-600">#{jobNumberClean}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">Customer</span>
+                  <strong className="text-slate-800">{job.customer || "-"}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">Field Agent</span>
+                  <strong className="text-slate-800">{job.assigned_to || "-"}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">Sales Executive</span>
+                  <strong className="text-slate-800">{job.sales_executive || "-"}</strong>
+                </div>
+                <div className="col-span-2 pt-2 border-t border-slate-200/70">
+                  <span className="text-slate-400 block">Waktu Laporan Dibuat</span>
+                  <strong className="text-slate-700">{reportTimeDisplay}</strong>
+                </div>
+              </div>
+
+              {/* Detail Kendala dari Field Agent */}
+              <div className="rounded-2xl border border-red-200 bg-red-50/70 p-4 space-y-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-red-700 block">
+                  Detail Kendala Field Agent
+                </span>
+                <p className="text-slate-800 font-medium leading-relaxed">
+                  {issueDetails[0]?.description ||
+                    "Kendala lapangan dilaporkan pada tugas ini."}
+                </p>
+              </div>
+
+              {errorMsg && (
+                <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-red-700 flex items-center justify-between gap-2">
+                  <span>{errorMsg}</span>
+                  <button
+                    type="button"
+                    onClick={loadIssueAndNotes}
+                    className="font-bold underline cursor-pointer"
+                  >
+                    Coba Lagi
+                  </button>
+                </div>
+              )}
+
+              {saveSuccessMsg && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-700 font-medium">
+                  {saveSuccessMsg}
+                </div>
+              )}
+
+              {/* Daftar Notes & Balasan Tim A2 */}
+              {notesList.length > 0 && (
+                <div className="space-y-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 block">
+                    Riwayat Notes &amp; Tindak Lanjut Tim A2
+                  </span>
+                  <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                    {notesList.map((n) => (
+                      <div
+                        key={n.id}
+                        className="rounded-xl border border-slate-200 bg-white p-3 space-y-1"
+                      >
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-bold text-slate-800">{n.author}</span>
+                          <span className="text-slate-400">
+                            {n.created_at
+                              ? new Date(n.created_at).toLocaleString("id-ID", {
+                                  dateStyle: "short",
+                                  timeStyle: "short",
+                                })
+                              : "-"}
+                          </span>
+                        </div>
+                        <p className="text-slate-700 leading-relaxed">{n.notes}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Form Notes Tambahan */}
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <label className="text-xs font-bold text-slate-800 block">
+                  Notes Tambahan (Diteruskan ke Tim A2)
+                </label>
+                <textarea
+                  rows={3}
+                  value={noteInput}
+                  onChange={(e) => setNoteInput(e.target.value)}
+                  placeholder="Tuliskan penjelasan tambahan atau tindak lanjut terkait kendala..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={!noteInput.trim() || savingNote}
+                    onClick={handleSaveNote}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50 transition cursor-pointer"
+                  >
+                    {savingNote && <RefreshCw size={12} className="animate-spin" />}
+                    <span>Simpan &amp; Teruskan ke Tim A2</span>
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Footer */}
+        {!hasIssue ? (
+          <div className="border-t border-slate-100 px-6 py-4">
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full rounded-xl border border-slate-300 bg-white py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        ) : (
+          <div className="border-t border-slate-100 bg-slate-50/70 px-6 py-3.5 flex justify-end">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl bg-blue-600 hover:bg-blue-700 px-6 py-2 text-xs font-bold text-white transition cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -4879,32 +4152,49 @@ function formatWatermarkTimestamp(raw?: string | null): string {
   return `${String(now.getDate()).padStart(2, "0")}-${MONTH_NAMES[now.getMonth()]}-${now.getFullYear()} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`;
 }
 
-function AddTaskModal({
+
+
+
+
+/* =========================================================
+ INPUT MY TASK MODAL
+ ========================================================= */
+
+function InputMyTaskModal({
+  job,
   onClose,
-  onSelectJob,
+  onCompleted,
   currentAgent,
-  existingJobs = [],
 }: {
+  job: Job;
   onClose: () => void;
-  onSelectJob: (job: Job) => void;
+  onCompleted: () => Promise<void> | void;
   currentAgent?: { id: string; name: string };
-  existingJobs?: Job[];
 }) {
-  // Order fields start empty on open
-  const [salesExecutive, setSalesExecutive] = useState("");
-  const [customer, setCustomer] = useState("");
+  const jobNumberStr = no(job);
+  const [salesExecutive, setSalesExecutive] = useState(job.sales_executive || "");
+  const [customer, setCustomer] = useState(job.customer || "");
   const [customerId, setCustomerId] = useState("");
   const [companyOptions, setCompanyOptions] = useState<
     Array<{ id: string; company_name: string; sales_name: string }>
   >([]);
   const [jobType, setJobType] = useState<"Export" | "Import">("Export");
-  const [origin, setOrigin] = useState("");
-  const [destination, setDestination] = useState("");
+  const [origin, setOrigin] = useState(job.origin || "");
+  const [destination, setDestination] = useState(job.destination || "");
   const [timestamp, setTimestamp] = useState(() =>
     formatTimestampWib(new Date()),
   );
   const [portLocation, setPortLocation] = useState("");
-  const [cargo, setCargo] = useState("");
+  const [gpsPinned, setGpsPinned] = useState(false);
+  const [waktuSerahTerima, setWaktuSerahTerima] = useState("");
+  const [zoomLevel, setZoomLevel] = useState(16);
+  const [gpsError, setGpsError] = useState<string | null>(null);
+  const [gpsCoords, setGpsCoords] = useState<{
+    latitude: number;
+    longitude: number;
+    accuracy: number;
+  } | null>(null);
+  const [cargo, setCargo] = useState(job.actual_cargo || "");
   const [actualPieces, setActualPieces] = useState("");
   const [actualGrossWeight, setActualGrossWeight] = useState("");
   const [piecesError, setPiecesError] = useState<string | null>(null);
@@ -4957,6 +4247,18 @@ function AddTaskModal({
       .then((json) => {
         if (active && json?.success && Array.isArray(json.data)) {
           setCompanyOptions(json.data);
+          if (job.customer) {
+            const match = json.data.find(
+              (c: any) =>
+                c.company_name.toLowerCase() === job.customer!.toLowerCase(),
+            );
+            if (match) {
+              setCustomerId(match.id);
+              if (!salesExecutive && match.sales_name) {
+                setSalesExecutive(match.sales_name);
+              }
+            }
+          }
         }
       })
       .catch(() => {});
@@ -4971,7 +4273,7 @@ function AddTaskModal({
   const [taskStartTime] = useState<number>(() => Date.now());
   const [durationSeconds, setDurationSeconds] = useState<number>(79);
   const [completedJob, setCompletedJob] = useState<Job | null>(null);
-  const [createdJobNumber, setCreatedJobNumber] = useState("");
+  const [createdJobNumber, setCreatedJobNumber] = useState(jobNumberStr);
 
   const displayCustomer = useMemo(() => {
     const clean = customer.replace(/^\d+\.\s*/, "").trim();
@@ -4980,10 +4282,10 @@ function AddTaskModal({
 
   // Step 2 Documentation states (Matching Image 1)
   const photoAngles = [
-    { title: "Angle 1: Front", tag: "Overall Cargo", key: "front" },
-    { title: "Angle 2: Side", tag: "Marking & Label", key: "side" },
-    { title: "Angle 3: Rear / Back", tag: "Container Seal", key: "rear" },
-    { title: "Angle 4: Top", tag: "Surface Detail", key: "top" },
+    { title: "Angle 1", tag: "", key: "front" },
+    { title: "Angle 2", tag: "", key: "side" },
+    { title: "Angle 3", tag: "", key: "rear" },
+    { title: "Angle 4", tag: "", key: "top" },
   ];
   const [step2Photos, setStep2Photos] = useState<(File | null)[]>([
     null,
@@ -5035,6 +4337,7 @@ function AddTaskModal({
 
   const [hasIssue, setHasIssue] = useState<"no" | "yes">("no");
   const [issueNotes, setIssueNotes] = useState("");
+  const [issueNotesLocked, setIssueNotesLocked] = useState(false);
 
   const completedPhotoCount = step2PhotoNames.filter(Boolean).length;
 
@@ -5224,47 +4527,40 @@ function AddTaskModal({
 
   const handleGpsPin = async () => {
     setIsPinningGps(true);
+    setGpsError(null);
+    let currentStamp = formatTimestampWib(new Date());
     try {
       const sRes = await fetch("/api/feature/server-time");
       if (sRes.ok) {
         const sData = await sRes.json();
         if (sData.displayTimestamp || sData.formattedTimestamp) {
-          setTimestamp(sData.displayTimestamp || sData.formattedTimestamp);
+          currentStamp = sData.displayTimestamp || sData.formattedTimestamp;
         }
-      } else {
-        setTimestamp(formatTimestampWib(new Date()));
       }
     } catch {
-      setTimestamp(formatTimestampWib(new Date()));
+      // fallback to device timestamp
     }
+    setTimestamp(currentStamp);
 
-    // 1. Jika Origin sudah diisi, sesuaikan hasil GPS dengan tempat origin pengiriman barang tersebut
-    if (origin.trim()) {
-      const targetOrigin = origin.trim();
-      setPortLocation(targetOrigin);
-      setGpsNotification(
-        `📍 Delivery origin location GPS verified: ${targetOrigin} (Matches origin place)`,
-      );
-      setIsPinningGps(false);
-      setTimeout(() => setGpsNotification(null), 4000);
-      return;
-    }
-
-    // 2. Jika Origin masih kosong, ambil koordinat GPS perangkat dan isi tempat Origin pengiriman barang
     if (typeof window !== "undefined" && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
           const lat = pos.coords.latitude;
           const lon = pos.coords.longitude;
           const accuracy = Math.round(pos.coords.accuracy || 10);
+          setGpsCoords({ latitude: lat, longitude: lon, accuracy });
+          setGpsPinned(true);
+          const recordedStamp = formatTimestampWib(new Date());
+          setTimestamp(recordedStamp);
+          setWaktuSerahTerima(recordedStamp);
           let detectedLocation = "";
 
           // 1. Try BigDataCloud Client Reverse Geocode
           try {
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 3000);
+            const timeoutId = setTimeout(() => controller.abort(), 3500);
             const res = await fetch(
-              `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`,
+              `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=id`,
               { signal: controller.signal },
             );
             clearTimeout(timeoutId);
@@ -5280,7 +4576,7 @@ function AddTaskModal({
                 detectedLocation = `${loc}${prov && prov !== loc ? `, ${prov}` : ""}, Indonesia`;
               }
             }
-          } catch (e) {
+          } catch {
             // ignore
           }
 
@@ -5288,9 +4584,9 @@ function AddTaskModal({
           if (!detectedLocation) {
             try {
               const controller = new AbortController();
-              const timeoutId = setTimeout(() => controller.abort(), 3000);
+              const timeoutId = setTimeout(() => controller.abort(), 3500);
               const res = await fetch(
-                `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=14&addressdetails=1`,
+                `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=16&addressdetails=1`,
                 {
                   headers: { Accept: "application/json" },
                   signal: controller.signal,
@@ -5299,62 +4595,61 @@ function AddTaskModal({
               clearTimeout(timeoutId);
               if (res.ok) {
                 const data = await res.json();
-                const addr = data.address || {};
-                const place =
-                  addr.suburb ||
-                  addr.city_district ||
-                  addr.town ||
-                  addr.city ||
-                  addr.county ||
-                  "";
-                const state = addr.state || "";
-                if (place) {
-                  detectedLocation = `${place}${state ? `, ${state}` : ""}, Indonesia`;
+                if (data.display_name) {
+                  detectedLocation = data.display_name;
+                } else {
+                  const addr = data.address || {};
+                  const place =
+                    addr.suburb ||
+                    addr.city_district ||
+                    addr.town ||
+                    addr.city ||
+                    addr.county ||
+                    "";
+                  const state = addr.state || "";
+                  if (place) {
+                    detectedLocation = `${place}${state ? `, ${state}` : ""}, Indonesia`;
+                  }
                 }
               }
-            } catch (e) {
+            } catch {
               // ignore
             }
           }
 
-          // 3. Proximity port fallback
+          // 3. Proximity / coordinate fallback
           if (!detectedLocation) {
-            detectedLocation = findNearestPortName(lat, lon);
+            detectedLocation = `${findNearestPortName(lat, lon)} (${lat.toFixed(5)}, ${lon.toFixed(5)})`;
           }
 
-          setOrigin(detectedLocation);
           setPortLocation(detectedLocation);
+          if (!origin.trim()) {
+            setOrigin(detectedLocation);
+          }
           setGpsNotification(
-            `📍 Origin location detected via GPS: ${detectedLocation} (Accuracy: ±${accuracy}m)`,
+            `📍 Lokasi GPS terkunci: ${detectedLocation} (Akurasi: ±${accuracy}m)`,
           );
           setIsPinningGps(false);
           setTimeout(() => setGpsNotification(null), 4000);
         },
         (err) => {
-          // If GPS denied or failed, fallback to default origin port
-          const fallback = origin.trim() || "Cengkareng, Banten, Indonesia";
-          setOrigin(fallback);
-          setPortLocation(fallback);
-          setGpsNotification(
-            `📍 Delivery origin location set: ${fallback} (Satellite Simulation)`,
-          );
           setIsPinningGps(false);
-          setTimeout(() => setGpsNotification(null), 4000);
+          setGpsError(
+            err.code === 1
+              ? "Izin lokasi ditolak oleh browser. Aktifkan izin lokasi lalu klik Pin Lokasi kembali."
+              : "Gagal mengambil koordinat GPS perangkat. Pastikan GPS aktif lalu coba lagi.",
+          );
         },
-        { enableHighAccuracy: true, timeout: 6000 },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
       );
     } else {
-      const fallback = origin.trim() || "Cengkareng, Banten, Indonesia";
-      setOrigin(fallback);
-      setPortLocation(fallback);
-      setGpsNotification(`📍 Delivery origin location set: ${fallback}`);
       setIsPinningGps(false);
-      setTimeout(() => setGpsNotification(null), 4000);
+      setGpsError("Browser ini tidak mendukung pengambilan lokasi GPS.");
     }
   };
 
   const handleProceed = () => {
-    if (!customerId) {
+    if (!customerId && !customer.trim()) {
       setWarningMessage("Company is required.");
       setTargetFocusId("input-customer");
       setShowWarningModal(true);
@@ -5432,12 +4727,9 @@ function AddTaskModal({
     }
   };
 
-  const handleFinishSuccess = () => {
-    if (completedJob) {
-      onSelectJob(completedJob);
-    } else {
-      onClose();
-    }
+  const handleFinishSuccess = async () => {
+    await onCompleted();
+    onClose();
   };
 
   const handleDoneCompleteTask = async () => {
@@ -5485,12 +4777,24 @@ function AddTaskModal({
       return;
     }
 
-    // 3. Issue Notes Validation
+    // 3. Issue Notes Validation (wajib diisi & maksimal 50 kata)
     if (hasIssue === "yes" && !issueNotes.trim()) {
       setWarningMessage("Issue Notes are required.");
       setTargetFocusId("input-issueNotes");
       setShowWarningModal(true);
       return;
+    }
+
+    if (hasIssue === "yes") {
+      const wordCount = issueNotes.trim().split(/\s+/).filter(Boolean).length;
+      if (wordCount > 50) {
+        setWarningMessage(
+          `Catatan kendala melebihi batas maksimal 50 kata (saat ini ${wordCount} kata). Mohon ringkas menjadi maksimal 50 kata.`,
+        );
+        setTargetFocusId("input-issueNotes");
+        setShowWarningModal(true);
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -5521,32 +4825,10 @@ function AddTaskModal({
     ];
 
     try {
-      // 0. Buat job + laporan. Nomor job dibuat server dan tidak ditampilkan ke sales/manager.
-      const createRes = await fetch("/api/feature/A3-tasks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          customerId,
-          workType: jobType,
-          origin: origin || "Cengkareng, Banten, Indonesia",
-          destination: destination || "-",
-          actualPieces: parsedPieces,
-          actualGrossWeight: parsedGrossWeight,
-          cargo: cargo.trim() || undefined,
-          hasIssue: hasIssue === "yes",
-          issueDescription:
-            issueNotes.trim() ||
-            (hasIssue === "yes" ? "Issue reported on site" : undefined),
-        }),
-      });
-      const createJson = await createRes.json().catch(() => null);
-      if (!createRes.ok || !createJson?.success) {
-        throw new Error(createJson?.error || "Failed to create field report.");
-      }
-      const trimmedJob = String(createJson.data.job_number);
+      const trimmedJob = jobNumberStr;
       setCreatedJobNumber(trimmedJob);
 
-      // Simpan Handover Fisik
+      // 1. Simpan Handover Fisik + GPS
       await fetch("/api/feature/A3-handover", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -5554,21 +4836,23 @@ function AddTaskModal({
           jobNumber: trimmedJob,
           taskId: trimmedJob,
           deliveringParty: cleanCustomerName,
-          receivingParty: destination || "Singapore (SIN)",
+          receivingParty: destination || "-",
           actualPieces: parsedPieces,
           actualGrossWeight: parsedGrossWeight,
-          location: portLocation || origin || "Cengkareng, Banten, Indonesia",
+          location: portLocation || origin || "-",
+          latitude: gpsCoords?.latitude ?? null,
+          longitude: gpsCoords?.longitude ?? null,
           serverTimestamp: timestamp,
-          notes: `Complete Task & Documentation: 4/4 Cargo Angle Photos, 2 Documents | Handover Auto-sync GPS`,
+          notes: `Input My Task: 4/4 Cargo Angle Photos, 2 Documents | Handover Auto-sync GPS`,
           claimJob: false,
           fieldAgentId: currentAgent?.id,
-          performedBy: salesExecutive || currentAgent?.name,
+          performedBy: currentAgent?.name,
         }),
       }).catch((err) => {
         console.warn("A3-handover fallback:", err);
       });
 
-      // Simpan Dokumentasi & Foto
+      // 2. Simpan Dokumentasi & Foto
       await fetch("/api/feature/A3-documentation", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -5583,10 +4867,41 @@ function AddTaskModal({
             issueNotes.trim() ||
             (hasIssue === "yes" ? "Issue reported on site" : undefined),
           notes: `Documentation 4 angle photos & 2 documents uploaded on ${timestamp}`,
-          performedBy: salesExecutive || currentAgent?.name,
+          performedBy: currentAgent?.name,
         }),
       }).catch((err) => {
         console.warn("A3-doc fallback:", err);
+      });
+
+      // 3. Simpan Issue jika ada kendala
+      if (hasIssue === "yes") {
+        await fetch("/api/feature/A3-issues", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            jobNumber: trimmedJob,
+            category: "Others/Lainnya",
+            description: issueNotes.trim() || "Issue reported on site",
+          }),
+        }).catch((err) => {
+          console.warn("A3-issues fallback:", err);
+        });
+      }
+
+      // 4. Update status di a3_tasks
+      await fetch("/api/feature/A3-tasks", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jobNumber: trimmedJob,
+          status: hasIssue === "yes" ? "HAS_ISSUE" : "COMPLETED",
+          issueDescription:
+            hasIssue === "yes"
+              ? issueNotes.trim() || "Issue reported on site"
+              : undefined,
+        }),
+      }).catch((err) => {
+        console.warn("A3-tasks update fallback:", err);
       });
 
       const newJob: Job = {
@@ -5662,8 +4977,8 @@ function AddTaskModal({
               {/* Header */}
               <div className="flex items-center justify-between pb-3.5 mb-4 border-b border-slate-100">
                 <div className="flex items-center gap-2.5">
-                  <h2 className="text-xl font-bold tracking-tight text-slate-900">
-                    Input New Task
+                  <h2 className="text-[20px] leading-[30px] font-semibold tracking-tight text-slate-900">
+                    Input My Task
                   </h2>
                   <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
                     Step 1 of 2
@@ -5680,8 +4995,8 @@ function AddTaskModal({
                     <label className="text-xs font-bold text-slate-800">
                       Job Number
                     </label>
-                    <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-medium text-slate-500">
-                      Dibuat otomatis oleh sistem setelah laporan dikirim.
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-mono font-bold text-blue-600">
+                      #{jobNumberStr}
                     </div>
                   </div>
 
@@ -5703,9 +5018,6 @@ function AddTaskModal({
                         className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-8 text-xs font-medium text-slate-700 placeholder:text-slate-400 outline-none"
                       />
                     </div>
-                    <p className="text-[11px] text-slate-400">
-                      Otomatis dari perusahaan yang dipilih
-                    </p>
                   </div>
                 </div>
 
@@ -5739,9 +5051,6 @@ function AddTaskModal({
                       ))}
                     </select>
                   </div>
-                  <p className="text-[11px] text-slate-400">
-                    Hanya perusahaan yang sudah ada di Company List
-                  </p>
                 </div>
 
                 {/* Job Type (Jenis Pekerjaan) */}
@@ -5818,113 +5127,181 @@ function AddTaskModal({
                   </div>
                 </div>
 
-                {/* Origin & Destination (Searchable & Starts Empty) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  {/* Origin */}
-                  <div className="space-y-1 relative">
-                    <label className="text-xs font-bold text-slate-800">
-                      Origin (Port / City){" "}
-                      <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <Search
-                        size={14}
-                        className="pointer-events-none absolute left-3.5 top-3 text-slate-400"
-                      />
-                      <input
-                        id="input-origin"
-                        type="text"
-                        value={origin}
-                        onChange={(e) => {
-                          setOrigin(e.target.value);
-                          setPortLocation(e.target.value);
-                        }}
-                        onFocus={() => setOriginFocused(true)}
-                        onBlur={() =>
-                          setTimeout(() => setOriginFocused(false), 200)
-                        }
-                        placeholder="Type Indonesian city / origin port..."
-                        className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-8 text-xs font-medium text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                      />
-                      {origin && (
-                        <button
-                          type="button"
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            setOrigin("");
-                            setPortLocation("");
-                          }}
-                          className="absolute right-2.5 top-2.5 p-0.5 text-slate-400 hover:text-slate-600 rounded-md cursor-pointer"
-                        >
-                          <X size={14} />
-                        </button>
-                      )}
-
-                      {originFocused && matchingOrigins.length > 0 && (
-                        <div className="absolute z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl py-1 text-xs">
-                          {matchingOrigins.map((p) => (
-                            <div
-                              key={p}
-                              onMouseDown={(e) => {
-                                e.preventDefault();
-                                handleSelectOrigin(p);
-                              }}
-                              className="px-3.5 py-2 hover:bg-blue-50 text-slate-700 cursor-pointer border-b border-slate-100 last:border-b-0 transition"
-                            >
-                              {p}
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                {/* GPS (Real-Time) */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">
+                        GPS
+                      </h3>
                     </div>
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold border ${
+                        gpsPinned && gpsCoords
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : "bg-slate-100 text-slate-600 border-slate-200"
+                      }`}
+                    >
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          gpsPinned && gpsCoords ? "bg-emerald-500" : "bg-slate-400"
+                        }`}
+                      />
+                      <span>
+                        {gpsPinned && gpsCoords
+                          ? `GPS Terkunci (${gpsCoords.latitude.toFixed(5)}, ${gpsCoords.longitude.toFixed(5)})`
+                          : "GPS: Belum Terekam"}
+                      </span>
+                    </span>
                   </div>
 
-                  {/* Destination */}
-                  <div className="space-y-1 relative">
-                    <label className="text-xs font-bold text-slate-800">
-                      Destination <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <Search
-                        size={14}
-                        className="pointer-events-none absolute left-3.5 top-3 text-slate-400"
-                      />
-                      <input
-                        id="input-destination"
-                        type="text"
-                        value={destination}
-                        onChange={(e) => {
-                          setDestination(e.target.value);
-                        }}
-                        onFocus={() => setDestinationFocused(true)}
-                        onBlur={() =>
-                          setTimeout(() => setDestinationFocused(false), 200)
-                        }
-                        placeholder="Type / search delivery destination port..."
-                        className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-8 text-xs font-medium text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                      />
-                      {destination && (
+                  {/* Interactive OpenStreetMap Preview + Pin Lokasi */}
+                  {(() => {
+                    const mapLat = gpsCoords?.latitude ?? -6.175392;
+                    const mapLon = gpsCoords?.longitude ?? 106.827153;
+                    const delta = 0.004 * Math.pow(2, 16 - zoomLevel);
+                    const bbox = `${(mapLon - delta).toFixed(6)},${(mapLat - delta * 0.7).toFixed(6)},${(mapLon + delta).toFixed(6)},${(mapLat + delta * 0.7).toFixed(6)}`;
+                    return (
+                      <div className="relative h-52 w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
+                        <iframe
+                          title="Lokasi GPS Serah Terima"
+                          src={`https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${mapLat},${mapLon}`}
+                          className="h-full w-full border-0"
+                        />
+
+                        {/* Top-left GPS status badge */}
+                        <div className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-slate-900/85 px-3 py-1 text-[11px] font-semibold text-white shadow-md backdrop-blur-xs">
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              gpsPinned ? "bg-emerald-400" : "bg-emerald-400"
+                            }`}
+                          />
+                          <span>
+                            {gpsPinned && gpsCoords
+                              ? `GPS Terkunci (±${gpsCoords.accuracy}m)`
+                              : "GPS Siap"}
+                          </span>
+                        </div>
+
+                        {/* Top-right Map Zoom & Recenter Controls */}
+                        <div className="absolute right-3 top-3 flex flex-col overflow-hidden rounded-xl bg-slate-900/85 text-white shadow-lg border border-white/10">
+                          <button
+                            type="button"
+                            onClick={() => setZoomLevel((z) => Math.min(18, z + 1))}
+                            className="p-2 hover:bg-slate-800 transition cursor-pointer"
+                            title="Perbesar Peta"
+                          >
+                            <ZoomIn size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleGpsPin}
+                            className="bg-rose-600 p-2 hover:bg-rose-700 transition cursor-pointer"
+                            title="Ambil Koordinat GPS Saat Ini"
+                          >
+                            <Crosshair size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setZoomLevel((z) => Math.max(13, z - 1))}
+                            className="p-2 hover:bg-slate-800 transition cursor-pointer"
+                            title="Perkecil Peta"
+                          >
+                            <ZoomOut size={14} />
+                          </button>
+                        </div>
+
+                        {/* Center marker prompt */}
+                        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-900/90 text-white shadow-lg ring-4 ring-white/70">
+                            <MapPin size={18} />
+                          </div>
+                          <span className="mt-1.5 rounded-lg bg-slate-900/90 px-3 py-1 text-[11px] font-semibold text-white shadow-md max-w-[80%] truncate">
+                            {gpsPinned && portLocation
+                              ? portLocation
+                              : "Klik Tombol Pin di Bawah"}
+                          </span>
+                        </div>
+
+                        {/* Bottom-right Pin Lokasi Button */}
                         <button
                           type="button"
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            setDestination("");
-                          }}
-                          className="absolute right-2.5 top-2.5 p-0.5 text-slate-400 hover:text-slate-600 rounded-md cursor-pointer"
+                          disabled={isPinningGps}
+                          onClick={handleGpsPin}
+                          className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 px-4 py-2 text-xs font-bold text-white shadow-lg transition cursor-pointer disabled:opacity-60"
                         >
-                          <X size={14} />
+                          {isPinningGps ? (
+                            <RefreshCw size={14} className="animate-spin" />
+                          ) : (
+                            <MapPin size={14} />
+                          )}
+                          <span>{isPinningGps ? "Mengambil GPS..." : "Pin Lokasi"}</span>
                         </button>
-                      )}
+                      </div>
+                    );
+                  })()}
 
-                      {destinationFocused &&
-                        matchingDestinations.length > 0 && (
+                  {gpsNotification && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-700">
+                      {gpsNotification}
+                    </div>
+                  )}
+
+                  {gpsError && (
+                    <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-medium text-red-700">
+                      {gpsError}
+                    </div>
+                  )}
+
+                  {/* Origin, Destination, dan Waktu di bawah GPS secara horizontal */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                    {/* Origin */}
+                    <div className="space-y-1 relative">
+                      <label className="text-xs font-bold text-slate-800">
+                        Origin <span className="text-rose-500">*</span>
+                      </label>
+                      <div className="relative">
+                        <Search
+                          size={14}
+                          className="pointer-events-none absolute left-3 top-3 text-slate-400"
+                        />
+                        <input
+                          id="input-origin"
+                          type="text"
+                          value={origin}
+                          onChange={(e) => {
+                            setOrigin(e.target.value);
+                            setPortLocation(e.target.value);
+                          }}
+                          onFocus={() => setOriginFocused(true)}
+                          onBlur={() =>
+                            setTimeout(() => setOriginFocused(false), 200)
+                          }
+                          placeholder="Origin port / city..."
+                          className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-8 pr-7 text-xs font-medium text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                        />
+                        {origin && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              setOrigin("");
+                              setPortLocation("");
+                            }}
+                            className="absolute right-2 top-2.5 p-0.5 text-slate-400 hover:text-slate-600 rounded-md cursor-pointer"
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
+
+                        {originFocused && matchingOrigins.length > 0 && (
                           <div className="absolute z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl py-1 text-xs">
-                            {matchingDestinations.map((p) => (
+                            {matchingOrigins.map((p) => (
                               <div
                                 key={p}
                                 onMouseDown={(e) => {
                                   e.preventDefault();
-                                  handleSelectDestination(p);
+                                  handleSelectOrigin(p);
                                 }}
                                 className="px-3.5 py-2 hover:bg-blue-50 text-slate-700 cursor-pointer border-b border-slate-100 last:border-b-0 transition"
                               >
@@ -5933,6 +5310,85 @@ function AddTaskModal({
                             ))}
                           </div>
                         )}
+                      </div>
+                    </div>
+
+                    {/* Destination */}
+                    <div className="space-y-1 relative">
+                      <label className="text-xs font-bold text-slate-800">
+                        Destination <span className="text-rose-500">*</span>
+                      </label>
+                      <div className="relative">
+                        <Search
+                          size={14}
+                          className="pointer-events-none absolute left-3 top-3 text-slate-400"
+                        />
+                        <input
+                          id="input-destination"
+                          type="text"
+                          value={destination}
+                          onChange={(e) => {
+                            setDestination(e.target.value);
+                          }}
+                          onFocus={() => setDestinationFocused(true)}
+                          onBlur={() =>
+                            setTimeout(() => setDestinationFocused(false), 200)
+                          }
+                          placeholder="Destination port / city..."
+                          className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-8 pr-7 text-xs font-medium text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                        />
+                        {destination && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              setDestination("");
+                            }}
+                            className="absolute right-2 top-2.5 p-0.5 text-slate-400 hover:text-slate-600 rounded-md cursor-pointer"
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
+
+                        {destinationFocused &&
+                          matchingDestinations.length > 0 && (
+                            <div className="absolute z-50 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl py-1 text-xs">
+                              {matchingDestinations.map((p) => (
+                                <div
+                                  key={p}
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    handleSelectDestination(p);
+                                  }}
+                                  className="px-3.5 py-2 hover:bg-blue-50 text-slate-700 cursor-pointer border-b border-slate-100 last:border-b-0 transition"
+                                >
+                                  {p}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                      </div>
+                    </div>
+
+                    {/* Waktu */}
+                    <div className="space-y-1">
+                      <label className="flex items-center gap-1 text-xs font-bold text-slate-800">
+                        <Clock size={13} className="text-blue-600" />
+                        <span>
+                          Waktu <span className="text-rose-500">*</span>
+                        </span>
+                      </label>
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 flex items-center font-mono truncate">
+                        {waktuSerahTerima ? (
+                          <span className="font-semibold text-slate-800 truncate">
+                            {waktuSerahTerima}
+                          </span>
+                        ) : (
+                          <span className="italic text-slate-400 font-sans truncate">
+                            Belum terekam (Klik Pin)
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -5967,12 +5423,21 @@ function AddTaskModal({
                         value={actualPieces}
                         onChange={(e) => handlePiecesChange(e.target.value)}
                         placeholder="24"
-                        className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-3 pr-10 text-xs text-slate-800 outline-none transition font-mono focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                        className={`w-full rounded-xl border bg-white py-2 pl-3 pr-10 text-xs text-slate-800 outline-none transition font-mono focus:ring-1 ${
+                          piecesError
+                            ? "border-red-400 focus:border-red-500 focus:ring-red-500"
+                            : "border-slate-200 focus:border-blue-500 focus:ring-blue-500"
+                        }`}
                       />
                       <span className="pointer-events-none absolute right-3 top-2 text-[11px] font-semibold text-slate-400">
                         Pcs
                       </span>
                     </div>
+                    {piecesError && (
+                      <p className="text-[11px] font-medium text-red-600">
+                        {piecesError}
+                      </p>
+                    )}
                   </div>
 
                   {/* Berat Aktual */}
@@ -5988,12 +5453,21 @@ function AddTaskModal({
                         value={actualGrossWeight}
                         onChange={(e) => handleWeightChange(e.target.value)}
                         placeholder="360.0"
-                        className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-3 pr-9 text-xs text-slate-800 outline-none transition font-mono focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                        className={`w-full rounded-xl border bg-white py-2 pl-3 pr-9 text-xs text-slate-800 outline-none transition font-mono focus:ring-1 ${
+                          weightError
+                            ? "border-red-400 focus:border-red-500 focus:ring-red-500"
+                            : "border-slate-200 focus:border-blue-500 focus:ring-blue-500"
+                        }`}
                       />
                       <span className="pointer-events-none absolute right-3 top-2 text-[11px] font-semibold text-slate-400">
                         Kg
                       </span>
                     </div>
+                    {weightError && (
+                      <p className="text-[11px] font-medium text-red-600">
+                        {weightError}
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -6012,7 +5486,7 @@ function AddTaskModal({
                   type="button"
                   onClick={handleProceed}
                   disabled={submitting}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-5 py-2.5 text-[16px] leading-[20px] font-medium text-white shadow-xs transition cursor-pointer"
                 >
                   {submitting && (
                     <RefreshCw size={13} className="animate-spin" />
@@ -6027,16 +5501,13 @@ function AddTaskModal({
               <div className="flex items-start justify-between pb-1">
                 <div>
                   <div className="flex items-center gap-2.5">
-                    <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+                    <h2 className="text-[20px] leading-[30px] font-semibold tracking-tight text-slate-900">
                       Input New Task
                     </h2>
                     <span className="rounded-full bg-[#dbeafe] px-3 py-0.5 text-xs font-semibold text-blue-700">
                       Step 2 of 2
                     </span>
                   </div>
-                  <p className="text-xs sm:text-sm font-medium text-slate-500 mt-1">
-                    2. Documentation &amp; Issue Check
-                  </p>
                 </div>
 
                 <div className="flex items-center gap-3">
@@ -6046,14 +5517,13 @@ function AddTaskModal({
                 </div>
               </div>
 
-              {/* Blue Dotted Line Separator */}
-              <div className="border-b-2 border-dotted border-sky-400/80 my-3.5 -mx-6 sm:-mx-7" />
+              <div className="my-3.5" />
 
               {/* Body Step 2 (Scrollable container matching Image 1) */}
               <div className="space-y-4 max-h-[68dvh] overflow-y-auto pr-1">
                 {/* 1. MANDATORY PHOTOS: 4 CARGO ANGLES */}
                 <div>
-                  <div className="flex items-center justify-between mb-0.5">
+                  <div className="flex items-center justify-between mb-3">
                     <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-900">
                       MANDATORY PHOTOS: 4 CARGO ANGLES{" "}
                       <span className="text-rose-500">*</span>
@@ -6062,10 +5532,6 @@ function AddTaskModal({
                       [ {completedPhotoCount}/4 Completed ]
                     </span>
                   </div>
-                  <p className="text-xs text-slate-400 mb-3">
-                    All 4 viewpoints must be uploaded before the task can be
-                    completed
-                  </p>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     {photoAngles.map((angle, idx) => (
@@ -6077,9 +5543,6 @@ function AddTaskModal({
                         <div className="flex items-center justify-between mb-2">
                           <span className="text-xs font-bold text-slate-900">
                             {angle.title}
-                          </span>
-                          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-medium text-slate-500">
-                            {angle.tag}
                           </span>
                         </div>
 
@@ -6167,7 +5630,7 @@ function AddTaskModal({
                                   size={20}
                                   className="mx-auto text-slate-500 mb-1.5"
                                 />
-                                <div className="flex items-center gap-2 mb-2">
+                                <div className="flex items-center gap-2">
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -6185,28 +5648,8 @@ function AddTaskModal({
                                     <Camera size={13} />
                                     <span>Take Photo</span>
                                   </button>
-                                  <label
-                                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer transition shadow-2xs"
-                                    title="Choose file from gallery or computer"
-                                  >
-                                    <Upload size={13} />
-                                    <span>Upload File</span>
-                                    <input
-                                      type="file"
-                                      accept="image/*"
-                                      className="sr-only"
-                                      onChange={(e) =>
-                                        handlePhotoUpload(
-                                          idx,
-                                          e.target.files?.[0],
-                                        )
-                                      }
-                                    />
-                                  </label>
+
                                 </div>
-                                <span className="text-[10px] text-slate-400 block">
-                                  JPG, PNG up to 10MB • Camera &amp; Gallery
-                                </span>
                               </>
                             )}
                           </div>
@@ -6234,9 +5677,6 @@ function AddTaskModal({
                           1. Primary Document{" "}
                           <span className="text-rose-500">*</span>
                         </span>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          Delivery Order / Bill of Lading / Cargo Manifest
-                        </p>
                       </div>
 
                       {primaryDoc ? (
@@ -6283,9 +5723,6 @@ function AddTaskModal({
                               <span className="text-xs font-bold text-blue-600 hover:underline block">
                                 Upload Primary Document
                               </span>
-                              <span className="text-[10px] text-slate-400 block mt-0.5">
-                                Max file size: 15MB • PDF, JPG, PNG
-                              </span>
                               <input
                                 type="file"
                                 accept=".pdf,image/*"
@@ -6313,9 +5750,6 @@ function AddTaskModal({
                           2. Supporting Document{" "}
                           <span className="text-rose-500">*</span>
                         </span>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          Packing List / Invoice / Inspection Cert
-                        </p>
                       </div>
 
                       {supportingDoc ? (
@@ -6362,9 +5796,6 @@ function AddTaskModal({
                               <span className="text-xs font-bold text-blue-600 hover:underline block">
                                 Upload Supporting Document
                               </span>
-                              <span className="text-[10px] text-slate-400 block mt-0.5">
-                                Max file size: 15MB • PDF, JPG, PNG
-                              </span>
                               <input
                                 type="file"
                                 accept=".pdf,image/*"
@@ -6386,17 +5817,13 @@ function AddTaskModal({
 
                 {/* 3. FIELD ISSUES / PROBLEMS */}
                 <div className="pt-2">
-                  <h3 className="text-xs sm:text-sm font-bold text-slate-900">
+                  <h3 className="text-xs sm:text-sm font-bold text-slate-900 mb-2.5">
                     Are there any field issues / problems?{" "}
                     <span className="text-rose-500">*</span>
                   </h3>
-                  <p className="text-xs text-slate-400 mt-0.5 mb-2.5">
-                    If No, proceed directly to completion. If Yes, provide brief
-                    issue notes.
-                  </p>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    {/* No (Clear / Safe) */}
+                    {/* No */}
                     <div
                       onClick={() => setHasIssue("no")}
                       className={`rounded-2xl px-4 py-3 flex items-center justify-between cursor-pointer transition ${
@@ -6405,7 +5832,7 @@ function AddTaskModal({
                           : "border border-slate-200 bg-white text-slate-700 font-medium"
                       }`}
                     >
-                      <span className="text-xs">No (Clear / Safe)</span>
+                      <span className="text-xs">No</span>
                       <div
                         className={`h-4 w-4 rounded-full flex items-center justify-center ${
                           hasIssue === "no"
@@ -6419,7 +5846,7 @@ function AddTaskModal({
                       </div>
                     </div>
 
-                    {/* Yes (Has Issue) */}
+                    {/* Yes */}
                     <div
                       onClick={() => setHasIssue("yes")}
                       className={`rounded-2xl px-4 py-3 flex items-center justify-between cursor-pointer transition ${
@@ -6428,7 +5855,7 @@ function AddTaskModal({
                           : "border border-slate-200 bg-white text-slate-700 font-medium"
                       }`}
                     >
-                      <span className="text-xs">Yes (Has Issue)</span>
+                      <span className="text-xs">Yes</span>
                       <div
                         className={`h-4 w-4 rounded-full flex items-center justify-center ${
                           hasIssue === "yes"
@@ -6448,18 +5875,109 @@ function AddTaskModal({
                       <textarea
                         id="input-issueNotes"
                         value={issueNotes}
-                        onChange={(e) => setIssueNotes(e.target.value)}
+                        onKeyDown={(e) => {
+                          const navKeys = [
+                            "Backspace",
+                            "Delete",
+                            "ArrowLeft",
+                            "ArrowRight",
+                            "ArrowUp",
+                            "ArrowDown",
+                            "Home",
+                            "End",
+                            "Tab",
+                            "Escape",
+                          ];
+                          if (
+                            navKeys.includes(e.key) ||
+                            e.ctrlKey ||
+                            e.metaKey ||
+                            e.altKey
+                          ) {
+                            return;
+                          }
+                          const hasSelection =
+                            e.currentTarget.selectionStart !==
+                            e.currentTarget.selectionEnd;
+                          if (hasSelection) return;
+
+                          const currentWords = issueNotes
+                            .trim()
+                            .split(/\s+/)
+                            .filter(Boolean);
+                          if (currentWords.length >= 50) {
+                            if (issueNotesLocked) {
+                              e.preventDefault();
+                              return;
+                            }
+                            if (
+                              e.key === " " ||
+                              e.key === "Enter" ||
+                              /\s$/.test(issueNotes)
+                            ) {
+                              e.preventDefault();
+                              setIssueNotesLocked(true);
+                            }
+                          }
+                        }}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          const words = raw.trim().split(/\s+/).filter(Boolean);
+                          if (words.length < 50) {
+                            if (issueNotesLocked) setIssueNotesLocked(false);
+                            setIssueNotes(raw);
+                            return;
+                          }
+                          if (words.length > 50) {
+                            const prevWords = issueNotes
+                              .trim()
+                              .split(/\s+/)
+                              .filter(Boolean);
+                            if (prevWords.length >= 50) {
+                              setIssueNotesLocked(true);
+                              return;
+                            }
+                            const match = raw.match(/^\s*(?:\S+\s+){49}\S+/);
+                            setIssueNotes(
+                              match ? match[0] : words.slice(0, 50).join(" "),
+                            );
+                            setIssueNotesLocked(true);
+                            return;
+                          }
+                          if (issueNotesLocked && raw.length > issueNotes.length) {
+                            return;
+                          }
+                          if (/\s$/.test(raw) || raw.length - issueNotes.length > 1) {
+                            setIssueNotesLocked(true);
+                            setIssueNotes(raw.replace(/\s+$/, ""));
+                            return;
+                          }
+                          setIssueNotes(raw);
+                        }}
                         rows={2}
-                        placeholder="Write brief notes on the issues/problems found on site..."
+                        placeholder="Write brief notes on the issues/problems found on site (max 50 words)..."
                         className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
                       />
+                      <div
+                        className={`mt-1 flex justify-end text-[11px] font-medium ${
+                          issueNotes.trim().split(/\s+/).filter(Boolean).length > 50
+                            ? "text-red-600 font-semibold"
+                            : "text-slate-400"
+                        }`}
+                      >
+                        <span>
+                          {issueNotes.trim()
+                            ? issueNotes.trim().split(/\s+/).filter(Boolean).length
+                            : 0}{" "}
+                          / 50 kata
+                        </span>
+                      </div>
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* Blue Dotted Line Separator */}
-              <div className="border-t-2 border-dotted border-sky-400/80 my-4 -mx-6 sm:-mx-7" />
+              <div className="my-4" />
 
               {/* Footer Step 2 */}
               <div className="flex items-center justify-between gap-4 border-t border-slate-100 pt-4">
@@ -6607,7 +6125,7 @@ function AddTaskModal({
                 <button
                   type="button"
                   onClick={handleFinishSuccess}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 py-3 px-5 text-sm font-bold text-white shadow-md transition cursor-pointer"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 py-3 px-5 text-[16px] leading-[20px] font-medium text-white shadow-md transition cursor-pointer"
                 >
                   <Check size={16} className="stroke-[2.5]" />
                   <span>Done</span>
@@ -6662,6 +6180,9 @@ function AddTaskModal({
         angleKey={cameraModalConfig.angleKey}
         watermark={{
           timestamp,
+          address: origin || portLocation || null,
+          latitude: gpsCoords?.latitude ?? null,
+          longitude: gpsCoords?.longitude ?? null,
           company: displayCustomer,
           agent: currentAgent?.name,
         }}
@@ -6673,366 +6194,3 @@ function AddTaskModal({
   );
 }
 
-/* =========================================================
- REASSIGN MODAL
-========================================================= */
-
-function ReassignModal({
-  job,
-  currentAgent,
-  availableAgents,
-  onClose,
-  onConfirm,
-  saving,
-}: {
-  job: Job | null;
-  currentAgent: { id: string; name: string };
-  availableAgents: Array<{ id: string; name: string; role: string }>;
-  onClose: () => void;
-  onConfirm: (
-    targetAgent: { id: string | null; name: string },
-    reason: string,
-  ) => void;
-  saving?: boolean;
-}) {
-  const [targetType, setTargetType] = useState<"peer" | "pool">("peer");
-  const [selectedAgentId, setSelectedAgentId] = useState<string>(() => {
-    const firstOther = availableAgents.find((a) => a.id !== currentAgent.id);
-    return firstOther ? firstOther.id : "";
-  });
-  const [reasonCategory, setReasonCategory] = useState(
-    "Vehicle / Transportation Issue",
-  );
-  const [notes, setNotes] = useState("");
-  const [formError, setFormError] = useState("");
-
-  const reasonCategories = [
-    "Vehicle / Transportation Issue",
-    "Health / Medical Issue on Site",
-    "Schedule Conflict / Task Overload",
-    "Site Access / Entry Permit Denied",
-    "Special Equipment Required for Cargo",
-    "Others",
-  ];
-
-  const handleSave = () => {
-    let targetAgent: { id: string | null; name: string };
-    if (targetType === "pool") {
-      targetAgent = { id: null, name: "Unassigned Pool" };
-    } else {
-      const found = availableAgents.find((a) => a.id === selectedAgentId);
-      if (!found) {
-        setFormError("Please select a replacement agent.");
-        return;
-      }
-      targetAgent = { id: found.id, name: found.name };
-    }
-
-    const fullReason = notes.trim()
-      ? `[${reasonCategory}] ${notes.trim()}`
-      : `[${reasonCategory}]`;
-
-    onConfirm(targetAgent, fullReason);
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/70 p-4 sm:p-6 overflow-y-auto">
-      <div className="w-full max-w-[520px] rounded-2xl bg-white border border-slate-200 p-6 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2.5">
-            <span className="grid h-8 w-8 place-items-center rounded-lg bg-amber-50 text-amber-600">
-              <Users size={18} />
-            </span>
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
-                Reassign Task
-              </h2>
-              <p className="text-[11px] text-slate-500">
-                Job #{no(job)} • {job?.customer || "-"}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={saving}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition cursor-pointer"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="mt-4 space-y-4">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Reassignment Target
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setTargetType("peer")}
-                className={`py-2 px-3 text-xs font-semibold rounded-xl border text-center transition cursor-pointer ${
-                  targetType === "peer"
-                    ? "border-blue-600 bg-blue-50 text-blue-600 font-bold"
-                    : "border-slate-200 bg-white text-slate-600"
-                }`}
-              >
-                Assign to Peer Agent
-              </button>
-              <button
-                type="button"
-                onClick={() => setTargetType("pool")}
-                className={`py-2 px-3 text-xs font-semibold rounded-xl border text-center transition cursor-pointer ${
-                  targetType === "pool"
-                    ? "border-blue-600 bg-blue-50 text-blue-600 font-bold"
-                    : "border-slate-200 bg-white text-slate-600"
-                }`}
-              >
-                Return to Available Pool
-              </button>
-            </div>
-          </div>
-
-          {targetType === "peer" && (
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                Select Replacement Agent *
-              </label>
-              <select
-                value={selectedAgentId}
-                onChange={(e) => {
-                  setSelectedAgentId(e.target.value);
-                  setFormError("");
-                }}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
-              >
-                {availableAgents
-                  .filter((a) => a.id !== currentAgent.id)
-                  .map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({a.role})
-                    </option>
-                  ))}
-              </select>
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Issue Category *
-            </label>
-            <select
-              value={reasonCategory}
-              onChange={(e) => setReasonCategory(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
-            >
-              {reasonCategories.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              Issue Explanation Notes (Optional)
-            </label>
-            <textarea
-              rows={3}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Example: Flat tire en route to warehouse, physical documents handed over to agent..."
-              className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
-            />
-          </div>
-        </div>
-
-        {formError && (
-          <p role="alert" className="mt-3 text-xs font-semibold text-rose-600">
-            {formError}
-          </p>
-        )}
-
-        <div className="mt-5 flex items-center justify-between gap-4 border-t border-slate-100 pt-4">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={saving}
-            className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition cursor-pointer disabled:opacity-50"
-          >
-            {saving ? "Reassigning..." : "Confirm Reassignment"}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* =========================================================
- SMALL COMPONENTS
-========================================================= */
-
-function PersonCard({
-  title,
-  dot,
-  name,
-  company,
-  onChangeName,
-}: {
-  title: string;
-  dot: string;
-  name: string;
-  company?: string;
-  onChangeName?: (v: string) => void;
-}) {
-  return (
-    <section className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-xs">
-      <h2 className="mb-3 flex items-center border-b border-slate-100 pb-2 text-sm font-bold text-slate-800">
-        <i className={`mr-1.5 inline-block h-2 w-2 rounded-full ${dot}`} />
-        {title}
-      </h2>
-
-      <Field
-        label="Name *"
-        value={name}
-        onChange={onChangeName}
-        placeholder="Enter name..."
-      />
-
-      {company ? <Field label="Company" value={company} readOnly /> : null}
-    </section>
-  );
-}
-
-function Field({
-  label,
-  value,
-  onChange,
-  type = "text",
-  placeholder,
-  readOnly = false,
-}: {
-  label: string;
-  value: string;
-  onChange?: (v: string) => void;
-  type?: string;
-  placeholder?: string;
-  readOnly?: boolean;
-}) {
-  return (
-    <div className="mb-3">
-      <label className="mb-1.5 block text-xs font-bold text-slate-700">
-        {label}
-      </label>
-
-      <input
-        type={type}
-        value={value}
-        onChange={readOnly ? undefined : (e) => onChange?.(e.target.value)}
-        readOnly={readOnly}
-        placeholder={placeholder}
-        className={`w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 ${
-          readOnly ? "bg-slate-50 text-slate-500 cursor-not-allowed" : ""
-        }`}
-      />
-    </div>
-  );
-}
-
-function InfoCard({
-  label,
-  value,
-  sub,
-}: {
-  label: string;
-  value: string;
-  sub: string;
-}) {
-  return (
-    <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4">
-      <p className="text-xs font-semibold text-slate-500">{label}</p>
-
-      <b className="mt-1.5 block text-sm font-bold text-slate-900 leading-snug">
-        {value}
-      </b>
-
-      <small className="mt-1 block text-xs text-slate-500">{sub}</small>
-    </div>
-  );
-}
-
-function DocumentUpload({
-  title,
-  value,
-  onChange,
-  onClear,
-  isUploading,
-}: {
-  title: string;
-  value: string | null;
-  onChange: (file?: File) => void;
-  onClear: () => void;
-  isUploading?: boolean;
-}) {
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-      <div className="mb-3 flex items-center justify-between">
-        <b className="text-xs font-bold text-slate-800">
-          <FileText size={14} className="mr-2 inline text-blue-600" />
-
-          {title}
-        </b>
-
-        {value && !isUploading && (
-          <button
-            onClick={onClear}
-            className="text-red-500 hover:text-red-700 cursor-pointer"
-          >
-            <Trash2 size={14} />
-          </button>
-        )}
-      </div>
-
-      {isUploading ? (
-        <div className="mb-3 rounded-lg bg-blue-50 p-2.5 text-xs font-semibold text-blue-700 border border-blue-100 flex items-center gap-2">
-          <div className="w-3.5 h-3.5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-          <span>Uploading file to storage...</span>
-        </div>
-      ) : value ? (
-        <div className="mb-3 rounded-lg bg-emerald-50 p-2.5 text-xs font-semibold text-emerald-700 border border-emerald-100">
-          <Check size={14} className="mr-1.5 inline" />
-          {value}
-        </div>
-      ) : null}
-
-      <label
-        className={`flex h-9 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition ${isUploading ? "opacity-50 pointer-events-none" : ""}`}
-      >
-        <Upload size={14} className="mr-2" />
-
-        {isUploading
-          ? "Uploading..."
-          : value
-            ? "Replace File"
-            : "Upload File (Max. 5 MB)"}
-
-        <input
-          type="file"
-          accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,.zip,*"
-          className="sr-only"
-          disabled={isUploading}
-          onChange={(event) => onChange(event.target.files?.[0])}
-        />
-      </label>
-    </div>
-  );
-}

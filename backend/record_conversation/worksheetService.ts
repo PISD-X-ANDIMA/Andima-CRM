@@ -163,9 +163,13 @@ export async function getWorksheetDetail(worksheetId: number | string, visibleCo
  * Mengambil seluruh data penugasan field agent untuk TaskOfFieldAgent
  * dari tabel a3_tasks + corp_jobs + a1_customers di Supabase
  */
-export async function getFieldAgentTasks(visibleCompanyIds?: string[] | null): Promise<FieldTaskItem[]> {
+export async function getFieldAgentTasks(
+  visibleCompanyIds?: string[] | null,
+  client?: any
+): Promise<FieldTaskItem[]> {
   try {
-    const { data: tasks, error } = await (supabase as any)
+    const db = client || (supabase as any);
+    const { data: tasks, error } = await db
       .from('a3_tasks')
       .select('id, job_id, field_agent_id, status, review_status, issue_description, completed_at, created_at, updated_at')
       .order('created_at', { ascending: false });
@@ -177,11 +181,11 @@ export async function getFieldAgentTasks(visibleCompanyIds?: string[] | null): P
     const agentIds = tasks.map((t: any) => t.field_agent_id).filter(Boolean);
 
     const [jobsRes, usersRes, handoversRes, docsRes, notesRes] = await Promise.all([
-      jobIds.length > 0 ? (supabase as any).from('corp_jobs').select('id, job_number, customer_id, origin, destination, job_type').in('id', jobIds) : Promise.resolve({ data: [] }),
-      agentIds.length > 0 ? (supabase as any).from('b2_register').select('id, full_name').in('id', agentIds) : Promise.resolve({ data: [] }),
-      taskIds.length > 0 ? (supabase as any).from('a3_task_handovers').select('*').in('task_id', taskIds) : Promise.resolve({ data: [] }),
-      taskIds.length > 0 ? (supabase as any).from('a3_task_documents').select('*').in('task_id', taskIds) : Promise.resolve({ data: [] }),
-      taskIds.length > 0 ? (supabase as any).from('a2_field_task_notes').select('*').in('task_id', taskIds).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
+      jobIds.length > 0 ? db.from('corp_jobs').select('id, job_number, customer_id, origin, destination, job_type').in('id', jobIds) : Promise.resolve({ data: [] }),
+      agentIds.length > 0 ? db.from('b2_register').select('id, full_name').in('id', agentIds) : Promise.resolve({ data: [] }),
+      taskIds.length > 0 ? db.from('a3_task_handovers').select('*').in('task_id', taskIds) : Promise.resolve({ data: [] }),
+      taskIds.length > 0 ? db.from('a3_task_documents').select('*').in('task_id', taskIds) : Promise.resolve({ data: [] }),
+      taskIds.length > 0 ? db.from('a2_field_task_notes').select('*').in('task_id', taskIds).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
     ]);
 
     const jobMap = new Map<string, any>((jobsRes.data || []).map((j: any) => [j.id, j]));
@@ -203,7 +207,7 @@ export async function getFieldAgentTasks(visibleCompanyIds?: string[] | null): P
     });
 
     const custIds = (jobsRes.data || []).map((j: any) => j.customer_id).filter(Boolean);
-    const { data: custs } = custIds.length > 0 ? await (supabase as any).from('a1_customers').select('id, company_name').in('id', custIds) : { data: [] };
+    const { data: custs } = custIds.length > 0 ? await db.from('a1_customers').select('id, company_name').in('id', custIds) : { data: [] };
     const custMap = new Map<string, any>((custs || []).map((c: any) => [c.id, c.company_name]));
 
     const allowedCompanyIds = Array.isArray(visibleCompanyIds) ? new Set(visibleCompanyIds) : null;
@@ -236,6 +240,7 @@ export async function getFieldAgentTasks(visibleCompanyIds?: string[] | null): P
           status: (t.status as any) || (t.field_agent_id ? 'Assigned' : 'Unassigned'),
           review_status: t.review_status || 'Review',
           has_issue: isIssue,
+          issue_status: isIssue ? 'Issue' : 'Resolved',
           issue_type: isIssue ? 'Physical Load Difference' : undefined,
           issue_category: isIssue ? 'Physical Load Difference' : undefined,
           issue_note: t.issue_description || undefined,
@@ -268,8 +273,10 @@ export async function saveFieldTaskNote(payload: {
   notes: string;
   salesId?: string | null;
   salesName?: string | null;
+  client?: any;
 }): Promise<{ success: boolean; data?: any; error?: string }> {
   try {
+    const db = payload.client || (supabase as any);
     const cleanId = payload.taskId.replace(/^tsk-/, '');
     const trimmed = payload.notes.trim();
     if (!trimmed) {
@@ -286,7 +293,7 @@ export async function saveFieldTaskNote(payload: {
 
     let salesUuid = payload.salesId || null;
     if (!salesUuid && payload.salesName) {
-      const { data: userMatch } = await (supabase as any)
+      const { data: userMatch } = await db
         .from('b2_register')
         .select('id')
         .ilike('full_name', `%${payload.salesName.trim()}%`)
@@ -295,7 +302,7 @@ export async function saveFieldTaskNote(payload: {
       if (userMatch?.id) salesUuid = userMatch.id;
     }
 
-    const { data, error } = await (supabase as any)
+    const { data, error } = await db
       .from('a2_field_task_notes')
       .insert({
         task_id: cleanId,

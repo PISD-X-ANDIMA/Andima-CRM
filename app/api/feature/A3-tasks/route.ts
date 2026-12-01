@@ -14,31 +14,51 @@ interface TaskRow {
   job_id: string;
   field_agent_id: string | null;
   status: string;
+  review_status?: string | null;
   issue_description: string | null;
   completed_at: string | null;
   created_at: string;
   updated_at: string;
 }
 
-function mapTask(task: TaskRow, job: any, agentName: string | null, handover: any, docs: any[]) {
-  const completed = task.status === "Completed";
-  const hasIssue = task.status === "Has Issue";
+function resolveTaskStatus(task: TaskRow | null, handover: any, docs: any[]): "Available" | "In Progress" | "Completed" | "Has Issue" {
+  if (!task) return "Available";
+  if (task.review_status === "Completed") return "Completed";
+  if (task.status === "Has Issue") return "Has Issue";
+  const isDone = task.status === "Completed" && (Boolean(task.completed_at) || (Boolean(handover) && docs.length > 0));
+  if (isDone) return "Completed";
+  if (task.field_agent_id) return "In Progress";
+  return "Available";
+}
+
+function mapTask(
+  task: TaskRow | null,
+  job: any,
+  agentName: string | null,
+  handover: any,
+  docs: any[],
+  currentAgentId?: string,
+) {
+  const uiStatus = resolveTaskStatus(task, handover, docs);
+  const hasIssue = uiStatus === "Has Issue";
   const photos = docs.filter((d) => d.doc_type === "4_photos").length;
   return {
-    id: task.id,
+    id: task?.id || job?.id,
     job_number: job?.job_number || "-",
     transaction_number: null,
     task_title: job?.job_number ? `Physical Cargo Inspection - ${job.job_number}` : "Field Task",
     customer: job?.customer_name || "-",
-    sales_executive: null,
+    sales_executive: job?.sales_executive || null,
     shipper: job?.customer_name || "-",
     consignee: job?.destination || "-",
     origin: job?.origin || "-",
     destination: job?.destination || "-",
     mawb_hawb: null,
     location: job?.origin || "-",
-    status: completed ? "Completed" : hasIssue ? "Has Issue" : null,
-    has_issue: hasIssue,
+    status: uiStatus,
+    review_status: task?.review_status || null,
+    issue_description: task?.issue_description || null,
+    has_issue: Boolean(task?.issue_description) || hasIssue,
     handover_status: handover ? "COMPLETED" : "PENDING",
     actual_cargo: handover
       ? `${handover.total_koli ?? 0} Pcs · ${handover.actual_weight_kg ?? 0} Kg`
@@ -46,29 +66,42 @@ function mapTask(task: TaskRow, job: any, agentName: string | null, handover: an
     documentation_status: docs.length > 0 ? "COMPLETED" : "PENDING",
     supporting_documents_status: photos > 0 ? "COMPLETED" : "PENDING",
     verification_status: null,
+    field_agent_id: task?.field_agent_id || null,
+    is_mine: Boolean(currentAgentId && task?.field_agent_id === currentAgentId),
     assigned_to: agentName,
     field_stage: null,
     field_status: null,
-    created_at: task.created_at,
-    updated_at: task.updated_at,
+    created_at: task?.created_at || job?.created_at,
+    updated_at: task?.updated_at || job?.created_at,
   };
 }
 
 async function loadTaskBundle(db: any, task: TaskRow) {
   const [{ data: job }, handoverRes, docsRes] = await Promise.all([
-    db.from("corp_jobs").select("id, job_number, customer_id, origin, destination").eq("id", task.job_id).maybeSingle(),
+    db.from("corp_jobs").select("id, job_number, customer_id, origin, destination, created_at").eq("id", task.job_id).maybeSingle(),
     db.from("a3_task_handovers").select("*").eq("task_id", task.id).maybeSingle(),
     db.from("a3_task_documents").select("*").eq("task_id", task.id).order("created_at", { ascending: true }),
   ]);
 
   let customerName = "-";
+  let salesExecutive: string | null = null;
   if (job?.customer_id) {
     const { data: customer } = await db
       .from("a1_customers")
-      .select("company_name")
+      .select("company_name, created_by, created_by_name")
       .eq("id", job.customer_id)
       .maybeSingle();
     customerName = customer?.company_name || "-";
+    if (customer?.created_by_name) {
+      salesExecutive = customer.created_by_name;
+    } else if (customer?.created_by) {
+      const { data: salesUser } = await db
+        .from("b2_register")
+        .select("full_name")
+        .eq("id", customer.created_by)
+        .maybeSingle();
+      salesExecutive = salesUser?.full_name || null;
+    }
   }
 
   let agentName: string | null = null;
@@ -81,39 +114,60 @@ async function loadTaskBundle(db: any, task: TaskRow) {
     agentName = agent?.full_name || null;
   }
 
-  const jobWithCustomer = job ? { ...job, customer_name: customerName } : null;
+  const jobWithCustomer = job ? { ...job, customer_name: customerName, sales_executive: salesExecutive } : null;
   const docs = docsRes.data || [];
   return { job: jobWithCustomer, handover: handoverRes.data || null, docs, agentName };
 }
 
-/** Sama seperti loadTaskBundle, tapi 5 query untuk semua task sekaligus (hindari N+1). */
-async function loadTaskBundles(db: any, tasks: TaskRow[]) {
-  if (tasks.length === 0) return [];
-  const jobIds = Array.from(new Set(tasks.map((t) => t.job_id).filter(Boolean)));
+/** Sama seperti loadTaskBundle, tapi batch query untuk semua job & task sekaligus (hindari N+1). */
+async function loadJobTaskBundles(db: any, jobs: any[], tasks: TaskRow[]) {
+  if (jobs.length === 0) return [];
   const taskIds = tasks.map((t) => t.id);
-  const agentIds = Array.from(new Set(tasks.map((t) => t.field_agent_id).filter((id): id is string => Boolean(id))));
+  const customerIds = Array.from(new Set(jobs.map((j) => j.customer_id).filter(Boolean)));
 
-  const [jobsRes, handoversRes, docsRes, agentsRes] = await Promise.all([
-    jobIds.length > 0
-      ? db.from("corp_jobs").select("id, job_number, customer_id, origin, destination").in("id", jobIds)
+  const [customersRes, handoversRes, docsRes] = await Promise.all([
+    customerIds.length > 0
+      ? db.from("a1_customers").select("id, company_name, created_by, created_by_name").in("id", customerIds)
       : Promise.resolve({ data: [] }),
-    db.from("a3_task_handovers").select("*").in("task_id", taskIds),
-    db.from("a3_task_documents").select("*").in("task_id", taskIds).order("created_at", { ascending: true }),
-    agentIds.length > 0
-      ? db.from("b2_register").select("id, full_name").in("id", agentIds)
+    taskIds.length > 0
+      ? db.from("a3_task_handovers").select("*").in("task_id", taskIds)
+      : Promise.resolve({ data: [] }),
+    taskIds.length > 0
+      ? db.from("a3_task_documents").select("*").in("task_id", taskIds).order("created_at", { ascending: true })
       : Promise.resolve({ data: [] }),
   ]);
 
-  const jobs = (jobsRes.data || []) as any[];
-  const customerIds = Array.from(new Set(jobs.map((j) => j.customer_id).filter(Boolean)));
-  const customersRes =
-    customerIds.length > 0
-      ? await db.from("a1_customers").select("id, company_name").in("id", customerIds)
+  const customers = (customersRes.data || []) as any[];
+  const employeeIds = Array.from(
+    new Set([
+      ...tasks.map((t) => t.field_agent_id).filter((id): id is string => Boolean(id)),
+      ...customers.map((c) => c.created_by).filter((id): id is string => Boolean(id)),
+    ]),
+  );
+
+  const employeesRes =
+    employeeIds.length > 0
+      ? await db.from("b2_register").select("id, full_name").in("id", employeeIds)
       : { data: [] };
 
-  const jobById = new Map<string, any>(jobs.map((j) => [j.id, j]));
-  const customerById = new Map<string, string>(((customersRes.data || []) as any[]).map((c) => [c.id, c.company_name]));
-  const agentById = new Map<string, string>(((agentsRes.data || []) as any[]).map((a) => [a.id, a.full_name]));
+  const employeeById = new Map<string, string>(((employeesRes.data || []) as any[]).map((e) => [e.id, e.full_name]));
+  const customerById = new Map<string, { name: string; sales: string | null }>(
+    customers.map((c) => [
+      c.id,
+      {
+        name: c.company_name || "-",
+        sales: c.created_by_name || (c.created_by ? employeeById.get(c.created_by) || null : null),
+      },
+    ]),
+  );
+
+  const taskByJobId = new Map<string, TaskRow>();
+  for (const t of tasks) {
+    if (!taskByJobId.has(t.job_id)) {
+      taskByJobId.set(t.job_id, t);
+    }
+  }
+
   const handoverByTask = new Map<string, any>(((handoversRes.data || []) as any[]).map((h) => [h.task_id, h]));
   const docsByTask = new Map<string, any[]>();
   for (const doc of (docsRes.data || []) as any[]) {
@@ -122,13 +176,19 @@ async function loadTaskBundles(db: any, tasks: TaskRow[]) {
     else docsByTask.set(doc.task_id, [doc]);
   }
 
-  return tasks.map((task) => {
-    const job = jobById.get(task.job_id);
+  return jobs.map((job) => {
+    const task = taskByJobId.get(job.id) || null;
+    const custInfo = job.customer_id ? customerById.get(job.customer_id) : undefined;
     return {
-      job: job ? { ...job, customer_name: customerById.get(job.customer_id) || "-" } : null,
-      handover: handoverByTask.get(task.id) || null,
-      docs: docsByTask.get(task.id) || [],
-      agentName: task.field_agent_id ? agentById.get(task.field_agent_id) || null : null,
+      task,
+      job: {
+        ...job,
+        customer_name: custInfo?.name || "-",
+        sales_executive: custInfo?.sales || null,
+      },
+      handover: task ? handoverByTask.get(task.id) || null : null,
+      docs: task ? docsByTask.get(task.id) || [] : [],
+      agentName: task?.field_agent_id ? employeeById.get(task.field_agent_id) || null : null,
     };
   });
 }
@@ -141,7 +201,7 @@ async function findTaskByJobNumber(db: any, jobNumber: string): Promise<TaskRow 
   if (!job) return null;
   const { data: task } = await db
     .from("a3_tasks")
-    .select("id, job_id, field_agent_id, status, issue_description, completed_at, created_at, updated_at")
+    .select("id, job_id, field_agent_id, status, review_status, issue_description, completed_at, created_at, updated_at")
     .eq("job_id", job.id)
     .order("created_at", { ascending: false })
     .limit(1)
@@ -158,19 +218,79 @@ export async function GET(request: NextRequest) {
 
     if (jobNumber) {
       const task = await findTaskByJobNumber(db, jobNumber);
-      if (!task || (task.field_agent_id && task.field_agent_id !== agentId)) {
-        throw new A3HttpError(404, "Task not found.");
+      const isSubmittedReport = Boolean(
+        task &&
+          (task.review_status === "Completed" ||
+            Boolean(task.completed_at) ||
+            task.status === "Has Issue"),
+      );
+      if (task && !isSubmittedReport && task.field_agent_id && task.field_agent_id !== agentId) {
+        throw new A3HttpError(403, "Pekerjaan ini sudah diambil oleh Field Agent lain.");
+      }
+      if (!task) {
+        const { data: corpJob } = await db
+          .from("corp_jobs")
+          .select("id, job_number, customer_id, origin, destination, created_at")
+          .eq("job_number", jobNumber)
+          .maybeSingle();
+        if (!corpJob) {
+          throw new A3HttpError(404, "Task not found.");
+        }
+        const bundles = await loadJobTaskBundles(db, [corpJob], []);
+        const { job, handover, docs, agentName } = bundles[0];
+        return NextResponse.json({
+          success: true,
+          data: {
+            task: mapTask(null, job, agentName, handover, docs, agentId),
+            handover: null,
+            documentation: { photos: [], documents: [] },
+            issues: [],
+            history: [],
+          },
+        });
       }
       const { job, handover, docs, agentName } = await loadTaskBundle(db, task);
+      const { data: taskNotes } = await db
+        .from("a2_field_task_notes")
+        .select("id, sales_id, notes, created_at")
+        .eq("task_id", task.id)
+        .order("created_at", { ascending: false });
+      const handoverLocationNote = (taskNotes || []).find((n: any) =>
+        typeof n.notes === "string" && n.notes.startsWith("Handover location:"),
+      );
+      const handoverLocation = handoverLocationNote
+        ? String(handoverLocationNote.notes).replace(/^Handover location:\s*/i, "").trim()
+        : job?.origin || null;
+
+      const replyNotesRaw = (taskNotes || []).filter(
+        (n: any) => !(typeof n.notes === "string" && n.notes.startsWith("Handover location:")),
+      );
+      const noteAuthorIds = Array.from(
+        new Set(replyNotesRaw.map((n: any) => n.sales_id).filter(Boolean)),
+      );
+      const { data: noteAuthors } =
+        noteAuthorIds.length > 0
+          ? await db.from("b2_register").select("id, full_name").in("id", noteAuthorIds)
+          : { data: [] };
+      const noteAuthorMap = new Map<string, string>(
+        ((noteAuthors || []) as any[]).map((a) => [a.id, a.full_name]),
+      );
+      const replyNotes = replyNotesRaw.map((n: any) => ({
+        id: n.id,
+        notes: n.notes,
+        author: n.sales_id ? noteAuthorMap.get(n.sales_id) || "Tim A2 / Sales Executive" : "Tim A2",
+        created_at: n.created_at,
+      }));
+
       return NextResponse.json({
         success: true,
         data: {
-          task: mapTask(task, job, agentName, handover, docs),
+          task: mapTask(task, job, agentName, handover, docs, agentId),
           handover: handover
             ? {
                 actual_pieces: handover.total_koli,
                 actual_gross_weight: handover.actual_weight_kg,
-                location: job?.origin || null,
+                location: handoverLocation,
                 latitude: handover.latitude,
                 longitude: handover.longitude,
                 created_at: handover.handover_time,
@@ -185,27 +305,62 @@ export async function GET(request: NextRequest) {
                 id: task.id,
                 category: "Field Issue",
                 description: task.issue_description,
-                status: "Open",
+                status: task.review_status === "Completed" || task.status !== "Has Issue" ? "Resolved" : "Open",
                 reported_at: task.updated_at,
               }]
             : [],
+          notes: replyNotes,
           history: [],
         },
       });
     }
 
-    const { data: tasks, error } = await db
-      .from("a3_tasks")
-      .select("id, job_id, field_agent_id, status, issue_description, completed_at, created_at, updated_at")
-      .or(`field_agent_id.eq.${agentId},field_agent_id.is.null`)
-      .order("created_at", { ascending: false });
-    if (error) throw error;
+    const [{ data: jobsData, error: jobsError }, { data: tasksData, error: tasksError }] = await Promise.all([
+      db
+        .from("corp_jobs")
+        .select("id, job_number, customer_id, origin, destination, created_at")
+        .order("created_at", { ascending: false }),
+      db
+        .from("a3_tasks")
+        .select("id, job_id, field_agent_id, status, review_status, issue_description, completed_at, created_at, updated_at")
+        .order("created_at", { ascending: false }),
+    ]);
+    if (jobsError) throw jobsError;
+    if (tasksError) throw tasksError;
 
-    const rows = (tasks || []) as TaskRow[];
-    const bundles = await loadTaskBundles(db, rows);
-    const items = rows.map((task, index) => {
-      const { job, handover, docs, agentName } = bundles[index];
-      return mapTask(task, job, agentName, handover, docs);
+    const jobRows = (jobsData || []) as any[];
+    const taskRows = (tasksData || []) as TaskRow[];
+    const taskIds = taskRows.map((t) => t.id).filter(Boolean);
+    const [{ data: noteRows }, bundles] = await Promise.all([
+      taskIds.length > 0
+        ? db
+            .from("a2_field_task_notes")
+            .select("task_id, notes, created_at")
+            .in("task_id", taskIds)
+            .order("created_at", { ascending: false })
+        : Promise.resolve({ data: [] }),
+      loadJobTaskBundles(db, jobRows, taskRows),
+    ]);
+
+    const latestReplyByTask = new Map<string, { notes: string; created_at: string | null }>();
+    for (const n of (noteRows || []) as any[]) {
+      if (typeof n.notes === "string" && n.notes.startsWith("Handover location:")) continue;
+      if (!latestReplyByTask.has(n.task_id)) {
+        latestReplyByTask.set(n.task_id, {
+          notes: n.notes,
+          created_at: n.created_at || null,
+        });
+      }
+    }
+
+    const items = bundles.map(({ task, job, handover, docs, agentName }) => {
+      const base = mapTask(task, job, agentName, handover, docs, agentId);
+      const reply = task?.id ? latestReplyByTask.get(task.id) : undefined;
+      return {
+        ...base,
+        a2_reply_note: reply?.notes || null,
+        a2_reply_at: reply?.created_at || null,
+      };
     });
 
     return NextResponse.json({ success: true, data: items });
@@ -223,6 +378,116 @@ export async function PATCH(request: NextRequest) {
 
     const jobNumber = typeof body.jobNumber === "string" ? body.jobNumber.trim() : "";
     if (!jobNumber) throw new A3HttpError(400, "jobNumber is required.");
+
+    const action = typeof body.action === "string" ? body.action.trim().toUpperCase() : "";
+    if (action === "CLAIM") {
+      const { data: corpJob } = await db
+        .from("corp_jobs")
+        .select("id, job_number")
+        .eq("job_number", jobNumber)
+        .maybeSingle();
+      if (!corpJob) throw new A3HttpError(404, "Job not found.");
+
+      const { data: existingTasks } = await db
+        .from("a3_tasks")
+        .select("id, job_id, field_agent_id, status, completed_at, created_at")
+        .eq("job_id", corpJob.id)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .limit(1);
+
+      const existingTask = (existingTasks?.[0] as TaskRow | undefined) || null;
+
+      if (existingTask) {
+        if (existingTask.field_agent_id && existingTask.field_agent_id !== agentId) {
+          throw new A3HttpError(409, "Pekerjaan ini sudah diambil oleh Field Agent lain.");
+        }
+        if (existingTask.completed_at) {
+          throw new A3HttpError(409, "Pekerjaan ini sudah selesai dikerjakan.");
+        }
+        if (existingTask.field_agent_id === agentId) {
+          return NextResponse.json({
+            success: true,
+            data: {
+              id: existingTask.id,
+              job_number: corpJob.job_number,
+              field_agent_id: agentId,
+              status: "In Progress",
+              is_mine: true,
+            },
+          });
+        }
+
+        // Atomic conditional update: only succeeds if field_agent_id is still NULL.
+        const { data: claimed, error: claimErr } = await db
+          .from("a3_tasks")
+          .update({
+            field_agent_id: agentId,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", existingTask.id)
+          .is("field_agent_id", null)
+          .select("id, job_id, field_agent_id, status, completed_at, updated_at")
+          .maybeSingle();
+
+        if (claimErr) throw claimErr;
+        if (!claimed) {
+          throw new A3HttpError(409, "Pekerjaan ini sudah diambil oleh Field Agent lain.");
+        }
+
+        return NextResponse.json({
+          success: true,
+          data: {
+            id: claimed.id,
+            job_number: corpJob.job_number,
+            field_agent_id: agentId,
+            status: "In Progress",
+            is_mine: true,
+          },
+        });
+      }
+
+      // No a3_tasks row yet for this corp_job: insert and verify earliest row wins against concurrent races.
+      const { data: inserted, error: insertErr } = await db
+        .from("a3_tasks")
+        .insert({
+          job_id: corpJob.id,
+          field_agent_id: agentId,
+          status: "Completed",
+          completed_at: null,
+        })
+        .select("id, job_id, field_agent_id, status, completed_at, created_at, updated_at")
+        .single();
+      if (insertErr) throw insertErr;
+
+      const { data: winnerRows } = await db
+        .from("a3_tasks")
+        .select("id, field_agent_id")
+        .eq("job_id", corpJob.id)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .limit(1);
+
+      const winner = winnerRows?.[0];
+      if (winner && winner.id !== inserted.id) {
+        await db.from("a3_tasks").delete().eq("id", inserted.id);
+        if (winner.field_agent_id !== agentId) {
+          throw new A3HttpError(409, "Pekerjaan ini sudah diambil oleh Field Agent lain.");
+        }
+      }
+
+      return NextResponse.json({
+        success: true,
+        data: {
+          id: winner?.id || inserted.id,
+          job_number: corpJob.job_number,
+          field_agent_id: agentId,
+          status: "In Progress",
+          is_mine: true,
+        },
+      });
+    }
+
     const task = await findTaskByJobNumber(db, jobNumber);
     if (!task) throw new A3HttpError(404, "Task not found.");
     if (task.field_agent_id && task.field_agent_id !== agentId) {
@@ -293,7 +558,9 @@ export async function POST(request: NextRequest) {
       .maybeSingle();
     if (!customer) throw new A3HttpError(404, "Company not found.");
 
-    let jobNumber = await nextJobNumber(db);
+    const manualJobNumber =
+      typeof body.jobNumber === "string" ? body.jobNumber.trim() : "";
+    let jobNumber = manualJobNumber || (await nextJobNumber(db));
     let job: { id: string; job_number: string } | null = null;
     for (let attempt = 0; attempt < 3 && !job; attempt += 1) {
       const { data, error } = await db

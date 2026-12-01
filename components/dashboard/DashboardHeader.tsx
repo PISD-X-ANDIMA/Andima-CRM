@@ -4,8 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Menu } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
-import { ManagerBackupBell } from "@/components/dashboard/ManagerBackupBell";
+import { HeaderNotificationBell } from "@/components/dashboard/HeaderNotificationBell";
 import { useSidebarToggle } from "@/components/dashboard/DashboardShell";
+import { useLanguage } from "@/lib/useLanguage";
 
 const routeLabels: Record<string, string> = {
   "sales-executive": "Sales Executive",
@@ -20,10 +21,25 @@ const routeLabels: Record<string, string> = {
   jobs: "Jobs",
 };
 
-export function DashboardHeader({ isManager = false }: { isManager?: boolean }) {
+export function DashboardHeader({
+  isManager = false,
+  userRole,
+  initialUsername,
+}: {
+  isManager?: boolean;
+  userRole?: string;
+  initialUsername?: string;
+}) {
   const pathname = usePathname();
   const { sidebarVisible, toggleSidebar } = useSidebarToggle();
-  const [username, setUsername] = useState("User");
+  const { lang, setLang } = useLanguage();
+  const [username, setUsername] = useState(initialUsername?.trim() || "User");
+
+  const roleLabel = useMemo(() => {
+    if (userRole === "field_agent") return "Field Agent";
+    if (isManager || userRole === "manager_customer_success") return "Manager CS";
+    return "Sales Exc";
+  }, [isManager, userRole]);
 
   useEffect(() => {
     let active = true;
@@ -86,10 +102,54 @@ export function DashboardHeader({ isManager = false }: { isManager?: boolean }) 
           ))}
         </nav>
       </div>
-      <div className="flex shrink-0 items-center gap-2 text-slate-700" aria-label={`Signed in as ${username}`}>
-        {isManager && <ManagerBackupBell />}
-        <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-full bg-blue-100 text-xs font-semibold text-blue-700">{username.slice(0, 1).toUpperCase()}</span>
-        <span className="max-w-48 truncate text-xs font-semibold">{username}</span>
+      <div className="flex shrink-0 items-center gap-3 text-slate-700">
+        <div
+          role="group"
+          aria-label="Language selector"
+          className="inline-flex items-center rounded-full bg-slate-100 p-0.5"
+        >
+          {(["EN", "ID"] as const).map((code) => {
+            const active = lang === code;
+            return (
+              <button
+                key={code}
+                type="button"
+                onClick={() => setLang(code)}
+                aria-pressed={active}
+                className={`cursor-pointer rounded-full px-3 py-1 text-xs transition-all ${
+                  active
+                    ? "bg-white font-bold text-[#1458E4] shadow-sm"
+                    : "font-medium text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                {code}
+              </button>
+            );
+          })}
+        </div>
+
+        <span aria-hidden="true" className="h-5 w-px bg-[#DCE7FE]" />
+
+        <HeaderNotificationBell isManager={isManager} userRole={userRole} />
+
+        <span aria-hidden="true" className="h-5 w-px bg-[#DCE7FE]" />
+
+        <div className="flex items-center gap-2.5" aria-label={`Signed in as ${username}`}>
+          <span
+            aria-hidden="true"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-emerald-200 bg-emerald-50 text-xs font-bold text-emerald-700"
+          >
+            {username.slice(0, 1).toUpperCase()}
+          </span>
+          <div className="hidden min-w-0 leading-tight sm:block">
+            <p className="max-w-36 truncate text-[13px] font-semibold text-slate-900">
+              {username}
+            </p>
+            <p className="max-w-36 truncate text-[11px] font-medium text-slate-500">
+              {roleLabel}
+            </p>
+          </div>
+        </div>
       </div>
     </header>
   );

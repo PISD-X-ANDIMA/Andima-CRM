@@ -5,6 +5,7 @@ import { Search, X } from "lucide-react";
 import { ManagerGlobalFilterBar } from "@/components/dashboard/ManagerGlobalFilterBar";
 import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
 import { TableSkeleton } from "@/components/ui/Skeleton";
+import TaskOfFieldAgent from "@/components/TaskOfFieldAgent";
 
 interface BackupTicket {
   alertId: string;
@@ -19,12 +20,30 @@ interface BackupTicket {
 
 export default function NeedBackupPage() {
   const { selectedExecutive } = useManagerFilter();
+  const [isManager, setIsManager] = useState<boolean | null>(null);
   const [tickets, setTickets] = useState<BackupTicket[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [isResolving, setIsResolving] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedTicket, setSelectedTicket] = useState<BackupTicket | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/v1/navigation/sidebar", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((json) => {
+        if (active && json?.success && json.data) {
+          setIsManager(Boolean(json.data.isManager));
+        } else if (active) {
+          setIsManager(false);
+        }
+      })
+      .catch(() => {
+        if (active) setIsManager(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   const loadTickets = async () => {
     try {
@@ -118,6 +137,14 @@ export default function NeedBackupPage() {
   const totalCount = filteredTickets.length;
   const waitingCount = filteredTickets.filter((t) => t.status !== "Resolved").length;
   const resolvedCount = filteredTickets.filter((t) => t.status === "Resolved").length;
+
+  if (isManager === false) {
+    return (
+      <div className="py-2">
+        <TaskOfFieldAgent />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto w-full max-w-[1360px] space-y-6 pb-12">

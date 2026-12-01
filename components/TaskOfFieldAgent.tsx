@@ -1166,6 +1166,17 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
         console.error('Supabase backup submission:', err);
       });
 
+      fetch('/api/record-conversation/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          taskId: backupModalTask.id,
+          notes: `Need Backup (${backupCategory}): ${note}`.split(/\s+/).slice(0, 50).join(' '),
+        }),
+      }).catch((err) => {
+        console.error('Failed to sync Need Backup note to A3:', err);
+      });
+
       // Save locally for instant reactivity in Need Backup Monitoring tab
       const storedNb = localStorage.getItem('andima_need_backup_tickets');
       const existingNb = storedNb ? JSON.parse(storedNb) : [];
@@ -1297,12 +1308,46 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
 
   useEffect(() => {
     // Source of truth is a2_worksheets joined to a1_company_list, so company
-    // names match the Company List. No local dummy seed or cache fallback.
+    // names match the Company List. Merges with local storage tasks so newly created
+    // tasks and issues appear immediately.
     setLoading(true);
     fetch('/api/record-conversation/tasks', { cache: 'no-store' })
       .then(res => res.json())
-      .then(json => setTasks(Array.isArray(json?.data) ? json.data : []))
-      .catch(() => setTasks([]))
+      .then(json => {
+        const loaded: FieldTaskItem[] = Array.isArray(json?.data) ? json.data : [];
+        let localTasks: FieldTaskItem[] = [];
+        try {
+          const stored = localStorage.getItem('andima_field_agent_figma_tasks');
+          if (stored) {
+            localTasks = JSON.parse(stored);
+          }
+        } catch (e) {
+          console.error(e);
+        }
+
+        const combined = [
+          ...localTasks,
+          ...loaded.filter(
+            (remote) =>
+              !localTasks.some(
+                (loc) => loc.id === remote.id || (loc.job_number && loc.job_number === remote.job_number)
+              )
+          ),
+        ];
+        setTasks(combined.length > 0 ? combined : loaded);
+      })
+      .catch(() => {
+        try {
+          const stored = localStorage.getItem('andima_field_agent_figma_tasks');
+          if (stored) {
+            setTasks(JSON.parse(stored));
+            return;
+          }
+        } catch (e) {
+          console.error(e);
+        }
+        setTasks([]);
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -1522,6 +1567,17 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
 
   // Resolve Issue Internally (UC-CRM-A2-002 A-1 / TC4: Issue Tidak Membutuhkan Bantuan)
   const handleResolveIssueInternally = (task: FieldTaskItem) => {
+    fetch('/api/record-conversation/tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        taskId: task.id,
+        notes: `Issue ditangani internal oleh ${activeUserName} (Tim A2 / Sales Executive). Tidak memerlukan Need Backup.`,
+      }),
+    }).catch((err) => {
+      console.error('Failed to persist internal resolution note:', err);
+    });
+
     const updated = tasks.map(t => {
       if (t.id === task.id) {
         return {
@@ -1661,6 +1717,9 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
     })();
 
     const matchesRoleAccess = (() => {
+      // In Need Backup / Monitoring view, any task with an issue must ALWAYS be visible!
+      if (t.has_issue || t.issue_status === 'Issue') return true;
+
       if (isManager) return true; // Full Oversight Mode for Manager of Customer Success
       if (isFieldAgent) {
         return !t.field_agent_name || t.field_agent_name.toLowerCase().includes(activeUserName.toLowerCase());
