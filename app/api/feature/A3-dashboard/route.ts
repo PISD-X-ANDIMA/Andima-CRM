@@ -1,17 +1,18 @@
 import { NextResponse } from "next/server";
 import { apiError, getA3Client } from "@/lib/a3";
+import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
     const client = getA3Client();
-    const [totalRes, draftRes, assignedRes, completedRes, hasIssueRes, recentRes] = await Promise.all([
+    const [totalRes, draftCount, assignedCount, completedCount, hasIssueCount, recentRes] = await Promise.all([
       client.from("corp_jobs").select("id", { count: "exact", head: true }),
-      client.from("a3_tasks").select("id", { count: "exact", head: true }).eq("status", "Draft"),
-      client.from("a3_tasks").select("id", { count: "exact", head: true }).eq("status", "Assigned"),
-      client.from("a3_tasks").select("id", { count: "exact", head: true }).eq("status", "Completed"),
-      client.from("a3_tasks").select("id", { count: "exact", head: true }).eq("status", "Has Issue"),
+      prisma.a3_tasks.count({ where: { status: "Draft" } }),
+      prisma.a3_tasks.count({ where: { status: "Assigned" } }),
+      prisma.a3_tasks.count({ where: { status: "Completed" } }),
+      prisma.a3_tasks.count({ where: { status: "Has Issue" } }),
       client.from("corp_jobs").select("id, job_number, origin, destination, job_type, customer_id").limit(5),
     ]);
 
@@ -21,10 +22,10 @@ export async function GET() {
       success: true,
       data: {
         total: totalRes.count ?? 0,
-        draft: draftRes.count ?? 0,
-        inProgress: assignedRes.count ?? 0,
-        completed: completedRes.count ?? 0,
-        hasIssue: hasIssueRes.count ?? 0,
+        draft: draftCount,
+        inProgress: assignedCount,
+        completed: completedCount,
+        hasIssue: hasIssueCount,
         recentJobs: recentRes.data ?? [],
       },
     });

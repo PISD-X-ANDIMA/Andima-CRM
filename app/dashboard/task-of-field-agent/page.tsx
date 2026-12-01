@@ -5,7 +5,6 @@ import { Search, X, Download } from "lucide-react";
 import { ManagerGlobalFilterBar } from "@/components/dashboard/ManagerGlobalFilterBar";
 import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
 import TaskOfFieldAgent from "@/components/TaskOfFieldAgent";
-import { supabase } from "@/lib/supabaseClient";
 import { PageHeaderSkeleton, PaginationSkeleton, Skeleton, TableHeaderSkeleton, TablePageSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { FigmaPagination } from "@/components/ui/FigmaPagination";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
@@ -97,51 +96,32 @@ export default function TaskOfFieldAgentPage() {
     let active = true;
     async function loadTasks() {
       try {
-        const [{ data, error }, { data: companies }, { data: users }, { data: jobs }] = await Promise.all([
-          (supabase as any)
-            .from("a3_tasks")
-            .select("*")
-            .order("created_at", { ascending: false }),          (supabase as any)
-            .from("a1_customers")
-            .select("id, company_name, created_by_name"),
-          (supabase as any)
-            .from("b2_register")
-            .select("id, full_name"),
-          (supabase as any)
-            .from("corp_jobs")
-            .select("id, job_number, customer_id"),
-        ]);
+        const res = await fetch("/api/record-conversation/tasks", { cache: "no-store" });
+        const json = await res.json().catch(() => null);
+        const rows: any[] = res.ok && json?.success && Array.isArray(json.data) ? json.data : [];
 
-        if (active && !error && data && data.length > 0) {
-          const compMap = new Map((companies || []).map((c: any) => [c.id, c.company_name]));
-          const ownerMap = new Map((companies || []).map((c: any) => [c.id, c.created_by_name]));
-          const userMap = new Map((users || []).map((u: any) => [u.id, u.full_name]));
-          const jobMap = new Map((jobs || []).map((j: any) => [j.id, j]));
-
+        if (active && rows.length > 0) {
           setTasks(
-            data.map((t: any) => {
-              const job = jobMap.get(t.job_id) as { customer_id?: string; job_number?: string } | undefined;
-              const custId = job?.customer_id;
-              const isCompleted = t.status === "Completed" || t.review_status === "Completed";
-              const hasIssue = !isCompleted && (Boolean(t.issue_description) || t.status === "Has Issue" || t.status === "has_issue");
+            rows.map((t) => {
+              const hasIssue = Boolean(t.has_issue);
               return {
-                jobNumber: job?.job_number || t.job_no || t.job_number || "#AENAT/0000/0000",
-                customerId: custId || "",
-                company: (custId ? compMap.get(custId) : null) || t.company_name || "-",
-                salesExecutive: (custId ? ownerMap.get(custId) : null) || "-",
-                fieldAgent: userMap.get(t.field_agent_id) || "Field Agent",
+                jobNumber: t.job_number || t.job_no || "#AENAT/0000/0000",
+                customerId: t.customer_id || "",
+                company: t.customer_name || "-",
+                salesExecutive: t.sales_executive_name || "-",
+                fieldAgent: t.field_agent_name || "Field Agent",
                 status: hasIssue ? "In Progress" : (t.status || "Completed"),
                 reviewStatus: (t.review_status || "Review") as "Review" | "Completed" | "Archived",
                 hasIssue,
-                issueDetails: t.issue_description || t.issue_details,
-                resultSummary: t.issue_description || (hasIssue ? "Kendala terdeteksi" : "Inspeksi normal"),
+                issueDetails: t.issue_note || undefined,
+                resultSummary: t.issue_note || (hasIssue ? "Kendala terdeteksi" : "Inspeksi normal"),
                 createdAt: t.created_at || "-",
                 trxNo: "-",
                 mawb: "-",
                 assignedAt: t.created_at || "-",
                 taskArea: "-",
                 convId: "-",
-                taskId: String(t.id || "-"),
+                taskId: String(t.id || "-").replace(/^tsk-/, ""),
                 pieces: 0,
                 grossWeight: "0 Kg",
                 photoName: "",

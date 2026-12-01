@@ -34,10 +34,10 @@ export async function getDashboardStats(visibleCompanyIds?: string[] | null): Pr
           ...(Array.isArray(visibleCompanyIds) ? { customer_id: { in: visibleCompanyIds } } : {}),
         },
       }),
-      supabase.from('a3_tasks').select('id', { count: 'exact', head: true }),
+      prisma.a3_tasks.count(),
     ]);
 
-    const issueCount = issueRes.count ?? 0;
+    const issueCount = Number(issueRes ?? 0);
 
     return {
       totalManagedCustomers: totalCustomers,

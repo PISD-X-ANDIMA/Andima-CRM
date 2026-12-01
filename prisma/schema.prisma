@@ -259,3 +259,13 @@ model job_history {
 
   @@index([job_number], map: "idx_job_history_job")
 }
+
+/// A3: Satu field agent punya tepat satu sales supervisor (Neon).
+/// field_agent_id/sales_id -> b2_register.id bersifat logis.
+model a3_field_agent_sales {
+  field_agent_id String   @id @db.Uuid
+  sales_id       String   @db.Uuid
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([sales_id], map: "idx_a3_fa_sales_sales")
+}

@@ -6,6 +6,7 @@ import {
   requireA3User,
   requireA3FieldAgent,
 } from "@/lib/a3";
+import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
@@ -26,31 +27,28 @@ export async function POST(request: NextRequest) {
       .maybeSingle();
     if (!job) throw new A3HttpError(404, "Job not found.");
 
-    const { data: task } = await db
-      .from("a3_tasks")
-      .select("id, field_agent_id")
-      .eq("job_id", job.id)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const task = await prisma.a3_tasks.findFirst({
+      where: { job_id: job.id },
+      orderBy: { created_at: "desc" },
+      select: { id: true, field_agent_id: true },
+    });
     if (!task) throw new A3HttpError(404, "Task not found.");
     if (task.field_agent_id && task.field_agent_id !== agentId) {
       throw new A3HttpError(403, "This task belongs to another field agent.");
     }
 
-    const [{ count: docCount }, { count: handoverCount }] = await Promise.all([
-      db.from("a3_task_documents").select("id", { count: "exact", head: true }).eq("task_id", task.id),
-      db.from("a3_task_handovers").select("id", { count: "exact", head: true }).eq("task_id", task.id),
+    const [docCount, handoverCount] = await Promise.all([
+      prisma.a3_task_documents.count({ where: { task_id: task.id } }),
+      prisma.a3_task_handovers.count({ where: { task_id: task.id } }),
     ]);
-    if ((docCount || 0) > 0 || (handoverCount || 0) > 0) {
+    if (docCount > 0 || handoverCount > 0) {
       throw new A3HttpError(409, "Field data already submitted; this task cannot be released.");
     }
 
-    const { error } = await db
-      .from("a3_tasks")
-      .update({ field_agent_id: null, updated_at: new Date().toISOString() })
-      .eq("id", task.id);
-    if (error) throw error;
+    await prisma.a3_tasks.update({
+      where: { id: task.id },
+      data: { field_agent_id: null, updated_at: new Date() },
+    });
 
     return NextResponse.json({ success: true, message: "Job released." });
   } catch (error) {

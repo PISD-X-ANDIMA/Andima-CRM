@@ -82,11 +82,10 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Database client unavailable' }, { status: 503 });
     }
 
-    const { data: task } = await db
-      .from('a3_tasks')
-      .select('id, job_id, status, review_status, completed_at')
-      .eq('id', taskId)
-      .maybeSingle();
+    const task = await prisma.a3_tasks.findUnique({
+      where: { id: taskId },
+      select: { id: true, job_id: true, status: true, review_status: true, completed_at: true },
+    });
     if (!task) {
       return NextResponse.json({ success: false, error: 'Task not found.' }, { status: 404 });
     }
@@ -110,35 +109,28 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
-    const writeClient = (() => {
-      if (createAdminSupabaseClient()) return createAdminSupabaseClient();
-      try {
-        return getA3WriteClient();
-      } catch {
-        return db;
-      }
-    })();
-
-    const nowIso = new Date().toISOString();
     const reviewStatus = action === 'approve' ? 'Completed' : action === 'archive' ? 'Archived' : 'Review';
-    const updatePayload: Record<string, unknown> = {
+    const updatePayload: {
+      review_status: string;
+      updated_at: Date;
+      status?: string;
+      completed_at?: Date;
+    } = {
       review_status: reviewStatus,
-      updated_at: nowIso,
+      updated_at: new Date(),
     };
     if (action === 'approve') {
       updatePayload.status = 'Completed';
       if (!task.completed_at) {
-        updatePayload.completed_at = nowIso;
+        updatePayload.completed_at = new Date();
       }
     }
 
-    const { data: updatedRow, error: updateError } = await writeClient
-      .from('a3_tasks')
-      .update(updatePayload)
-      .eq('id', taskId)
-      .select('id, status, review_status')
-      .maybeSingle();
-    if (updateError) throw updateError;
+    const updatedRow = await prisma.a3_tasks.update({
+      where: { id: taskId },
+      data: updatePayload,
+      select: { id: true, status: true, review_status: true },
+    });
     if (!updatedRow) {
       return NextResponse.json({ success: false, error: 'Unable to update task status.' }, { status: 409 });
     }
@@ -214,11 +206,10 @@ export async function POST(request: NextRequest) {
 
     if (!scope.isManager) {
       const cleanId = String(taskId).replace(/^tsk-/, '');
-      const { data: task } = await writeClient
-        .from('a3_tasks')
-        .select('id, job_id')
-        .eq('id', cleanId)
-        .maybeSingle();
+      const task = await prisma.a3_tasks.findUnique({
+        where: { id: cleanId },
+        select: { id: true, job_id: true },
+      });
       if (!task) {
         return NextResponse.json({ success: false, error: 'Task not found.' }, { status: 404 });
       }
@@ -247,12 +238,11 @@ export async function POST(request: NextRequest) {
 
     // Tandai issue di a3_tasks sudah ditangani A2 agar status berubah menjadi Completed & masuk ke Field Reports A3
     const cleanTaskId = String(taskId).replace(/^tsk-/, '');
-    if (writeClient && cleanTaskId) {
-      const { data: existingTask } = await writeClient
-        .from('a3_tasks')
-        .select('id, status, issue_description, completed_at')
-        .eq('id', cleanTaskId)
-        .maybeSingle();
+    if (cleanTaskId) {
+      const existingTask = await prisma.a3_tasks.findUnique({
+        where: { id: cleanTaskId },
+        select: { id: true, status: true, issue_description: true, completed_at: true },
+      });
       const normalizedTaskStatus = String(existingTask?.status || '').trim().toLowerCase();
       if (
         existingTask &&
@@ -260,16 +250,15 @@ export async function POST(request: NextRequest) {
           normalizedTaskStatus === 'has_issue' ||
           Boolean(existingTask.issue_description))
       ) {
-        const nowIso = new Date().toISOString();
-        await writeClient
-          .from('a3_tasks')
-          .update({
+        await prisma.a3_tasks.update({
+          where: { id: cleanTaskId },
+          data: {
             status: 'Completed',
             review_status: 'Completed',
-            completed_at: existingTask.completed_at || nowIso,
-            updated_at: nowIso,
-          })
-          .eq('id', cleanTaskId);
+            completed_at: existingTask.completed_at || new Date(),
+            updated_at: new Date(),
+          },
+        });
       }
     }
 

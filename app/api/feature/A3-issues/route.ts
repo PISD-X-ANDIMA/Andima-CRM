@@ -17,14 +17,18 @@ async function findTask(db: any, jobNumber: string) {
     .eq("job_number", jobNumber)
     .maybeSingle();
   if (!job) return null;
-  const { data: task } = await db
-    .from("a3_tasks")
-    .select("id, field_agent_id, issue_description, status, review_status, updated_at")
-    .eq("job_id", job.id)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  return task || null;
+  return prisma.a3_tasks.findFirst({
+    where: { job_id: job.id },
+    orderBy: { created_at: "desc" },
+    select: {
+      id: true,
+      field_agent_id: true,
+      issue_description: true,
+      status: true,
+      review_status: true,
+      updated_at: true,
+    },
+  });
 }
 
 export async function GET(request: NextRequest) {
@@ -38,74 +42,30 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: true, data: [], notes: [] });
     }
 
-    const [neonNotes, supaRes] = await Promise.all([
-      prisma.a2_field_task_notes
-        .findMany({
-          where: { task_id: task.id },
-          orderBy: { created_at: "desc" },
-        })
-        .catch(() => [] as any[]),
-      Promise.resolve(
-        db
-          .from("a2_field_task_notes")
-          .select("id, task_id, sales_id, notes, created_at")
-          .eq("task_id", task.id)
-          .order("created_at", { ascending: false }),
-      )
-        .then((res: any) => res?.data || [])
-        .catch(() => [] as any[]),
-    ]);
-
-    const mergedMap = new Map<string, { id: string; sales_id: string | null; notes: string; created_at: string | null; source: "neon" | "supabase" }>();
-    for (const n of neonNotes || []) {
-      const id = String(n.id);
-      mergedMap.set(id, {
-        id,
-        sales_id: n.sales_id ? String(n.sales_id) : null,
-        notes: String(n.notes || ""),
-        created_at: n.created_at instanceof Date ? n.created_at.toISOString() : n.created_at || null,
-        source: "neon",
-      });
-    }
-    for (const n of supaRes || []) {
-      const id = String(n.id);
-      if (!mergedMap.has(id)) {
-        mergedMap.set(id, {
-          id,
-          sales_id: n.sales_id ? String(n.sales_id) : null,
-          notes: String(n.notes || ""),
-          created_at: n.created_at || null,
-          source: "supabase",
-        });
-      }
-    }
-
-    const rawNotes = Array.from(mergedMap.values())
-      .filter((n) => {
-        const text = n.notes.trim();
-        return text && !text.startsWith("Handover location:") && !text.startsWith("GPS Penerimaan:");
-      })
-      .sort((a, b) => {
-        const ta = a.created_at ? new Date(a.created_at).getTime() : 0;
-        const tb = b.created_at ? new Date(b.created_at).getTime() : 0;
-        return tb - ta;
-      });
+    const rawNotes = await prisma.a2_field_task_notes.findMany({
+      where: {
+        task_id: task.id,
+        NOT: [
+          { notes: { startsWith: "Handover location:" } },
+          { notes: { startsWith: "GPS Penerimaan:" } },
+        ],
+      },
+      orderBy: { created_at: "desc" },
+    });
 
     const authorIds = Array.from(
       new Set(rawNotes.map((n) => n.sales_id).filter((id): id is string => Boolean(id))),
     );
-    const { data: authors } =
-      authorIds.length > 0
-        ? await db.from("b2_register").select("id, full_name").in("id", authorIds)
-        : { data: [] };
-    const authorMap = new Map<string, string>(
-      ((authors || []) as any[]).map((a) => [a.id, a.full_name]),
-    );
+    const authors = authorIds.length > 0
+      ? await prisma.b2_register.findMany({
+          where: { id: { in: authorIds } },
+          select: { id: true, full_name: true },
+        })
+      : [];
+    const authorMap = new Map(authors.map((a) => [a.id, a.full_name || "Sales Executive"]));
 
     const hasSalesReply = rawNotes.some(
-      (n) =>
-        (n.source === "neon" && (!task.field_agent_id || n.sales_id !== task.field_agent_id)) ||
-        (n.sales_id && n.sales_id !== task.field_agent_id),
+      (n) => n.sales_id && n.sales_id !== task.field_agent_id,
     );
     const isResolved =
       (task.review_status || "").toLowerCase() === "completed" ||
@@ -113,10 +73,10 @@ export async function GET(request: NextRequest) {
       hasSalesReply;
 
     const notes = rawNotes.map((n) => ({
-      id: n.id,
+      id: String(n.id),
       notes: n.notes,
       author: n.sales_id ? authorMap.get(n.sales_id) || "Sales Executive" : "System",
-      created_at: n.created_at,
+      created_at: n.created_at.toISOString(),
     }));
 
     return NextResponse.json({
@@ -127,7 +87,7 @@ export async function GET(request: NextRequest) {
             category: "Field Issue",
             description: task.issue_description,
             status: isResolved ? "Resolved" : "Open",
-            reported_at: task.updated_at,
+            reported_at: task.updated_at.toISOString(),
           }]
         : [],
       notes,
@@ -158,16 +118,14 @@ export async function POST(request: NextRequest) {
       const noteText = typeof body.note === "string" ? body.note.trim() : "";
       if (!noteText) throw new A3HttpError(400, "Catatan (Notes) tidak boleh kosong.");
 
-      const { data: insertedNote, error: noteErr } = await db
-        .from("a2_field_task_notes")
-        .insert({
+      const insertedNote = await prisma.a2_field_task_notes.create({
+        data: {
           task_id: task.id,
           sales_id: agentId,
           notes: noteText.slice(0, 2000),
-        })
-        .select("id, task_id, sales_id, notes, created_at")
-        .single();
-      if (noteErr) throw noteErr;
+        },
+        select: { id: true, notes: true, created_at: true },
+      });
 
       return NextResponse.json(
         {
@@ -176,7 +134,7 @@ export async function POST(request: NextRequest) {
             id: insertedNote.id,
             notes: insertedNote.notes,
             author: scope.name || "Field Agent",
-            created_at: insertedNote.created_at,
+            created_at: insertedNote.created_at.toISOString(),
           },
         },
         { status: 201 },
@@ -188,18 +146,16 @@ export async function POST(request: NextRequest) {
         ? body.description.trim()
         : "Issue recorded on field form";
 
-    const { data, error } = await db
-      .from("a3_tasks")
-      .update({
+    const data = await prisma.a3_tasks.update({
+      where: { id: task.id },
+      data: {
         issue_description: description.slice(0, 2000),
         status: "Has Issue",
         field_agent_id: task.field_agent_id || agentId,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", task.id)
-      .select("id, status, issue_description, updated_at")
-      .single();
-    if (error) throw error;
+        updated_at: new Date(),
+      },
+      select: { id: true, status: true, issue_description: true, updated_at: true },
+    });
 
     return NextResponse.json(
       {
@@ -209,7 +165,7 @@ export async function POST(request: NextRequest) {
           category: typeof body.category === "string" ? body.category : "Others/Lainnya",
           description: data.issue_description,
           status: "Open",
-          reported_at: data.updated_at,
+          reported_at: data.updated_at.toISOString(),
         },
       },
       { status: 201 }

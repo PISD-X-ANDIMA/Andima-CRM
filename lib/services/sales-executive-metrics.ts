@@ -101,9 +101,7 @@ export async function getSalesExecutiveMetrics(executiveId?: string): Promise<Sa
     const now = new Date();
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
-    const tasksPromise = supabase
-      ? (supabase as any).from("a3_tasks").select("id", { count: "exact", head: true })
-      : Promise.resolve({ count: 0, error: null });
+    const tasksPromise = prisma.a3_tasks.count().then((count) => ({ count, error: null }));
 
     const [totalCust, meetingsRows, tasksResult, recentCust] = await Promise.all([
       prisma.a1_customers.count({ where: customerWhere }),

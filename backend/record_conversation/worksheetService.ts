@@ -40,17 +40,25 @@ export async function getWorksheets(options?: {
     allowedJobIds = jobIds;
   }
 
-  let tasksQuery = (supabase as any)
-    .from('a3_tasks')
-    .select('id, job_id, field_agent_id, status, issue_description, created_at, updated_at', { count: 'exact' })
-    .order('created_at', { ascending: false });
-  if (allowedJobIds) tasksQuery = tasksQuery.in('job_id', allowedJobIds);
-
-  const { data: tasks, count, error } = await tasksQuery.range(from, to);
-
-  if (error || !tasks) {
-    return { data: [], total: 0, page, limit, totalPages: 1 };
-  }
+  const taskWhere = allowedJobIds ? { job_id: { in: allowedJobIds } } : {};
+  const [tasks, count] = await Promise.all([
+    prisma.a3_tasks.findMany({
+      where: taskWhere,
+      orderBy: { created_at: 'desc' },
+      skip: from,
+      take: limit,
+      select: {
+        id: true,
+        job_id: true,
+        field_agent_id: true,
+        status: true,
+        issue_description: true,
+        created_at: true,
+        updated_at: true,
+      },
+    }),
+    prisma.a3_tasks.count({ where: taskWhere }),
+  ]);
 
   const jobIds = tasks.map((t: any) => t.job_id).filter(Boolean);
   const agentIds = tasks.map((t: any) => t.field_agent_id).filter(Boolean);
@@ -120,20 +128,15 @@ export async function getWorksheets(options?: {
  * untuk disajikan pada Panel AGT (Field Agent Worksheet Detail)
  */
 export async function getWorksheetDetail(worksheetId: number | string, visibleCompanyIds?: string[] | null): Promise<WorksheetItem | null> {
-  const { data: t, error: wsError } = await (supabase as any)
-    .from('a3_tasks')
-    .select('*')
-    .eq('id', worksheetId)
-    .maybeSingle();
+  const t = await prisma.a3_tasks.findUnique({ where: { id: String(worksheetId) } });
+  if (!t) return null;
 
-  if (wsError || !t) return null;
-
-  const [jobRes, agent, docsRes, handoverRes, latestNote] = await Promise.all([
+  const [jobRes, agent, docs, handover, latestNote] = await Promise.all([
     t.job_id ? (supabase as any).from('corp_jobs').select('id, job_number, customer_id, origin, destination, job_type').eq('id', t.job_id).maybeSingle() : Promise.resolve({ data: null }),
     t.field_agent_id ? prisma.b2_register.findUnique({ where: { id: t.field_agent_id }, select: { full_name: true } }) : Promise.resolve(null),
-    (supabase as any).from('a3_task_documents').select('*').eq('task_id', t.id),
-    (supabase as any).from('a3_task_handovers').select('*').eq('task_id', t.id).maybeSingle(),
-    t.id ? prisma.a2_field_task_notes.findFirst({ where: { task_id: String(t.id) }, orderBy: { created_at: 'desc' } }) : Promise.resolve(null),
+    prisma.a3_task_documents.findMany({ where: { task_id: t.id } }),
+    prisma.a3_task_handovers.findFirst({ where: { task_id: t.id } }),
+    prisma.a2_field_task_notes.findFirst({ where: { task_id: t.id }, orderBy: { created_at: 'desc' } }),
   ]);
 
   const job = jobRes.data;
@@ -156,7 +159,6 @@ export async function getWorksheetDetail(worksheetId: number | string, visibleCo
 
   const agentName = String(agent?.full_name || 'Field Agent');
   const initials = agentName.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase() || 'FA';
-  const handover = handoverRes.data;
 
   return {
     worksheet_id: t.id,
@@ -174,7 +176,7 @@ export async function getWorksheetDetail(worksheetId: number | string, visibleCo
       { id: 'pi-1', worksheet_id: t.id, item_label: 'Gross Weight', item_value: String(handover.actual_weight_kg || 0), item_unit: 'Kg', sort_order: 1 },
       { id: 'pi-2', worksheet_id: t.id, item_label: 'Cargo Pieces', item_value: String(handover.total_koli || 0), item_unit: 'Koli', sort_order: 2 }
     ] : [],
-    photos: (docsRes.data || []).filter((d: any) => d.doc_type === '4_photos').map((d: any, idx: number) => ({
+    photos: (docs || []).filter((d: any) => d.doc_type === '4_photos').map((d: any, idx: number) => ({
       id: d.id,
       worksheet_id: t.id,
       photo_label: `Dokumentasi Fisik ${idx + 1}`,
@@ -185,7 +187,7 @@ export async function getWorksheetDetail(worksheetId: number | string, visibleCo
       is_verified: true,
       sort_order: idx + 1
     })),
-    documents: docsRes.data || [],
+    documents: docs || [],
     checklists: [],
     notes: latestNote?.notes || undefined,
     created_at: t.created_at,
@@ -203,24 +205,33 @@ export async function getFieldAgentTasks(
 ): Promise<FieldTaskItem[]> {
   try {
     const db = dbClient || (supabase as any);
-    const { data: tasks, error } = await db
-      .from('a3_tasks')
-      .select('id, job_id, field_agent_id, status, review_status, issue_description, completed_at, created_at, updated_at')
-      .order('created_at', { ascending: false });
+    const tasks = await prisma.a3_tasks.findMany({
+      orderBy: { created_at: 'desc' },
+      select: {
+        id: true,
+        job_id: true,
+        field_agent_id: true,
+        status: true,
+        review_status: true,
+        issue_description: true,
+        completed_at: true,
+        created_at: true,
+        updated_at: true,
+      },
+    });
+    if (tasks.length === 0) return [];
 
-    if (error || !tasks) return [];
+    const taskIds = tasks.map((t) => t.id).filter(Boolean);
+    const jobIds = tasks.map((t) => t.job_id).filter(Boolean);
+    const agentIds = tasks.map((t) => t.field_agent_id).filter((id): id is string => Boolean(id));
 
-    const taskIds = tasks.map((t: any) => t.id).filter(Boolean);
-    const jobIds = tasks.map((t: any) => t.job_id).filter(Boolean);
-    const agentIds = tasks.map((t: any) => t.field_agent_id).filter(Boolean);
-
-    const [jobsRes, users, handoversRes, docsRes, notes] = await Promise.all([
+    const [jobsRes, users, handovers, docs, notes] = await Promise.all([
       jobIds.length > 0 ? db.from('corp_jobs').select('id, job_number, customer_id, origin, destination, job_type').in('id', jobIds) : Promise.resolve({ data: [] }),
       agentIds.length > 0
         ? prisma.b2_register.findMany({ where: { id: { in: agentIds } }, select: { id: true, full_name: true } })
         : Promise.resolve([]),
-      taskIds.length > 0 ? db.from('a3_task_handovers').select('*').in('task_id', taskIds) : Promise.resolve({ data: [] }),
-      taskIds.length > 0 ? db.from('a3_task_documents').select('*').in('task_id', taskIds) : Promise.resolve({ data: [] }),
+      prisma.a3_task_handovers.findMany({ where: { task_id: { in: taskIds } } }),
+      prisma.a3_task_documents.findMany({ where: { task_id: { in: taskIds } } }),
       taskIds.length > 0
         ? prisma.a2_field_task_notes.findMany({
             where: { task_id: { in: taskIds } },
@@ -231,10 +242,10 @@ export async function getFieldAgentTasks(
 
     const jobMap = new Map<string, any>((jobsRes.data || []).map((j: any) => [j.id, j]));
     const userMap = new Map<string, any>((users || []).map((u) => [u.id, u.full_name]));
-    const handoverMap = new Map<string, any>((handoversRes.data || []).map((h: any) => [h.task_id, h]));
+    const handoverMap = new Map<string, any>(handovers.map((h) => [h.task_id, h]));
 
     const docsByTask = new Map<string, any[]>();
-    (docsRes.data || []).forEach((d: any) => {
+    docs.forEach((d) => {
       const list = docsByTask.get(d.task_id) || [];
       list.push(d);
       docsByTask.set(d.task_id, list);

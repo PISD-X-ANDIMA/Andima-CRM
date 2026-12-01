@@ -6,6 +6,7 @@ import {
   requireA3User,
   requireA3FieldAgent,
 } from "@/lib/a3";
+import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
@@ -16,14 +17,11 @@ async function findTask(db: any, jobNumber: string) {
     .eq("job_number", jobNumber)
     .maybeSingle();
   if (!job) return null;
-  const { data: task } = await db
-    .from("a3_tasks")
-    .select("id, field_agent_id")
-    .eq("job_id", job.id)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  return task || null;
+  return prisma.a3_tasks.findFirst({
+    where: { job_id: job.id },
+    orderBy: { created_at: "desc" },
+    select: { id: true, field_agent_id: true },
+  });
 }
 
 export async function GET(request: NextRequest) {
@@ -35,18 +33,17 @@ export async function GET(request: NextRequest) {
     const task = await findTask(db, jobNumber);
     if (!task) return NextResponse.json({ success: true, data: { photos: [], documents: [] } });
 
-    const { data } = await db
-      .from("a3_task_documents")
-      .select("doc_type, file_url")
-      .eq("task_id", task.id)
-      .order("created_at", { ascending: true });
-    const rows = data || [];
+    const rows = await prisma.a3_task_documents.findMany({
+      where: { task_id: task.id },
+      orderBy: { created_at: "asc" },
+      select: { doc_type: true, file_url: true },
+    });
 
     return NextResponse.json({
       success: true,
       data: {
-        photos: rows.filter((r: any) => r.doc_type === "4_photos").map((r: any) => r.file_url),
-        documents: rows.filter((r: any) => r.doc_type !== "4_photos").map((r: any) => r.file_url),
+        photos: rows.filter((r) => r.doc_type === "4_photos").map((r) => r.file_url),
+        documents: rows.filter((r) => r.doc_type !== "4_photos").map((r) => r.file_url),
       },
     });
   } catch (error) {
@@ -89,7 +86,7 @@ export async function POST(request: NextRequest) {
       throw new A3HttpError(400, "photos or documents are required.");
     }
 
-    await db.from("a3_task_documents").delete().eq("task_id", task.id);
+    await prisma.a3_task_documents.deleteMany({ where: { task_id: task.id } });
 
     const rows = [
       ...photos.map((url) => ({ task_id: task.id, doc_type: "4_photos", file_url: url })),
@@ -100,15 +97,16 @@ export async function POST(request: NextRequest) {
       })),
     ];
 
-    const { data, error } = await db.from("a3_task_documents").insert(rows).select();
-    if (error) throw error;
+    const data = await prisma.a3_task_documents.createManyAndReturn({ data: rows });
 
     if (body.gps_penerimaan && typeof body.gps_penerimaan.latitude === "number") {
       try {
-        await db.from("a2_field_task_notes").insert({
-          task_id: task.id,
-          sales_id: null,
-          notes: `GPS Penerimaan: Lat ${body.gps_penerimaan.latitude.toFixed(6)}, Lon ${body.gps_penerimaan.longitude?.toFixed(6)} (Akurasi ±${Math.round(body.gps_penerimaan.accuracy || 8)}m)`,
+        await prisma.a2_field_task_notes.create({
+          data: {
+            task_id: task.id,
+            sales_id: null,
+            notes: `GPS Penerimaan: Lat ${body.gps_penerimaan.latitude.toFixed(6)}, Lon ${body.gps_penerimaan.longitude?.toFixed(6)} (Akurasi ±${Math.round(body.gps_penerimaan.accuracy || 8)}m)`,
+          },
         });
       } catch {
         // ignore note logging error
