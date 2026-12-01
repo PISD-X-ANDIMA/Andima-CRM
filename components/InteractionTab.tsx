@@ -17,11 +17,13 @@ import {
   createApiConversation,
   updateApiConversation,
   uploadApiFile,
-  fileNameFromUrl,
+} from '../backend/record_conversation/apiClient';
+import { fileNameFromUrl } from '../backend/record_conversation/attachmentUtils';
+import type {
   CompanyItem,
   RecordConversationItem,
-  UploadedFileMetadata
-} from '../backend/record_conversation';
+} from '../backend/record_conversation/types';
+import type { UploadedFileMetadata } from '../backend/record_conversation/uploadService';
 
 interface AuditLogItem {
   id: string;
