@@ -245,18 +245,30 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Tandai issue di a3_tasks sudah ditangani A2 agar langsung masuk ke Field Reports A3
+    // Tandai issue di a3_tasks sudah ditangani A2 agar status berubah menjadi Completed & masuk ke Field Reports A3
     const cleanTaskId = String(taskId).replace(/^tsk-/, '');
     if (writeClient && cleanTaskId) {
       const { data: existingTask } = await writeClient
         .from('a3_tasks')
-        .select('id, status, issue_description')
+        .select('id, status, issue_description, completed_at')
         .eq('id', cleanTaskId)
         .maybeSingle();
-      if (existingTask && (existingTask.status === 'Has Issue' || existingTask.issue_description)) {
+      const normalizedTaskStatus = String(existingTask?.status || '').trim().toLowerCase();
+      if (
+        existingTask &&
+        (normalizedTaskStatus === 'has issue' ||
+          normalizedTaskStatus === 'has_issue' ||
+          Boolean(existingTask.issue_description))
+      ) {
+        const nowIso = new Date().toISOString();
         await writeClient
           .from('a3_tasks')
-          .update({ review_status: 'Completed', updated_at: new Date().toISOString() })
+          .update({
+            status: 'Completed',
+            review_status: 'Completed',
+            completed_at: existingTask.completed_at || nowIso,
+            updated_at: nowIso,
+          })
           .eq('id', cleanTaskId);
       }
     }

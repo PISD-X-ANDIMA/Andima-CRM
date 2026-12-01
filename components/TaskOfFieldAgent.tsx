@@ -1057,11 +1057,15 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
 
     const updated = tasks.map(t => {
       if (t.id === notesModalTask.id) {
+        const hadIssue = Boolean(t.has_issue || t.issue_status === 'Issue' || t.issue_note);
         return {
           ...t,
           notes: updatedNote,
           field_agent_name: updatedAgent,
-          status: updatedAgent ? ('Assigned' as const) : t.status,
+          status: hadIssue ? ('Completed' as const) : updatedAgent ? ('Assigned' as const) : t.status,
+          review_status: hadIssue ? ('Completed' as const) : t.review_status,
+          has_issue: false,
+          issue_status: t.issue_note ? ('Resolved' as const) : t.issue_status,
           notes_timestamp: currentTimestamp,
           notes_author: activeUserName || 'Sales Executive',
           notes_role: activeUserRole || 'Sales Executive'
@@ -1119,9 +1123,14 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
 
     const updated = tasks.map(t => {
       if (t.id === issueModalTask.id) {
+        const hadIssue = Boolean(t.has_issue || t.issue_status === 'Issue' || t.issue_note);
         return {
           ...t,
           notes: updatedNote,
+          status: hadIssue ? ('Completed' as const) : t.status,
+          review_status: hadIssue ? ('Completed' as const) : t.review_status,
+          has_issue: false,
+          issue_status: hadIssue ? ('Resolved' as const) : t.issue_status,
           notes_timestamp: currentTimestamp,
           notes_author: activeUserName || 'Sales Executive',
           notes_role: activeUserRole || 'Sales Executive'
@@ -1130,14 +1139,22 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       return t;
     });
     saveTasks(updated);
-    setIssueModalTask(prev => prev ? {
-      ...prev,
-      notes: updatedNote,
-      notes_timestamp: currentTimestamp,
-      notes_author: activeUserName || 'Sales Executive',
-      notes_role: activeUserRole || 'Sales Executive'
-    } : null);
-    showToast(`Notes untuk ${issueModalTask.customer_name} berhasil disimpan.`);
+    setIssueModalTask(prev => {
+      if (!prev) return null;
+      const hadIssue = Boolean(prev.has_issue || prev.issue_status === 'Issue' || prev.issue_note);
+      return {
+        ...prev,
+        notes: updatedNote,
+        status: hadIssue ? ('Completed' as const) : prev.status,
+        review_status: hadIssue ? ('Completed' as const) : prev.review_status,
+        has_issue: false,
+        issue_status: hadIssue ? ('Resolved' as const) : prev.issue_status,
+        notes_timestamp: currentTimestamp,
+        notes_author: activeUserName || 'Sales Executive',
+        notes_role: activeUserRole || 'Sales Executive'
+      };
+    });
+    showToast(`Notes untuk ${issueModalTask.customer_name} berhasil disimpan & diteruskan ke Field Agent.`);
   };
 
   const handleOpenBackupModal = (task: FieldTaskItem) => {
@@ -1619,7 +1636,13 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       if (t.id === task.id) {
         return {
           ...t,
+          status: 'Completed' as const,
+          review_status: 'Completed' as const,
           has_issue: false,
+          issue_status: 'Resolved' as const,
+          notes: `Issue ditangani internal oleh ${activeUserName} (Tim A2 / Sales Executive). Tidak memerlukan Need Backup.`,
+          notes_author: activeUserName || 'Sales Executive',
+          notes_role: 'Sales Executive',
           timeline: [
             ...t.timeline,
             {

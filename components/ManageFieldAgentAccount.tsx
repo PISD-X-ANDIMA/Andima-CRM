@@ -565,8 +565,8 @@ export default function ManageFieldAgentAccount() {
       </div>
 
       {/* DATA TABLE CONTAINER */}
-      <div className="bg-[#F5F7FF] rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-[#F5F7FF] rounded-2xl border border-slate-200/80 shadow-xs">
+        <div className="overflow-x-auto rounded-t-2xl">
           <table className="w-full min-w-[800px] border-collapse text-center">
             <thead className="bg-[#F5F7FF] border-b border-slate-200/80">
               <tr>
@@ -642,7 +642,7 @@ export default function ManageFieldAgentAccount() {
         </div>
 
         {/* DYNAMIC PAGINATION FOOTER */}
-        <div className="py-3 px-6 bg-white border-t border-slate-100">
+        <div className="py-3 px-6 bg-white border-t border-slate-100 rounded-b-2xl">
           <FigmaPagination
             total={filteredAgents.length}
             page={validPage}
@@ -653,6 +653,7 @@ export default function ManageFieldAgentAccount() {
               setPage(1);
             }}
             itemLabel="agents"
+            className="pt-0!"
           />
         </div>
       </div>

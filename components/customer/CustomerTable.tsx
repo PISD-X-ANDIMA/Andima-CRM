@@ -264,8 +264,8 @@ export function CustomerTable({
       {/* ======================================================== */}
       {/* 2. DESKTOP FULL TABLE VIEW (Screens >= 768px)             */}
       {/* ======================================================== */}
-      <div className="hidden md:block overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
-        <div className="overflow-x-auto">
+      <div className="hidden md:block rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+        <div className="overflow-x-auto rounded-t-2xl">
           <table className="w-full min-w-[1120px] table-fixed text-left">
           <thead className="bg-[#edf4f8] text-slate-700">
             <tr>
@@ -407,7 +407,7 @@ export function CustomerTable({
         </table>
         </div>
         {footer && (
-          <div className="border-t border-slate-100 bg-white px-6 py-3">
+          <div className="border-t border-slate-100 bg-white px-6 py-3 rounded-b-2xl">
             {footer}
           </div>
         )}

@@ -129,15 +129,17 @@ export function HeaderNotificationBell({
           setItems(
             actionable.map((t: any) => {
               const routeSub = `${t.origin || "-"} → ${t.destination || "-"}`;
+              const jobParam = encodeURIComponent(t.job_number || String(t.id));
               if (hasA2Reply(t)) {
+                const authorPrefix = t.a2_reply_author ? `${t.a2_reply_author}: ` : "";
                 return {
                   id: `a2-${t.id}`,
                   title: `${t.job_number || "-"} · ${t.customer || "-"}`,
-                  subtitleEn: `A2 Response: ${t.a2_reply_note || "Issue has been handled by Team A2."}`,
-                  subtitleId: `Jawaban Tim A2: ${t.a2_reply_note || "Kendala sudah ditangani oleh Tim A2."}`,
-                  status: "Handled",
+                  subtitleEn: `Sales Response (Completed): ${authorPrefix}${t.a2_reply_note || "Issue has been resolved by Sales Executive."}`,
+                  subtitleId: `Jawaban Sales (Completed): ${authorPrefix}${t.a2_reply_note || "Kendala sudah ditangani oleh Sales Executive."}`,
+                  status: "Completed",
                   date: t.a2_reply_at || t.updated_at || t.created_at || null,
-                  href: "/dashboard/field-agent?tab=history",
+                  href: `/dashboard/field-agent?tab=history&open_job=${jobParam}`,
                   tone: "success" as const,
                 };
               }
@@ -156,7 +158,7 @@ export function HeaderNotificationBell({
                 date: t.updated_at || t.created_at || null,
                 href:
                   t.status === "Has Issue"
-                    ? "/dashboard/field-agent?tab=history"
+                    ? `/dashboard/field-agent?tab=tasks&filter=Has%20Issue&open_job=${jobParam}`
                     : "/dashboard/field-agent?tab=tasks",
                 tone:
                   t.status === "Has Issue"

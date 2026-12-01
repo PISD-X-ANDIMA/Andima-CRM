@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
 import {
   A3HttpError,
   a3ErrorResponse,
@@ -18,7 +19,7 @@ async function findTask(db: any, jobNumber: string) {
   if (!job) return null;
   const { data: task } = await db
     .from("a3_tasks")
-    .select("id, field_agent_id, issue_description, status, updated_at")
+    .select("id, field_agent_id, issue_description, status, review_status, updated_at")
     .eq("job_id", job.id)
     .order("created_at", { ascending: false })
     .limit(1)
@@ -37,14 +38,61 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: true, data: [], notes: [] });
     }
 
-    const { data: rawNotes } = await db
-      .from("a2_field_task_notes")
-      .select("id, task_id, sales_id, notes, created_at")
-      .eq("task_id", task.id)
-      .order("created_at", { ascending: false });
+    const [neonNotes, supaRes] = await Promise.all([
+      prisma.a2_field_task_notes
+        .findMany({
+          where: { task_id: task.id },
+          orderBy: { created_at: "desc" },
+        })
+        .catch(() => [] as any[]),
+      Promise.resolve(
+        db
+          .from("a2_field_task_notes")
+          .select("id, task_id, sales_id, notes, created_at")
+          .eq("task_id", task.id)
+          .order("created_at", { ascending: false }),
+      )
+        .then((res: any) => res?.data || [])
+        .catch(() => [] as any[]),
+    ]);
+
+    const mergedMap = new Map<string, { id: string; sales_id: string | null; notes: string; created_at: string | null; source: "neon" | "supabase" }>();
+    for (const n of neonNotes || []) {
+      const id = String(n.id);
+      mergedMap.set(id, {
+        id,
+        sales_id: n.sales_id ? String(n.sales_id) : null,
+        notes: String(n.notes || ""),
+        created_at: n.created_at instanceof Date ? n.created_at.toISOString() : n.created_at || null,
+        source: "neon",
+      });
+    }
+    for (const n of supaRes || []) {
+      const id = String(n.id);
+      if (!mergedMap.has(id)) {
+        mergedMap.set(id, {
+          id,
+          sales_id: n.sales_id ? String(n.sales_id) : null,
+          notes: String(n.notes || ""),
+          created_at: n.created_at || null,
+          source: "supabase",
+        });
+      }
+    }
+
+    const rawNotes = Array.from(mergedMap.values())
+      .filter((n) => {
+        const text = n.notes.trim();
+        return text && !text.startsWith("Handover location:") && !text.startsWith("GPS Penerimaan:");
+      })
+      .sort((a, b) => {
+        const ta = a.created_at ? new Date(a.created_at).getTime() : 0;
+        const tb = b.created_at ? new Date(b.created_at).getTime() : 0;
+        return tb - ta;
+      });
 
     const authorIds = Array.from(
-      new Set((rawNotes || []).map((n: any) => n.sales_id).filter(Boolean)),
+      new Set(rawNotes.map((n) => n.sales_id).filter((id): id is string => Boolean(id))),
     );
     const { data: authors } =
       authorIds.length > 0
@@ -54,10 +102,20 @@ export async function GET(request: NextRequest) {
       ((authors || []) as any[]).map((a) => [a.id, a.full_name]),
     );
 
-    const notes = (rawNotes || []).map((n: any) => ({
+    const hasSalesReply = rawNotes.some(
+      (n) =>
+        (n.source === "neon" && (!task.field_agent_id || n.sales_id !== task.field_agent_id)) ||
+        (n.sales_id && n.sales_id !== task.field_agent_id),
+    );
+    const isResolved =
+      (task.review_status || "").toLowerCase() === "completed" ||
+      (task.status || "").toLowerCase() !== "has issue" ||
+      hasSalesReply;
+
+    const notes = rawNotes.map((n) => ({
       id: n.id,
       notes: n.notes,
-      author: n.sales_id ? authorMap.get(n.sales_id) || "Team A2 / Field Agent" : "System",
+      author: n.sales_id ? authorMap.get(n.sales_id) || "Sales Executive" : "System",
       created_at: n.created_at,
     }));
 
@@ -68,7 +126,7 @@ export async function GET(request: NextRequest) {
             id: task.id,
             category: "Field Issue",
             description: task.issue_description,
-            status: task.status === "Has Issue" ? "Open" : "Resolved",
+            status: isResolved ? "Resolved" : "Open",
             reported_at: task.updated_at,
           }]
         : [],

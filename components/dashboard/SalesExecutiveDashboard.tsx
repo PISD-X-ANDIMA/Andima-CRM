@@ -414,7 +414,8 @@ export function SalesExecutiveDashboard({ initialCustomers, metrics, initialData
       </div>
 
       {/* Desktop Table View */}
-      <section aria-label="Company records" className="hidden md:block overflow-x-auto rounded-xl border border-slate-200/90 bg-white shadow-xs">
+      <section aria-label="Company records" className="hidden md:block rounded-xl border border-slate-200/90 bg-white shadow-xs">
+        <div className="overflow-x-auto rounded-t-xl">
         <table className="w-full min-w-[1000px] table-fixed text-left">
           <thead className="border-b border-slate-200 bg-[#edf4f8] text-slate-700">
             <tr>
@@ -461,17 +462,30 @@ export function SalesExecutiveDashboard({ initialCustomers, metrics, initialData
             ))}
           </tbody>
         </table>
+        </div>
         {initialDataError && <div role="alert" className="m-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">Customer data could not be loaded: {initialDataError}</div>}
         {searchError ? <div role="alert" className="border-t border-slate-200 p-6 text-center text-sm text-amber-800 bg-amber-50/50">{searchError}</div> : customers.length === 0 && !initialDataError && !isSearching ? <div className="border-t border-slate-200 p-8 text-center text-slate-500"><FileText className="mx-auto mb-2 h-5 w-5" />{search ? t("dashboard.noCustomerFound", "No customer or PIC found") : t("dashboard.noTransactions", "No transaction records yet")}</div> : null}
+        <div className="border-t border-slate-100 bg-white px-6 py-3 rounded-b-xl">
+          <FigmaPagination
+            page={page}
+            total={total}
+            perPage={5}
+            onPageChange={setPage}
+            itemLabel={t("dashboard.overview", "transactions")}
+            className="pt-0!"
+          />
+        </div>
       </section>
 
-      <FigmaPagination
-        page={page}
-        total={total}
-        perPage={5}
-        onPageChange={setPage}
-        itemLabel={t("dashboard.overview", "transactions")}
-      />
+      <div className="md:hidden">
+        <FigmaPagination
+          page={page}
+          total={total}
+          perPage={5}
+          onPageChange={setPage}
+          itemLabel={t("dashboard.overview", "transactions")}
+        />
+      </div>
 
       {exportOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setExportOpen(false); }}>

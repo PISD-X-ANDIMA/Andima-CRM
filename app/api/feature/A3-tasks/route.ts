@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
 import {
   A3HttpError,
   a3ErrorResponse,
@@ -22,11 +23,105 @@ interface TaskRow {
   updated_at: string;
 }
 
-function resolveTaskStatus(task: TaskRow | null, handover: any, docs: any[]): "Available" | "In Progress" | "Completed" | "Has Issue" {
+interface MergedTaskNote {
+  id: string;
+  task_id: string;
+  sales_id: string | null;
+  notes: string;
+  created_at: string | null;
+  source: "neon" | "supabase";
+}
+
+function isSystemTaskNote(notes: unknown): boolean {
+  if (typeof notes !== "string") return true;
+  const trimmed = notes.trim();
+  return !trimmed || trimmed.startsWith("Handover location:") || trimmed.startsWith("GPS Penerimaan:");
+}
+
+function isSalesReplyNote(note: MergedTaskNote, task: TaskRow | null): boolean {
+  if (isSystemTaskNote(note.notes)) return false;
+  if (note.source === "neon") {
+    return !task?.field_agent_id || note.sales_id !== task.field_agent_id;
+  }
+  return Boolean(note.sales_id && note.sales_id !== task?.field_agent_id);
+}
+
+async function loadMergedTaskNotes(db: any, taskIds: string[]): Promise<MergedTaskNote[]> {
+  if (taskIds.length === 0) return [];
+  const [neonRows, supaRes] = await Promise.all([
+    prisma.a2_field_task_notes
+      .findMany({
+        where: { task_id: { in: taskIds } },
+        orderBy: { created_at: "desc" },
+      })
+      .catch(() => [] as any[]),
+    Promise.resolve(
+      db
+        .from("a2_field_task_notes")
+        .select("id, task_id, sales_id, notes, created_at")
+        .in("task_id", taskIds)
+        .order("created_at", { ascending: false }),
+    )
+      .then((res: any) => res?.data || [])
+      .catch(() => [] as any[]),
+  ]);
+
+  const byId = new Map<string, MergedTaskNote>();
+  for (const n of neonRows || []) {
+    const id = String(n.id);
+    byId.set(id, {
+      id,
+      task_id: String(n.task_id),
+      sales_id: n.sales_id ? String(n.sales_id) : null,
+      notes: String(n.notes || ""),
+      created_at: n.created_at instanceof Date ? n.created_at.toISOString() : n.created_at || null,
+      source: "neon",
+    });
+  }
+  for (const n of supaRes || []) {
+    const id = String(n.id);
+    if (!byId.has(id)) {
+      byId.set(id, {
+        id,
+        task_id: String(n.task_id),
+        sales_id: n.sales_id ? String(n.sales_id) : null,
+        notes: String(n.notes || ""),
+        created_at: n.created_at || null,
+        source: "supabase",
+      });
+    }
+  }
+
+  return Array.from(byId.values()).sort((a, b) => {
+    const ta = a.created_at ? new Date(a.created_at).getTime() : 0;
+    const tb = b.created_at ? new Date(b.created_at).getTime() : 0;
+    return tb - ta;
+  });
+}
+
+function resolveTaskStatus(
+  task: TaskRow | null,
+  handover: any,
+  docs: any[],
+  hasSalesReply = false,
+): "Available" | "In Progress" | "Completed" | "Has Issue" {
   if (!task) return "Available";
-  if (task.review_status === "Completed") return "Completed";
-  if (task.status === "Has Issue") return "Has Issue";
-  const isDone = task.status === "Completed" && (Boolean(task.completed_at) || (Boolean(handover) && docs.length > 0));
+  const normalizedReview = (task.review_status || "").trim().toLowerCase();
+  const normalizedStatus = (task.status || "").trim().toLowerCase();
+  if (normalizedReview === "completed") return "Completed";
+  if (
+    hasSalesReply &&
+    (normalizedStatus === "has issue" ||
+      normalizedStatus === "has_issue" ||
+      Boolean(task.issue_description))
+  ) {
+    return "Completed";
+  }
+  if (normalizedStatus === "has issue" || normalizedStatus === "has_issue") return "Has Issue";
+  if (Boolean(task.issue_description)) return "Has Issue";
+  const isDone =
+    normalizedStatus === "completed" &&
+    (Boolean(task.completed_at) || (Boolean(handover) && docs.length > 0));
   if (isDone) return "Completed";
   if (task.field_agent_id) return "In Progress";
   return "Available";
@@ -39,9 +134,11 @@ function mapTask(
   handover: any,
   docs: any[],
   currentAgentId?: string,
+  hasSalesReply = false,
 ) {
-  const uiStatus = resolveTaskStatus(task, handover, docs);
+  const uiStatus = resolveTaskStatus(task, handover, docs, hasSalesReply);
   const hasIssue = uiStatus === "Has Issue";
+  const issueResolved = uiStatus === "Completed" && Boolean(task?.issue_description);
   const photos = docs.filter((d) => d.doc_type === "4_photos").length;
   return {
     id: task?.id || job?.id,
@@ -57,9 +154,10 @@ function mapTask(
     mawb_hawb: null,
     location: job?.origin || "-",
     status: uiStatus,
-    review_status: task?.review_status || null,
+    review_status: task?.review_status || (issueResolved ? "Completed" : null),
     issue_description: task?.issue_description || null,
     has_issue: Boolean(task?.issue_description) || hasIssue,
+    issue_resolved: issueResolved,
     handover_status: handover ? "COMPLETED" : "PENDING",
     actual_cargo: handover
       ? `${handover.total_koli ?? 0} Pcs · ${handover.actual_weight_kg ?? 0} Kg`
@@ -279,24 +377,21 @@ export async function GET(request: NextRequest) {
           .maybeSingle();
         await assertJobBelongsToSupervisor(db, agentId, taskJob);
       }
-      const { job, handover, docs, agentName } = await loadTaskBundle(db, task);
-      const { data: taskNotes } = await db
-        .from("a2_field_task_notes")
-        .select("id, sales_id, notes, created_at")
-        .eq("task_id", task.id)
-        .order("created_at", { ascending: false });
-      const handoverLocationNote = (taskNotes || []).find((n: any) =>
+      const [{ job, handover, docs, agentName }, taskNotes] = await Promise.all([
+        loadTaskBundle(db, task),
+        loadMergedTaskNotes(db, [task.id]),
+      ]);
+      const handoverLocationNote = (taskNotes || []).find((n) =>
         typeof n.notes === "string" && n.notes.startsWith("Handover location:"),
       );
       const handoverLocation = handoverLocationNote
         ? String(handoverLocationNote.notes).replace(/^Handover location:\s*/i, "").trim()
         : job?.origin || null;
 
-      const replyNotesRaw = (taskNotes || []).filter(
-        (n: any) => !(typeof n.notes === "string" && n.notes.startsWith("Handover location:")),
-      );
+      const replyNotesRaw = (taskNotes || []).filter((n) => !isSystemTaskNote(n.notes));
+      const hasSalesReply = replyNotesRaw.some((n) => isSalesReplyNote(n, task));
       const noteAuthorIds = Array.from(
-        new Set(replyNotesRaw.map((n: any) => n.sales_id).filter(Boolean)),
+        new Set(replyNotesRaw.map((n) => n.sales_id).filter((id): id is string => Boolean(id))),
       );
       const { data: noteAuthors } =
         noteAuthorIds.length > 0
@@ -305,17 +400,18 @@ export async function GET(request: NextRequest) {
       const noteAuthorMap = new Map<string, string>(
         ((noteAuthors || []) as any[]).map((a) => [a.id, a.full_name]),
       );
-      const replyNotes = replyNotesRaw.map((n: any) => ({
+      const replyNotes = replyNotesRaw.map((n) => ({
         id: n.id,
         notes: n.notes,
-        author: n.sales_id ? noteAuthorMap.get(n.sales_id) || "Tim A2 / Sales Executive" : "Tim A2",
+        author: n.sales_id ? noteAuthorMap.get(n.sales_id) || "Sales Executive" : "Sales Executive",
         created_at: n.created_at,
       }));
+      const mappedTask = mapTask(task, job, agentName, handover, docs, agentId, hasSalesReply);
 
       return NextResponse.json({
         success: true,
         data: {
-          task: mapTask(task, job, agentName, handover, docs, agentId),
+          task: mappedTask,
           handover: handover
             ? {
                 actual_pieces: handover.total_koli,
@@ -335,7 +431,7 @@ export async function GET(request: NextRequest) {
                 id: task.id,
                 category: "Field Issue",
                 description: task.issue_description,
-                status: task.review_status === "Completed" || task.status !== "Has Issue" ? "Resolved" : "Open",
+                status: mappedTask.status === "Completed" ? "Resolved" : "Open",
                 reported_at: task.updated_at,
               }]
             : [],
@@ -376,35 +472,51 @@ export async function GET(request: NextRequest) {
     }
     const taskRows = (tasksData || []) as TaskRow[];
     const taskIds = taskRows.map((t) => t.id).filter(Boolean);
-    const [{ data: noteRows }, bundles] = await Promise.all([
-      taskIds.length > 0
-        ? db
-            .from("a2_field_task_notes")
-            .select("task_id, notes, created_at")
-            .in("task_id", taskIds)
-            .order("created_at", { ascending: false })
-        : Promise.resolve({ data: [] }),
+    const taskById = new Map<string, TaskRow>(taskRows.map((t) => [t.id, t]));
+    const [noteRows, bundles] = await Promise.all([
+      loadMergedTaskNotes(db, taskIds),
       loadJobTaskBundles(db, jobRows, taskRows),
     ]);
 
-    const latestReplyByTask = new Map<string, { notes: string; created_at: string | null }>();
-    for (const n of (noteRows || []) as any[]) {
-      if (typeof n.notes === "string" && n.notes.startsWith("Handover location:")) continue;
-      if (!latestReplyByTask.has(n.task_id)) {
-        latestReplyByTask.set(n.task_id, {
+    const replyAuthorIds = Array.from(
+      new Set(
+        noteRows
+          .filter((n) => !isSystemTaskNote(n.notes) && n.sales_id)
+          .map((n) => n.sales_id as string),
+      ),
+    );
+    const { data: replyAuthors } =
+      replyAuthorIds.length > 0
+        ? await db.from("b2_register").select("id, full_name").in("id", replyAuthorIds)
+        : { data: [] };
+    const replyAuthorMap = new Map<string, string>(
+      ((replyAuthors || []) as any[]).map((a) => [a.id, a.full_name]),
+    );
+
+    const latestSalesReplyByTask = new Map<
+      string,
+      { notes: string; created_at: string | null; author: string | null }
+    >();
+    for (const n of noteRows) {
+      const taskRow = taskById.get(n.task_id) || null;
+      if (!isSalesReplyNote(n, taskRow)) continue;
+      if (!latestSalesReplyByTask.has(n.task_id)) {
+        latestSalesReplyByTask.set(n.task_id, {
           notes: n.notes,
           created_at: n.created_at || null,
+          author: n.sales_id ? replyAuthorMap.get(n.sales_id) || "Sales Executive" : "Sales Executive",
         });
       }
     }
 
     const items = bundles.map(({ task, job, handover, docs, agentName }) => {
-      const base = mapTask(task, job, agentName, handover, docs, agentId);
-      const reply = task?.id ? latestReplyByTask.get(task.id) : undefined;
+      const reply = task?.id ? latestSalesReplyByTask.get(task.id) : undefined;
+      const base = mapTask(task, job, agentName, handover, docs, agentId, Boolean(reply));
       return {
         ...base,
         a2_reply_note: reply?.notes || null,
         a2_reply_at: reply?.created_at || null,
+        a2_reply_author: reply?.author || null,
       };
     });
 
