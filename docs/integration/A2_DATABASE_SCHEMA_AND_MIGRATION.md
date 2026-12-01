@@ -413,8 +413,15 @@ Isi notifikasi di `components/dashboard/HeaderNotificationBell.tsx`:
 Aturan tampilan:
 
 - Ikon centang untuk alert yang sudah direspons, ikon jam untuk yang masih menunggu.
-- Klik notifikasi membuka `/dashboard/record-conversation?open_conv_id=<conversation_id>`. Halaman Record Conversation membaca parameter itu dan langsung membuka detail percakapan terkait.
-- Hitungan badge = jumlah alert yang dikembalikan API, bukan jumlah task field agent.
+- Klik notifikasi membuka `/dashboard/record-conversation?open_conv_id=<conversation_id>`. Halaman Record Conversation membaca parameter itu lewat `useSearchParams` dan langsung membuka detail percakapan terkait, termasuk saat halaman itu sudah terbuka.
+- Notifikasi dipisah menjadi dua kelompok: **Belum dibaca** dan **Sudah dibaca**. Item yang sudah dibaca tetap tampil, gayanya redup.
+- Badge angka hanya menghitung item yang belum dibaca (`is_read = false`). Klik memindahkan item ke kelompok sudah dibaca dan menurunkan badge seketika.
 - Bahasa mengikuti `LanguageContext` yang sama dengan tombol EN/ID di header.
 
-Ditulis ke database oleh `PATCH /api/record-conversation/alerts`: `status`, `manager_id`, `manager_notes`, dan `responded_at`. Sebelumnya `manager_notes` hanya divalidasi lalu dibuang, sehingga notifikasi tidak pernah menampilkannya.
+Ditulis ke database oleh `PATCH /api/record-conversation/alerts`:
+
+- Manager: `status`, `manager_id`, `manager_notes`, `responded_at`.
+- Sales: `is_read` saja, dibatasi ke alert pada company miliknya. Kalau percakapan need-assist lama belum punya baris alert, PATCH membuat baris alert baru dengan `is_read = true` agar status baca tersimpan.
+- Sebelum perbaikan, `manager_notes` hanya divalidasi lalu dibuang dan PATCH `is_read` tidak menulis apa pun.
+
+Status data Neon saat catatan ini dibuat: 17 percakapan `need_assist`, 3 di antaranya belum punya baris alert, 9 alert berstatus sudah dibaca.
