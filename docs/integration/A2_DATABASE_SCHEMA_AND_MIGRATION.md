@@ -166,8 +166,11 @@ Penjelasan singkat:
 
 - Prisma versi 7 wajib memakai penggerak koneksi tambahan yang disebut driver adapter. Itu sebabnya `@prisma/adapter-pg` dan `pg` dipasang.
 - `schema.prisma` hanya gambaran. Tabel aslinya tetap harus dibuat di database.
-- `prisma generate` membuat kode Prisma Client. Perintah ini sudah dimasukkan ke script `build`, supaya deploy tidak gagal karena Prisma Client belum dibuat.
+- `prisma generate` membuat kode Prisma Client. Perintah ini sudah dimasukkan ke script `build` dan `postinstall`, supaya deploy maupun `install` di laptop baru tidak gagal karena Prisma Client belum dibuat.
 - Alamat database Neon disimpan di `prisma.config.ts`, bukan di `schema.prisma`.
+
+> [!IMPORTANT]
+> `prisma generate` wajib dijalankan sekali di setiap mesin. Hasil generate disimpan di `node_modules/.prisma`, jadi tidak ikut git. Tanpa generate, model seperti `a1_customers` dan `b2_register` bernilai `undefined` saat runtime, dan API gagal dengan `Cannot read properties of undefined (reading 'findMany')`. Perbaikan: `npx prisma generate`, lalu restart `next dev`.
 
 Cara memeriksa:
 
