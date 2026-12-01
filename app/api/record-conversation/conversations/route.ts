@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getConversations, createConversation, updateConversation } from '@/backend/record_conversation/conversationService';
 import { NewConversationPayload, UpdateConversationPayload } from '@/backend/record_conversation/types';
 import { getCompanyScope } from '@/lib/services/access-scope';
+import { prisma } from '@/lib/prisma';
 import { createAdminSupabaseClient, createServerSupabaseClient } from '@/lib/supabase/server';
 import { getCurrentUserScope } from '@/lib/auth/roles';
 
@@ -191,14 +192,10 @@ export async function PATCH(request: NextRequest) {
 
     // A sales executive may only update conversations for companies they own.
     if (!scope.isManager) {
-      if (!serverSupabase) {
-        return NextResponse.json({ success: false, error: 'Database client unavailable' }, { status: 503 });
-      }
-      const { data: conversation } = await serverSupabase
-        .from('a2_record_conversations')
-        .select('customer_id')
-        .eq('id', body.id)
-        .maybeSingle();
+      const conversation = await prisma.a2_record_conversations.findUnique({
+        where: { id: body.id },
+        select: { customer_id: true },
+      });
       if (!conversation) {
         return NextResponse.json({ success: false, error: 'Conversation not found.' }, { status: 404 });
       }
