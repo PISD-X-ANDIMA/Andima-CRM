@@ -161,13 +161,9 @@ export function DashboardHeader({ isManager = false }: { isManager?: boolean }) 
         {/* Language Switcher */}
         <LanguageSwitcher />
 
-        {/* Notification Bell (Only for Manager of Customer Success) */}
-        {isActuallyManager && (
-          <>
-            <div className="hidden sm:block h-5 w-px bg-slate-200" aria-hidden="true" />
-            <ManagerBackupBell />
-          </>
-        )}
+        {/* Notification Bell (Manager of Customer Success & Sales Executive) */}
+        <div className="hidden sm:block h-5 w-px bg-slate-200" aria-hidden="true" />
+        <ManagerBackupBell />
 
         {/* Vertical divider */}
         <div className="hidden sm:block h-5 w-px bg-slate-200" aria-hidden="true" />

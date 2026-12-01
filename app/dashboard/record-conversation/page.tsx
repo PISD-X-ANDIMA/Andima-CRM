@@ -11,6 +11,10 @@ import {
   MessageCircle,
   Phone,
   Mail,
+  Send,
+  CheckCircle2,
+  ArrowRight,
+  Paperclip,
 } from "lucide-react";
 import { ManagerGlobalFilterBar } from "@/components/dashboard/ManagerGlobalFilterBar";
 import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
@@ -21,21 +25,54 @@ import { useLanguage } from "@/lib/i18n/LanguageContext";
 
 type BackupStatus = "Pending" | "In Progress" | "Reviewed";
 
+interface AttachmentItem {
+  url: string;
+  name: string;
+}
+
+interface ManagerIdentity {
+  id: string | null;
+  name: string;
+  role: string;
+}
+
 interface ConversationRecord {
-  rawId?: string;
+  rawId: string;
   id: string;
   company: string;
   salesExecutive: string;
+  salesRole: string;
   source: "WhatsApp" | "Meeting" | "Phone" | "Email";
   date: string;
-  summary: string;
   time: string;
-  attachmentUrl?: string;
-  attachmentName?: string;
+  summary: string;
+  attachments: AttachmentItem[];
+  needAssistance: boolean;
   alertId?: string;
   backupStatus?: BackupStatus;
   managerNotes?: string | null;
+  managerName?: string | null;
+  managerRole?: string | null;
   respondedAt?: string | null;
+}
+
+function formatDateSlash(dateStr?: string | null): string {
+  if (!dateStr || dateStr === "-") return "-";
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(dateStr)) return dateStr;
+  const isoMatch = String(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
+  const parsed = new Date(dateStr);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  return parsed.toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" });
+}
+
+function formatRespondedAt(value?: string | null): string {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const datePart = date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  const timePart = date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+  return `${datePart}, ${timePart} WIB`;
 }
 
 function renderSourceBadge(source: ConversationRecord["source"]) {
@@ -76,14 +113,20 @@ export default function RecordConversationPage() {
   const { t } = useLanguage();
   const { selectedExecutive } = useManagerFilter();
   const [isManager, setIsManager] = useState<boolean | null>(null);
+  const [currentManager, setCurrentManager] = useState<ManagerIdentity>({
+    id: null,
+    name: "Manager",
+    role: "Manager of Customer Success",
+  });
   const [conversations, setConversations] = useState<ConversationRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [channelFilter, setChannelFilter] = useState<string>("All");
   const [backupFilter, setBackupFilter] = useState<"all" | "need">("all");
   const [search, setSearch] = useState("");
   const [selectedRecord, setSelectedRecord] = useState<ConversationRecord | null>(null);
-  const [managerNoteInput, setManagerNoteInput] = useState("");
-  const [updatingAlertId, setUpdatingAlertId] = useState<string | null>(null);
+  const [notesInput, setNotesInput] = useState("");
+  const [responseError, setResponseError] = useState<string | null>(null);
+  const [isSendingResponse, setIsSendingResponse] = useState(false);
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
 
@@ -119,13 +162,19 @@ export default function RecordConversationPage() {
         );
         if (found) {
           setSelectedRecord(found);
-          setManagerNoteInput(found.managerNotes || "");
         }
       }
     } catch {
       // Ignore URL parse errors
     }
   }, [conversations]);
+
+  useEffect(() => {
+    if (selectedRecord) {
+      setNotesInput(selectedRecord.managerNotes || "");
+      setResponseError(null);
+    }
+  }, [selectedRecord]);
 
   useEffect(() => {
     if (isManager !== true) return;
@@ -143,45 +192,53 @@ export default function RecordConversationPage() {
 
         if (!active) return;
 
+        if (alertsRes?.currentManager) {
+          setCurrentManager({
+            id: alertsRes.currentManager.id || null,
+            name: alertsRes.currentManager.name || "Manager",
+            role: alertsRes.currentManager.role || "Manager of Customer Success",
+          });
+        }
+
         const rows = Array.isArray(convRes?.data) ? convRes.data : [];
-        const backupByConversation = new Map<
-          string,
-          { id: string; status: BackupStatus; managerNotes: string | null; respondedAt: string | null }
-        >(
-          (alertsRes?.items || []).map((item: any) => [
-            String(item.conversation_id),
-            {
-              id: String(item.id),
-              status: item.status as BackupStatus,
-              managerNotes: item.manager_notes ?? null,
-              respondedAt: item.responded_at ?? null,
-            },
-          ])
+        const alertByConversation = new Map<string, any>(
+          (alertsRes?.items || []).map((item: any) => [String(item.conversation_id), item])
         );
 
         setConversations(
           rows.map((c: any, index: number) => {
             const rawId = String(c.id || index);
             const displayCode = `CONV-${rawId.slice(-8).toUpperCase()}`;
-            const firstUrl = Array.isArray(c.document_urls) && c.document_urls.length > 0 ? String(c.document_urls[0]) : undefined;
-            const attachmentName = firstUrl ? decodeURIComponent(firstUrl.split("?")[0].split("/").pop() || "attachment") : undefined;
-            const alertInfo = backupByConversation.get(rawId);
-            const alertStatus = alertInfo?.status || (c.alert_status as BackupStatus | undefined) || (c.need_assistance ? "Pending" : undefined);
+            const rawUrls: string[] = Array.isArray(c.document_urls)
+              ? c.document_urls.map(String).filter(Boolean)
+              : [];
+            const attachments: AttachmentItem[] = rawUrls.map((url) => ({
+              url,
+              name: decodeURIComponent(url.split("?")[0].split("/").pop() || "attachment"),
+            }));
+            const alertInfo = alertByConversation.get(rawId);
+            const needAssistance = Boolean(c.need_assistance || alertInfo);
+            const alertStatus = (alertInfo?.status as BackupStatus | undefined)
+              || (c.alert_status as BackupStatus | undefined)
+              || (needAssistance ? "Pending" : undefined);
             return {
               rawId,
               id: displayCode,
               company: c.company_name || "Perusahaan",
               salesExecutive: c.sales_pic_name || "Sales Executive",
+              salesRole: c.sales_pic_role || alertInfo?.sales_role || "Sales Executive",
               source: (c.channel_type || "WhatsApp") as "WhatsApp" | "Meeting" | "Phone" | "Email",
               date: c.conversation_date || (c.created_at ? String(c.created_at).slice(0, 10) : "-"),
               time: c.created_at ? String(c.created_at).slice(11, 16) : "-",
               summary: c.summary || "-",
-              attachmentUrl: firstUrl,
-              attachmentName,
+              attachments,
+              needAssistance,
               alertId: alertInfo?.id,
               backupStatus: alertStatus,
-              managerNotes: alertInfo?.managerNotes ?? c.manager_notes ?? null,
-              respondedAt: alertInfo?.respondedAt ?? c.responded_at ?? null,
+              managerNotes: alertInfo?.manager_notes ?? c.manager_notes ?? null,
+              managerName: alertInfo?.manager_name ?? c.manager_name ?? null,
+              managerRole: alertInfo?.manager_role ?? c.manager_role ?? null,
+              respondedAt: alertInfo?.responded_at ?? c.responded_at ?? null,
             };
           })
         );
@@ -204,7 +261,7 @@ export default function RecordConversationPage() {
       if (channelFilter !== "All" && rec.source !== channelFilter) {
         return false;
       }
-      if (backupFilter === "need" && (!rec.backupStatus || rec.backupStatus === "Reviewed")) {
+      if (backupFilter === "need" && !rec.needAssistance) {
         return false;
       }
       if (search.trim()) {
@@ -229,35 +286,72 @@ export default function RecordConversationPage() {
     return filteredRecords.slice(start, start + perPage);
   }, [filteredRecords, page, perPage]);
 
-  const updateBackupStatus = async (record: ConversationRecord, status: BackupStatus) => {
-    if (!record.alertId || updatingAlertId) return;
-    setUpdatingAlertId(record.alertId);
+  const handleSendResponse = async () => {
+    if (!selectedRecord || isSendingResponse) return;
+    const trimmed = notesInput.trim();
+    if (!trimmed) {
+      setResponseError("Notes cannot be empty before sending.");
+      return;
+    }
+    if (trimmed.length > 500) {
+      setResponseError("Notes cannot exceed 500 characters.");
+      return;
+    }
+
+    setIsSendingResponse(true);
+    setResponseError(null);
     try {
+      const payload = selectedRecord.alertId
+        ? { id: selectedRecord.alertId, manager_notes: trimmed }
+        : { conversationId: selectedRecord.rawId, manager_notes: trimmed };
+
       const response = await fetch("/api/record-conversation/alerts", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: record.alertId, status, manager_notes: managerNoteInput }),
+        body: JSON.stringify(payload),
       });
       const result = await response.json();
-      if (!result?.success) throw new Error(result?.error || "Failed to update status");
-      const savedNotes = result.data?.manager_notes ?? (managerNoteInput.trim() || null);
-      const savedAt = result.data?.responded_at ?? new Date().toISOString();
+      if (!result?.success) {
+        throw new Error(result?.error || "Failed to send response.");
+      }
+
+      const respondedAt = result.data?.responded_at || new Date().toISOString();
+      const managerName = result.data?.manager_name || currentManager.name;
+      const managerRole = result.data?.manager_role || currentManager.role;
+
       setConversations((prev) =>
         prev.map((item) =>
-          item.alertId === record.alertId
-            ? { ...item, backupStatus: status, managerNotes: savedNotes, respondedAt: savedAt }
+          item.rawId === selectedRecord.rawId
+            ? {
+                ...item,
+                backupStatus: "Reviewed",
+                managerNotes: trimmed,
+                managerName,
+                managerRole,
+                respondedAt,
+              }
             : item
         )
       );
+
       setSelectedRecord((prev) =>
-        prev && prev.alertId === record.alertId
-          ? { ...prev, backupStatus: status, managerNotes: savedNotes, respondedAt: savedAt }
+        prev && prev.rawId === selectedRecord.rawId
+          ? {
+              ...prev,
+              backupStatus: "Reviewed",
+              managerNotes: trimmed,
+              managerName,
+              managerRole,
+              respondedAt,
+            }
           : prev
       );
+
+      window.dispatchEvent(new Event("manager-alerts-updated"));
     } catch (err) {
-      alert(err instanceof Error ? err.message : String(err));
+      setResponseError(err instanceof Error ? err.message : String(err));
     } finally {
-      setUpdatingAlertId(null);
+      setIsSendingResponse(false);
     }
   };
 
@@ -272,6 +366,8 @@ export default function RecordConversationPage() {
       </div>
     );
   }
+
+  const isResponded = selectedRecord?.backupStatus === "Reviewed";
 
   return (
     <div className="w-full space-y-6 pb-12 text-sm">
@@ -332,7 +428,7 @@ export default function RecordConversationPage() {
                   className="h-10 appearance-none rounded-xl border border-slate-200 bg-white px-4 pr-9 text-sm font-medium text-slate-700 shadow-2xs hover:border-slate-300 focus:border-blue-500 focus:outline-hidden"
                 >
                   <option value="all">{t("manager.allRecords", "All Records")}</option>
-                  <option value="need">{t("manager.needBackup", "Need Backup")}</option>
+                  <option value="need">Need Assistance</option>
                 </select>
                 <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               </div>
@@ -375,11 +471,7 @@ export default function RecordConversationPage() {
                   paginatedRecords.map((r) => (
                     <tr
                       key={r.id}
-                      className={
-                        r.backupStatus && r.backupStatus !== "Reviewed"
-                          ? "bg-amber-50/50 transition-colors hover:bg-amber-50"
-                          : "transition-colors hover:bg-blue-50/20"
-                      }
+                      className="bg-white transition-colors hover:bg-blue-50/20"
                     >
                       <td className="px-5 py-4 font-semibold text-slate-900">{r.company}</td>
                       <td className="px-5 py-4 font-medium text-slate-700">{r.salesExecutive}</td>
@@ -391,17 +483,13 @@ export default function RecordConversationPage() {
                         <div className="line-clamp-2 max-w-[280px] break-words text-sm text-slate-600">{r.summary}</div>
                       </td>
                       <td className="px-5 py-4 whitespace-nowrap">
-                        {r.backupStatus === "Pending" ? (
-                          <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
-                            {t("manager.needBackup", "Need Backup")}
+                        {r.backupStatus === "Reviewed" ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#bbf7d0] bg-[#e6f9ed] px-3 py-1 text-xs font-semibold text-[#16a34a]">
+                            Responded / Answered
                           </span>
-                        ) : r.backupStatus === "In Progress" ? (
-                          <span className="rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-800">
-                            {t("manager.onProgress", "On Progress")}
-                          </span>
-                        ) : r.backupStatus === "Reviewed" ? (
-                          <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
-                            {t("manager.reviewed", "Reviewed")}
+                        ) : r.needAssistance ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
+                            Awaiting Response
                           </span>
                         ) : (
                           <span className="text-sm text-slate-400">{t("manager.normal", "Normal")}</span>
@@ -410,11 +498,8 @@ export default function RecordConversationPage() {
                       <td className="px-5 py-4 text-center whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => {
-                            setSelectedRecord(r);
-                            setManagerNoteInput(r.managerNotes || "");
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-[#2563eb] transition-colors hover:bg-blue-50/60"
+                          onClick={() => setSelectedRecord(r)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-[#2563eb] transition-colors hover:bg-blue-50/60"
                         >
                           <Eye className="h-4 w-4" /> {t("common.seeMore", "See more")}
                         </button>
@@ -446,161 +531,240 @@ export default function RecordConversationPage() {
           onClick={() => setSelectedRecord(null)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl"
+            className="flex max-h-[92vh] w-full max-w-[520px] flex-col overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between border-b border-slate-100 pb-4">
-              <div>
-                <h2 className="text-xl font-bold text-slate-900">
-                  {t("manager.detailConversation", "Detail Conversation")}
-                </h2>
-                <p className="text-sm text-slate-400">{selectedRecord.company}</p>
-              </div>
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+              <h2 className="text-lg font-bold tracking-tight text-[#1e293b]">
+                Manager Response &amp; Feedback
+              </h2>
               <button
                 type="button"
                 aria-label={t("common.close", "Close")}
                 onClick={() => setSelectedRecord(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                className="cursor-pointer rounded-lg p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="mt-4 space-y-4 text-sm">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  {t("manager.customerCompany", "Customer / Company")}
-                </p>
-                <div className="mt-1 flex items-center justify-between gap-3">
-                  <span className="text-base font-bold text-slate-900">{selectedRecord.company}</span>
-                  {renderSourceBadge(selectedRecord.source)}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 border-y border-slate-100 py-3">
-                <div>
-                  <p className="text-xs text-slate-400">{t("manager.createdBy", "Created by")}</p>
-                  <p className="mt-0.5 font-semibold text-slate-800">{selectedRecord.salesExecutive}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-slate-400">{t("manager.dateTime", "Date and time")}</p>
-                  <p className="mt-0.5 font-semibold text-slate-800">{selectedRecord.date}, {selectedRecord.time}</p>
-                </div>
-              </div>
-
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  {t("manager.summary", "Summary")}
-                </p>
-                <p className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">
-                  {selectedRecord.summary}
-                </p>
-              </div>
-
-              {selectedRecord.alertId && (
-                <>
+            {/* Scrollable Body */}
+            <div className="space-y-4 overflow-y-auto px-6 py-5 text-sm">
+              {/* Info Card (Read-only) */}
+              <div className="space-y-3 rounded-2xl border border-slate-200/90 bg-[#f8fafc] p-4">
+                <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                      {t("manager.backupStatus", "Backup Status")}
-                    </p>
-                    <p className="mt-1">
-                      {selectedRecord.backupStatus === "Pending" ? (
-                        <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
-                          {t("manager.needBackup", "Need Backup")}
-                        </span>
-                      ) : selectedRecord.backupStatus === "In Progress" ? (
-                        <span className="rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-800">
-                          {t("manager.onProgress", "On Progress")}
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
-                          {t("manager.reviewed", "Reviewed")}
-                        </span>
-                      )}
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
-                      {t("manager.managerNotesLabel", "Manager Response / Notes")}
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={managerNoteInput}
-                      onChange={(e) => setManagerNoteInput(e.target.value)}
-                      placeholder={t("manager.managerNotesPlaceholder", "Write a response or instructions for the Sales Executive...")}
-                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-hidden"
-                    />
-                  </div>
-                </>
-              )}
-
-              {selectedRecord.attachmentName && (
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    {t("common.attachment", "Attachment")}
-                  </p>
-                  <div className="mt-1.5 flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                    <span className="max-w-[280px] truncate font-medium text-slate-700">
-                      {selectedRecord.attachmentName}
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      COMPANY
                     </span>
-                    {selectedRecord.attachmentUrl && (
-                      <a
-                        href={`/api/record-conversation/download?url=${encodeURIComponent(selectedRecord.attachmentUrl)}&filename=${encodeURIComponent(selectedRecord.attachmentName)}`}
-                        download={selectedRecord.attachmentName}
-                        className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-blue-600 hover:bg-slate-50"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        {t("common.download", "Download")}
-                      </a>
+                    <h3 className="mt-0.5 text-sm font-bold text-[#0f172a]">
+                      {selectedRecord.company}
+                    </h3>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    {renderSourceBadge(selectedRecord.source)}
+                    {selectedRecord.needAssistance && (
+                      <span className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                        Need Assist (Yes)
+                      </span>
                     )}
                   </div>
                 </div>
+
+                <div className="border-t border-slate-200/80" />
+
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <span className="block text-slate-400">Created by:</span>
+                    <span className="mt-0.5 block font-bold text-[#0f172a]">
+                      {selectedRecord.salesExecutive}
+                    </span>
+                    <span className="block text-[11px] text-slate-500">
+                      ({selectedRecord.salesRole})
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-slate-400">Date of Conversation:</span>
+                    <span className="mt-0.5 block font-bold text-[#0f172a]">
+                      {formatDateSlash(selectedRecord.date)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Text Summary */}
+              <div>
+                <span className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  TEXT SUMMARY
+                </span>
+                <div className="max-h-36 overflow-y-auto whitespace-pre-wrap break-words rounded-2xl border border-slate-200/90 bg-[#f8fafc] p-3.5 text-xs leading-relaxed text-slate-700">
+                  {selectedRecord.summary}
+                </div>
+              </div>
+
+              {/* Evidence Attachments */}
+              <div>
+                <span className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  EVIDENCE ATTACHMENTS ({selectedRecord.attachments.length})
+                </span>
+                {selectedRecord.attachments.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-3 text-center text-xs text-slate-400">
+                    No file attachments
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {selectedRecord.attachments.map((att, idx) => (
+                      <div
+                        key={`${att.url}-${idx}`}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <Paperclip className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                          <span className="truncate font-medium text-slate-700">{att.name}</span>
+                        </div>
+                        <a
+                          href={`/api/record-conversation/download?url=${encodeURIComponent(att.url)}&filename=${encodeURIComponent(att.name)}`}
+                          download={att.name}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-600 transition-colors hover:bg-blue-50"
+                        >
+                          <Download className="h-3 w-3" />
+                          Download
+                        </a>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Resolution Status & Manager Notes (only when Need Assist = Yes) */}
+              {selectedRecord.needAssistance && (
+                <>
+                  <div>
+                    <span className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      RESOLUTION STATUS
+                    </span>
+                    {isResponded ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#bbf7d0] bg-[#e6f9ed] px-3 py-1 text-xs font-semibold text-[#16a34a]">
+                          <span className="text-[10px]">●</span>
+                          <span>Responded / Answered</span>
+                        </span>
+                        <span className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-500">
+                          Previous: Awaiting Response
+                        </span>
+                      </div>
+                    ) : (
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
+                            Awaiting Response
+                          </span>
+                          <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+                          <span className="inline-flex items-center rounded-full border border-[#bbf7d0] bg-[#e6f9ed] px-3 py-1 text-xs font-semibold text-[#16a34a]">
+                            Responded / Answered
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-[11px] italic text-slate-400">
+                          Status changes automatically when you send.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <span className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      MANAGER NOTES &amp; INSTRUCTIONS
+                    </span>
+                    {isResponded ? (
+                      <>
+                        <div className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-2xl border border-slate-200/90 bg-[#f8fafc] p-3.5 text-xs leading-relaxed text-slate-700">
+                          {selectedRecord.managerNotes || "-"}
+                        </div>
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <div className="flex items-center gap-1.5 font-medium text-slate-600">
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+                            <span>
+                              Responded by:{" "}
+                              <strong className="font-bold text-slate-900">
+                                {selectedRecord.managerName || currentManager.name}
+                              </strong>{" "}
+                              ({selectedRecord.managerRole || currentManager.role})
+                            </span>
+                          </div>
+                          <span className="text-slate-400">
+                            {formatRespondedAt(selectedRecord.respondedAt)}
+                          </span>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <textarea
+                          rows={4}
+                          maxLength={500}
+                          value={notesInput}
+                          onChange={(e) => {
+                            setNotesInput(e.target.value);
+                            if (responseError) setResponseError(null);
+                          }}
+                          placeholder="Write your notes or instructions for the Sales Executive..."
+                          className="w-full resize-none rounded-2xl border border-slate-200 bg-white p-3.5 text-xs leading-relaxed text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-hidden"
+                        />
+                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                          <span>
+                            Will be sent as:{" "}
+                            <strong className="font-semibold text-slate-600">
+                              {currentManager.name}
+                            </strong>{" "}
+                            ({currentManager.role})
+                          </span>
+                          <span className="shrink-0 font-medium">
+                            {notesInput.length} / 500
+                          </span>
+                        </div>
+                        {responseError && (
+                          <p className="mt-1.5 text-xs font-medium text-red-600">
+                            {responseError}
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </>
               )}
             </div>
 
-            <div className="mt-6 flex justify-end gap-3 border-t border-slate-100 pt-4">
-              {selectedRecord.backupStatus === "Pending" && (
+            {/* Footer */}
+            <div className="flex items-center justify-end gap-3 border-t border-slate-100 bg-white px-6 py-4">
+              {selectedRecord.needAssistance && !isResponded ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRecord(null)}
+                    disabled={isSendingResponse}
+                    className="flex-1 cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    {t("common.close", "Close")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSendResponse}
+                    disabled={isSendingResponse || !notesInput.trim()}
+                    className="inline-flex flex-[1.5] cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#2563eb] px-4 py-2.5 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    {isSendingResponse ? "Sending..." : "Send Response"}
+                  </button>
+                </>
+              ) : (
                 <button
                   type="button"
-                  onClick={() => updateBackupStatus(selectedRecord, "In Progress")}
-                  disabled={updatingAlertId === selectedRecord.alertId}
-                  className="rounded-lg border border-blue-200 bg-blue-50 px-5 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-60"
+                  onClick={() => setSelectedRecord(null)}
+                  className="w-full cursor-pointer rounded-xl bg-[#2563eb] px-5 py-2.5 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-blue-700"
                 >
-                  {updatingAlertId === selectedRecord.alertId
-                    ? t("common.saving", "Saving...")
-                    : t("manager.markOnProgress", "Mark On Progress")}
+                  {t("common.close", "Close")}
                 </button>
               )}
-              {selectedRecord.backupStatus && selectedRecord.backupStatus !== "Reviewed" && (
-                <button
-                  type="button"
-                  onClick={() => updateBackupStatus(selectedRecord, "Reviewed")}
-                  disabled={updatingAlertId === selectedRecord.alertId}
-                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-5 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-60"
-                >
-                  {t("manager.resolveBackup", "Resolve")}
-                </button>
-              )}
-              {selectedRecord.alertId && selectedRecord.backupStatus === "Reviewed" && (
-                <button
-                  type="button"
-                  onClick={() => updateBackupStatus(selectedRecord, "Reviewed")}
-                  disabled={updatingAlertId === selectedRecord.alertId}
-                  className="rounded-lg border border-blue-200 bg-blue-50 px-5 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-60"
-                >
-                  {updatingAlertId === selectedRecord.alertId
-                    ? t("common.saving", "Saving...")
-                    : t("manager.saveNote", "Save Response")}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setSelectedRecord(null)}
-                className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-              >
-                {t("common.close", "Close")}
-              </button>
             </div>
           </div>
         </div>
