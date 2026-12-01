@@ -11,7 +11,7 @@ export function getStoredLanguage(): AppLanguage {
   if (typeof window === "undefined") return "EN";
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    return raw === "ID" ? "ID" : "EN";
+    return raw?.toUpperCase() === "ID" ? "ID" : "EN";
   } catch {
     return "EN";
   }
