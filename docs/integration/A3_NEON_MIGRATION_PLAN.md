@@ -1,6 +1,6 @@
 # A3 ke Neon — Rencana dan Artefak
 
-Status: **belum dieksekusi**. SQL dan model Prisma sudah disiapkan untuk ditinjau.
+Status: **sudah dieksekusi pada 2026-12-02**. Catatan eksekusi, arsitektur akhir, dan rollback ada di `A3_NEON_MIGRATION_NOTES.md`. Dokumen ini disimpan sebagai riwayat rencana awal.
 
 ## Keputusan
 
