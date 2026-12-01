@@ -69,7 +69,8 @@ export async function GET(_request: NextRequest) {
           start_time: true,
           end_time: true,
           status: true,
-          representative_name: true,
+          created_by: true,
+          creator: { select: { full_name: true } },
         },
       }),
       prisma.a2_record_conversations
@@ -140,7 +141,7 @@ export async function GET(_request: NextRequest) {
       }).length;
 
       const execMeetings = meetings.filter((m) => {
-        const rep = String(m.representative_name || "").toLowerCase();
+        const rep = String(m.creator?.full_name || "").toLowerCase();
         return rep === execName.toLowerCase() || rep.includes(execName.toLowerCase());
       }).length;
 

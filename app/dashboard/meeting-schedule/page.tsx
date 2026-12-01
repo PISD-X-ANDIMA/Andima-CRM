@@ -1052,11 +1052,10 @@ export default function MeetingSchedulePage() {
               </MeetingField>
               <MeetingField label={t("meetingSchedule.andimaRepresentative", "Andima Representative")} required>
                 <input
-                  maxLength={100}
+                  readOnly
                   value={form.representative}
-                  onChange={(event) => updateForm("representative", event.target.value)}
                   placeholder={t("meetingSchedule.representativePlaceholder", "Representative name")}
-                  className={inputClass}
+                  className={`${inputClass} cursor-not-allowed bg-slate-50`}
                 />
               </MeetingField>
               <MeetingField label={t("meetingSchedule.meetingType", "Meeting Type")} required>
@@ -1234,10 +1233,9 @@ export default function MeetingSchedulePage() {
                 </MeetingField>
                 <MeetingField label={t("meetingSchedule.andimaRepresentative", "Andima Representative")} required>
                   <input
-                    maxLength={100}
+                    readOnly
                     value={form.representative}
-                    onChange={(event) => updateForm("representative", event.target.value)}
-                    className={inputClass}
+                    className={`${inputClass} cursor-not-allowed bg-slate-50`}
                   />
                 </MeetingField>
                 <MeetingField label={t("meetingSchedule.meetingType", "Meeting Type")} required>

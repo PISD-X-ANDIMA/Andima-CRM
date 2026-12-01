@@ -10,6 +10,7 @@ import {
   validateMeetingScheduleDateAndSlot,
 } from "@/lib/services/meeting-service";
 import { prisma } from "@/lib/prisma";
+import { getCompanyScope } from "@/lib/services/access-scope";
 import { toDateString, toTimeString, toTimeStringOrNull } from "@/lib/prisma-helpers";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api-response";
 
@@ -57,8 +58,8 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     }
     const scheduleError = validateMeetingScheduleDateAndSlot(body);
     if (scheduleError) return createErrorResponse("SCH_004", scheduleError, undefined, 400);
-    if (!body.agenda?.trim() || !body.pic_name?.trim() || !body.representative_name?.trim()) {
-      return createErrorResponse("VALIDATION_001", "Agenda, PIC name, and Andima representative are required", undefined, 400);
+    if (!body.agenda?.trim() || !body.pic_name?.trim()) {
+      return createErrorResponse("VALIDATION_001", "Agenda and PIC name are required", undefined, 400);
     }
     if (!["offline", "online"].includes(body.meeting_type)) {
       return createErrorResponse("VALIDATION_001", "A valid meeting type is required", undefined, 400);
@@ -73,7 +74,12 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       return createErrorResponse("VALIDATION_001", "Notes must be 500 characters or fewer", undefined, 400);
     }
 
-    const conflict = await detectMeetingConflict(body);
+    const scope = await getCompanyScope();
+    if (!scope) {
+      return createErrorResponse("AUTH_001", "Please sign in to continue.", undefined, 401);
+    }
+
+    const conflict = await detectMeetingConflict({ ...body, created_by: scope.userId });
     if (conflict.error) return createErrorResponse("SCH_003", "Could not verify meeting availability", undefined, 503);
     if (conflict.hasConflict) return createErrorResponse("MEET_001", `This time overlaps with a meeting for ${conflict.conflictWith}.`, undefined, 409);
 
@@ -86,7 +92,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       effective_start_date: body.effective_start_date,
       agenda: body.agenda.trim(),
       pic_name: body.pic_name.trim(),
-      representative_name: body.representative_name.trim(),
+      created_by: scope.userId,
       meeting_type: body.meeting_type,
       location: body.location?.trim() || null,
       meeting_link: body.meeting_link?.trim() || null,
@@ -129,7 +135,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         meeting_day: true,
         meeting_date: true,
         effective_start_date: true,
-        representative_name: true,
+        created_by: true,
       },
     });
     if (!rawExisting) return createErrorResponse("NOT_FOUND_001", "Meeting not found", undefined, 404);
@@ -141,7 +147,6 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       end_time: toTimeStringOrNull(rawExisting.end_time) ?? "",
       meeting_day: rawExisting.meeting_day as any,
       schedule_type: rawExisting.schedule_type as any,
-      representative_name: rawExisting.representative_name || "",
     };
     if (existing.status === "completed") {
       return createErrorResponse("MEETING_LOCKED_001", "Completed meetings cannot be edited or have their status changed.", undefined, 409);
@@ -165,9 +170,6 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     }
     if (input.pic_name !== undefined && !input.pic_name?.trim()) {
       return createErrorResponse("VALIDATION_001", "PIC name is required", undefined, 400);
-    }
-    if (input.representative_name !== undefined && !input.representative_name?.trim()) {
-      return createErrorResponse("VALIDATION_001", "Andima representative is required", undefined, 400);
     }
     if (input.meeting_type && !["offline", "online"].includes(input.meeting_type)) {
       return createErrorResponse("VALIDATION_001", "A valid meeting type is required", undefined, 400);
@@ -199,7 +201,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       return createErrorResponse("VALIDATION_001", "Start date is required for a weekly meeting", undefined, 400);
     }
 
-    const scheduleChanged = ["meeting_day", "schedule_type", "meeting_date", "effective_start_date", "start_time", "end_time", "representative_name"].some((field) => input[field] !== undefined);
+    const scheduleChanged = ["meeting_day", "schedule_type", "meeting_date", "effective_start_date", "start_time", "end_time"].some((field) => input[field] !== undefined);
     if (scheduleChanged) {
       const scheduleError = validateMeetingScheduleDateAndSlot({
         meeting_day: input.meeting_day ?? existing.meeting_day,
@@ -220,7 +222,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         effective_start_date: input.effective_start_date !== undefined ? input.effective_start_date : existing.effective_start_date,
         start_time: startTime,
         end_time: endTime,
-        representative_name: input.representative_name ?? existing.representative_name,
+        created_by: existing.created_by,
       }, meetingId);
       if (conflict.error) return createErrorResponse("SCH_003", "Could not verify meeting availability", undefined, 503);
       if (conflict.hasConflict) return createErrorResponse("MEET_001", `This time overlaps with a meeting for ${conflict.conflictWith}.`, undefined, 409);

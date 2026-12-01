@@ -93,7 +93,6 @@ model a1_meetings {
   schedule_type        String       @default("one_day")
   effective_start_date DateTime?    @db.Date
   pic_name             String?
-  representative_name  String?
   meeting_type         String       @default("offline")
   location             String?
   meeting_link         String?

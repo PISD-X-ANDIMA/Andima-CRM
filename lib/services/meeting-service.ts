@@ -19,7 +19,8 @@ export interface MeetingInput {
   effective_start_date?: string | null;
   agenda: string;
   pic_name: string;
-  representative_name: string;
+  created_by?: string | null;
+  representative_name?: string;
   meeting_type: "offline" | "online";
   location?: string | null;
   meeting_link?: string | null;
@@ -117,6 +118,9 @@ export async function getMeetingsByCustomerId(
         is_active: true,
         deleted_at: null,
       },
+      include: {
+        creator: { select: { full_name: true } },
+      },
       orderBy: [
         { meeting_date: { sort: "asc", nulls: "last" } },
         { start_time: "asc" },
@@ -138,7 +142,7 @@ export async function getMeetingsByCustomerId(
         effectiveStartDate: toDateString(meeting.effective_start_date),
         agenda: meeting.agenda,
         picName: meeting.pic_name || "",
-        representativeName: meeting.representative_name || "",
+        representativeName: meeting.creator?.full_name || "",
         meetingType: meeting.meeting_type as "offline" | "online",
         location: meeting.location,
         meetingLink: meeting.meeting_link,
@@ -165,7 +169,7 @@ export async function getMeetingsByCustomerId(
  * Checks whether another customer's meeting schedule conflicts.
  */
 export async function detectMeetingConflict(
-  input: Pick<MeetingInput, "meeting_day" | "schedule_type" | "meeting_date" | "effective_start_date" | "start_time" | "end_time"> & { representative_name?: string },
+  input: Pick<MeetingInput, "meeting_day" | "schedule_type" | "meeting_date" | "effective_start_date" | "start_time" | "end_time"> & { created_by?: string | null; representative_name?: string },
   excludeMeetingId?: string
 ): Promise<{ hasConflict: boolean; conflictWith?: string; error?: string }> {
   try {
@@ -185,7 +189,8 @@ export async function detectMeetingConflict(
         effective_start_date: true,
         start_time: true,
         end_time: true,
-        representative_name: true,
+        created_by: true,
+        creator: { select: { full_name: true } },
         customer: { select: { company_name: true } },
       },
     });
@@ -206,8 +211,9 @@ export async function detectMeetingConflict(
     if (!inputStartDate) return { hasConflict: false };
 
     for (const m of allMeetings) {
-      if (input.representative_name?.trim()
-        && (m.representative_name || "").trim().toLocaleLowerCase() !== input.representative_name.trim().toLocaleLowerCase()) continue;
+      if (input.created_by && m.created_by && m.created_by !== input.created_by) continue;
+      if (!input.created_by && input.representative_name?.trim()
+        && (m.creator?.full_name || "").trim().toLocaleLowerCase() !== input.representative_name.trim().toLocaleLowerCase()) continue;
 
       const mMeetingDate = toDateString(m.meeting_date);
       const mEffectiveStart = toDateString(m.effective_start_date);
@@ -268,7 +274,7 @@ export async function createMeeting(
         effective_start_date: parsePgDate(input.effective_start_date),
         agenda: input.agenda,
         pic_name: input.pic_name,
-        representative_name: input.representative_name,
+        created_by: input.created_by || null,
         meeting_type: input.meeting_type,
         location: input.location || null,
         meeting_link: input.meeting_link || null,
@@ -307,7 +313,7 @@ export async function updateMeeting(
       updatePayload.effective_start_date = parsePgDate(input.effective_start_date);
     if (input.agenda !== undefined) updatePayload.agenda = input.agenda;
     if (input.pic_name !== undefined) updatePayload.pic_name = input.pic_name;
-    if (input.representative_name !== undefined) updatePayload.representative_name = input.representative_name;
+    if (input.created_by !== undefined) updatePayload.created_by = input.created_by || null;
     if (input.meeting_type !== undefined) updatePayload.meeting_type = input.meeting_type;
     if (input.location !== undefined) updatePayload.location = input.location || null;
     if (input.meeting_link !== undefined) updatePayload.meeting_link = input.meeting_link || null;

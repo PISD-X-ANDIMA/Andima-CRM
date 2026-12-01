@@ -197,7 +197,8 @@ export async function getCustomers(options: GetCustomersOptions = {}): Promise<{
           is_active: true,
           agenda: true,
           pic_name: true,
-          representative_name: true,
+          created_by: true,
+          creator: { select: { full_name: true } },
           meeting_type: true,
           location: true,
           meeting_link: true,
@@ -255,7 +256,7 @@ export async function getCustomers(options: GetCustomersOptions = {}): Promise<{
           effectiveStartDate: meeting.effective_start_date,
           agenda: meeting.agenda,
           picName: meeting.pic_name,
-          representativeName: meeting.representative_name,
+          representativeName: meeting.creator?.full_name || "",
           meetingType: meeting.meeting_type,
           location: meeting.location,
           meetingLink: meeting.meeting_link,
@@ -311,7 +312,7 @@ export async function getCustomers(options: GetCustomersOptions = {}): Promise<{
           effectiveStartDate: nextMeeting.effective_start_date,
           agenda: nextMeeting.agenda,
           picName: nextMeeting.pic_name,
-          representativeName: nextMeeting.representative_name,
+          representativeName: nextMeeting.creator?.full_name || "",
           meetingType: nextMeeting.meeting_type,
           location: nextMeeting.location,
           meetingLink: nextMeeting.meeting_link,
@@ -387,6 +388,9 @@ export async function getCustomerById(
         is_active: true,
         deleted_at: null,
       },
+      include: {
+        creator: { select: { full_name: true } },
+      },
     });
 
     const primaryPic = data.pic_name ? {
@@ -421,7 +425,7 @@ export async function getCustomerById(
         effectiveStartDate: toDateString(meeting.effective_start_date),
         agenda: meeting.agenda,
         picName: meeting.pic_name || "",
-        representativeName: meeting.representative_name || "",
+        representativeName: meeting.creator?.full_name || "",
         meetingType: meeting.meeting_type as "offline" | "online",
         location: meeting.location,
         meetingLink: meeting.meeting_link,

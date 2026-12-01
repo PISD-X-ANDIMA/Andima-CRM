@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
       repOrOwnerFilter = {
         OR: [
           { customer: { created_by_name: { contains: assignedTo, mode: "insensitive" } } },
-          { representative_name: { contains: assignedTo, mode: "insensitive" } },
+          { creator: { full_name: { contains: assignedTo, mode: "insensitive" } } },
         ],
       };
     } else if (userScope && !userScope.isManager) {
@@ -86,7 +86,12 @@ export async function GET(request: NextRequest) {
         start_time: true,
         end_time: true,
         status: true,
-        representative_name: true,
+        created_by: true,
+        creator: {
+          select: {
+            full_name: true,
+          },
+        },
         customer: {
           select: {
             company_name: true,

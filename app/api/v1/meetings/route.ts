@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { createErrorResponse, createSuccessResponse } from "@/lib/api-response";
+import { getCompanyScope } from "@/lib/services/access-scope";
 import { detectMeetingConflict, createMeeting, validateMeetingScheduleDateAndSlot } from "@/lib/services/meeting-service";
 import type { MeetingDay, ScheduleType } from "@/types/customer";
 
@@ -20,6 +21,11 @@ function toMeetingType(value: unknown): "offline" | "online" | null {
 
 export async function POST(request: NextRequest) {
   try {
+    const scope = await getCompanyScope();
+    if (!scope) {
+      return createErrorResponse("AUTH_001", "Please sign in to continue.", undefined, 401);
+    }
+
     const body = await request.json();
     const companyId = String(body.company_id || "").trim();
     const scheduleType = toScheduleType(body.frequency);
@@ -32,15 +38,14 @@ export async function POST(request: NextRequest) {
       if (match) [, startTime, endTime] = match;
     }
     if (!companyId || !scheduleType || !meetingType || !date || !startTime || !endTime) {
-      return createErrorResponse("VALIDATION_001", "company_id, topic, pic_name, rep_name, type, frequency, date, start_time, and end_time are required", undefined, 400);
+      return createErrorResponse("VALIDATION_001", "company_id, topic, pic_name, type, frequency, date, start_time, and end_time are required", undefined, 400);
     }
     const day = (body.meeting_day || weekdays[new Date(`${date}T00:00:00Z`).getUTCDay()]) as MeetingDay;
     if (!weekdays.includes(day)) return createErrorResponse("VALIDATION_001", "meeting_day is invalid", undefined, 400);
     const agenda = String(body.topic || body.agenda || "").trim();
     const picName = String(body.pic_name || "").trim();
-    const representativeName = String(body.rep_name || body.representative_name || "").trim();
-    if (!agenda || !picName || !representativeName) {
-      return createErrorResponse("VALIDATION_001", "topic, pic_name, and rep_name are required", undefined, 400);
+    if (!agenda || !picName) {
+      return createErrorResponse("VALIDATION_001", "topic and pic_name are required", undefined, 400);
     }
     if (typeof body.notes === "string" && body.notes.length > 500) {
       return createErrorResponse("VALIDATION_001", "notes must be 500 characters or fewer", undefined, 400);
@@ -57,7 +62,7 @@ export async function POST(request: NextRequest) {
       end_time: `${endTime}:00`,
       agenda,
       pic_name: picName,
-      representative_name: representativeName,
+      created_by: scope.userId,
       meeting_type: meetingType,
       location: meetingType === "offline" ? locationOrLink : null,
       meeting_link: meetingType === "online" ? locationOrLink : null,

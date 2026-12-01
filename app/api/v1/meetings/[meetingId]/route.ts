@@ -25,6 +25,9 @@ export async function GET(_req: NextRequest, { params }: RouteContext) {
         customer: {
           select: { company_name: true, pic_phone: true, address: true },
         },
+        creator: {
+          select: { full_name: true },
+        },
       },
     });
 
@@ -45,8 +48,8 @@ export async function GET(_req: NextRequest, { params }: RouteContext) {
       agenda: meeting.agenda,
       topic: meeting.agenda,
       pic_name: meeting.pic_name,
-      representative_name: meeting.representative_name,
-      rep_name: meeting.representative_name,
+      representative_name: meeting.creator?.full_name || null,
+      rep_name: meeting.creator?.full_name || null,
       meeting_type: meeting.meeting_type,
       type: meeting.meeting_type,
       location: meeting.location,
@@ -84,7 +87,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         meeting_day: true,
         meeting_date: true,
         effective_start_date: true,
-        representative_name: true,
+        created_by: true,
       },
     });
 
@@ -97,7 +100,6 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       end_time: toTimeStringOrNull(rawExisting.end_time) ?? "",
       meeting_day: rawExisting.meeting_day as any,
       schedule_type: rawExisting.schedule_type as any,
-      representative_name: rawExisting.representative_name || "",
     };
     if (existing.status === "completed") {
       return createErrorResponse("MEETING_LOCKED_001", "Completed meetings cannot be edited or have their status changed.", undefined, 409);
@@ -105,7 +107,6 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 
     const input: Record<string, any> = { ...body };
     if (body.topic && !body.agenda) input.agenda = body.topic;
-    if (body.rep_name && !body.representative_name) input.representative_name = body.rep_name;
     if (body.type && !body.meeting_type) input.meeting_type = body.type;
     if (body.frequency && !body.schedule_type) {
       input.schedule_type = ["weekly", "recurring"].includes(String(body.frequency).toLowerCase()) ? "weekly" : "one_day";
@@ -117,7 +118,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       return createErrorResponse("VALIDATION_001", "End time must be after start time", undefined, 400);
     }
 
-    const scheduleChanged = ["meeting_day", "schedule_type", "meeting_date", "effective_start_date", "start_time", "end_time", "representative_name"].some((field) => input[field] !== undefined);
+    const scheduleChanged = ["meeting_day", "schedule_type", "meeting_date", "effective_start_date", "start_time", "end_time"].some((field) => input[field] !== undefined);
     if (scheduleChanged) {
       const scheduleError = validateMeetingScheduleDateAndSlot({
         meeting_day: input.meeting_day ?? existing.meeting_day,
@@ -136,7 +137,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         effective_start_date: input.effective_start_date !== undefined ? input.effective_start_date : existing.effective_start_date,
         start_time: startTime,
         end_time: endTime,
-        representative_name: input.representative_name ?? existing.representative_name,
+        created_by: existing.created_by,
       }, meetingId);
       if (conflict.error) return createErrorResponse("SCH_003", "Could not verify meeting availability", undefined, 503);
       if (conflict.hasConflict) return createErrorResponse("MEET_001", `This time overlaps with a meeting for ${conflict.conflictWith}.`, undefined, 409);
