@@ -122,7 +122,8 @@ export default function TaskOfFieldAgentPage() {
             data.map((t: any) => {
               const job = jobMap.get(t.job_id) as { customer_id?: string; job_number?: string } | undefined;
               const custId = job?.customer_id;
-              const hasIssue = Boolean(t.issue_description) || t.status === "has_issue";
+              const isCompleted = t.status === "Completed" || t.review_status === "Completed";
+              const hasIssue = !isCompleted && (Boolean(t.issue_description) || t.status === "Has Issue" || t.status === "has_issue");
               return {
                 jobNumber: job?.job_number || t.job_no || t.job_number || "#AENAT/0000/0000",
                 customerId: custId || "",

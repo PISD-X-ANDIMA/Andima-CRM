@@ -6,6 +6,42 @@ const MAX_SUMMARY_WORDS = 100;
 const MAX_WORD_CHARS = 25;
 const MAX_SUMMARY_CHARS = 2600;
 
+const WEEKDAYS_UTC = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
+
+function isValidCalendarIsoDate(dateIso: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return false;
+  const [y, m, d] = dateIso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function doesMeetingOccurOnDate(
+  meeting: {
+    schedule_type?: string | null;
+    meeting_day?: string | null;
+    meeting_date?: string | null;
+    effective_start_date?: string | null;
+    status?: string | null;
+    is_active?: boolean | null;
+  },
+  dateIso: string
+): boolean {
+  if (meeting.is_active === false || meeting.status === 'cancelled') return false;
+  if (meeting.effective_start_date && dateIso < String(meeting.effective_start_date).slice(0, 10)) {
+    return false;
+  }
+  if (meeting.schedule_type === 'one_day') {
+    return String(meeting.meeting_date || '').slice(0, 10) === dateIso;
+  }
+  if (meeting.schedule_type === 'weekly') {
+    if (!isValidCalendarIsoDate(dateIso)) return false;
+    const [y, m, d] = dateIso.split('-').map(Number);
+    const weekday = WEEKDAYS_UTC[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+    return String(meeting.meeting_day || '').toLowerCase() === weekday;
+  }
+  return false;
+}
+
 /** Validasi server: maksimal 100 kata, 25 karakter per kata. */
 function summaryLimitError(summary: string): string | null {
   const trimmed = summary.trim();
@@ -329,19 +365,68 @@ export async function createConversation(
   success: boolean;
   data?: RecordConversationItem;
   error?: string;
+  statusCode?: number;
 }> {
   try {
     const db = dbClient || supabase;
     const summaryError = summaryLimitError(payload.summary);
-    if (summaryError) return { success: false, error: summaryError };
+    if (summaryError) return { success: false, statusCode: 400, error: summaryError };
 
     const submittedDate = payload.conversation_date ? String(payload.conversation_date).slice(0, 10) : '';
     const todayJakarta = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+    if (submittedDate && !isValidCalendarIsoDate(submittedDate)) {
+      return { success: false, statusCode: 400, error: 'Format tanggal Record Conversation tidak valid.' };
+    }
     if (submittedDate && submittedDate > todayJakarta) {
-      return { success: false, error: 'Tanggal Record Conversation tidak boleh di masa mendatang.' };
+      return { success: false, statusCode: 400, error: 'Tanggal Record Conversation tidak boleh di masa mendatang.' };
     }
 
-    const conversationDate = payload.conversation_date || new Date().toISOString().split('T')[0];
+    const conversationDate = submittedDate || todayJakarta;
+    const normalizedChannel = (payload.channel_type || 'WhatsApp').trim();
+    const isMeetingChannel = normalizedChannel.toLowerCase() === 'meeting';
+
+    let resolvedMeetingId: string | null = null;
+    if (isMeetingChannel) {
+      const { data: customerMeetings, error: meetingsErr } = await db
+        .from('a1_meetings')
+        .select('id, meeting_day, schedule_type, meeting_date, effective_start_date, status, is_active')
+        .eq('customer_id', payload.customer_id)
+        .eq('is_active', true)
+        .is('deleted_at', null)
+        .neq('status', 'cancelled');
+
+      if (meetingsErr) {
+        return { success: false, statusCode: 500, error: `Gagal memeriksa Meeting Schedule: ${meetingsErr.message}` };
+      }
+
+      const activeMeetings = Array.isArray(customerMeetings) ? customerMeetings : [];
+      if (activeMeetings.length === 0) {
+        return {
+          success: false,
+          statusCode: 400,
+          error: 'Tidak ada jadwal meeting di Meeting Schedule untuk perusahaan ini. Buat jadwal meeting terlebih dahulu atau gunakan channel WhatsApp.',
+        };
+      }
+
+      let matchedMeeting: any = null;
+      if (payload.meeting_id) {
+        matchedMeeting = activeMeetings.find(
+          (m: any) => String(m.id) === String(payload.meeting_id) && doesMeetingOccurOnDate(m, conversationDate)
+        );
+      } else {
+        matchedMeeting = activeMeetings.find((m: any) => doesMeetingOccurOnDate(m, conversationDate));
+      }
+
+      if (!matchedMeeting) {
+        return {
+          success: false,
+          statusCode: 400,
+          error: 'Tidak ada jadwal meeting di Meeting Schedule pada tanggal tersebut untuk perusahaan ini.',
+        };
+      }
+
+      resolvedMeetingId = String(matchedMeeting.id);
+    }
 
     // Kumpulkan seluruh berkas dari uploaded_files atau uploaded_file
     const fileUrls: string[] = [];
@@ -371,8 +456,8 @@ export async function createConversation(
 
     const insertPayload: any = {
       customer_id: payload.customer_id,
-      meeting_id: payload.meeting_id || null,
-      channel: payload.channel_type || 'WhatsApp',
+      meeting_id: isMeetingChannel ? resolvedMeetingId : null,
+      channel: normalizedChannel,
       conversation_date: conversationDate,
       summary: payload.summary,
       need_assist: Boolean(payload.need_assistance),

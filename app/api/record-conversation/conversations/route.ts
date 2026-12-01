@@ -142,7 +142,7 @@ export async function POST(request: NextRequest) {
           success: false,
           error: result.error || 'Failed to create conversation',
         },
-        { status: 500 }
+        { status: result.statusCode || 500 }
       );
     }
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getFieldAgentTasks, saveFieldTaskNote } from '@/backend/record_conversation/worksheetService';
 import { getCompanyScope } from '@/lib/services/access-scope';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { createAdminSupabaseClient, createServerSupabaseClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,10 +17,12 @@ export async function GET() {
   }
 
   try {
+    const serverSupabase = await createServerSupabaseClient();
+    const dbClient = createAdminSupabaseClient() || serverSupabase || undefined;
     // Managers see every task; a sales executive only sees their own companies.
-    const tasks = await getFieldAgentTasks(scope.isManager ? null : scope.companyIds);
+    const tasks = await getFieldAgentTasks(scope.isManager ? null : scope.companyIds, dbClient);
     const response = NextResponse.json({ success: true, data: tasks ?? [] });
-    response.headers.set('Cache-Control', 'private, max-age=3, stale-while-revalidate=30');
+    response.headers.set('Cache-Control', 'private, no-cache, must-revalidate');
     return response;
   } catch {
     return NextResponse.json({ success: false, error: 'Failed to load field agent tasks.' }, { status: 500 });
@@ -47,24 +49,30 @@ export async function PATCH(request: NextRequest) {
     }
 
     const supabase = await createServerSupabaseClient();
-    if (!supabase) {
+    const db = (createAdminSupabaseClient() || supabase) as any;
+    if (!db) {
       return NextResponse.json({ success: false, error: 'Database client unavailable' }, { status: 503 });
     }
 
-    const { data: task } = await supabase
+    const { data: task } = await db
       .from('a3_tasks')
-      .select('id, job_id, status')
+      .select('id, job_id, status, review_status, completed_at')
       .eq('id', taskId)
       .maybeSingle();
     if (!task) {
       return NextResponse.json({ success: false, error: 'Task not found.' }, { status: 404 });
     }
-    if (task.status !== 'Completed' && task.status !== 'Has Issue') {
+    const normalizedStatus = String(task.status || '').trim().toLowerCase();
+    if (normalizedStatus !== 'completed' && normalizedStatus !== 'has issue' && normalizedStatus !== 'has_issue') {
       return NextResponse.json({ success: false, error: 'Only submitted reports can be reviewed.' }, { status: 409 });
     }
 
+    if (action === 'approve' && normalizedStatus === 'completed' && task.review_status === 'Completed') {
+      return NextResponse.json({ success: false, error: 'This task is already completed and approved.' }, { status: 409 });
+    }
+
     if (!scope.isManager) {
-      const { data: job } = await supabase
+      const { data: job } = await db
         .from('corp_jobs')
         .select('customer_id')
         .eq('id', task.job_id)
@@ -74,18 +82,42 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
+    const nowIso = new Date().toISOString();
     const reviewStatus = action === 'approve' ? 'Completed' : action === 'archive' ? 'Archived' : 'Review';
-    const { error: updateError } = await supabase
+    const updatePayload: Record<string, unknown> = {
+      review_status: reviewStatus,
+      updated_at: nowIso,
+    };
+    if (action === 'approve') {
+      updatePayload.status = 'Completed';
+      if (!task.completed_at) {
+        updatePayload.completed_at = nowIso;
+      }
+    }
+
+    const { data: updatedRow, error: updateError } = await db
       .from('a3_tasks')
-      .update({ review_status: reviewStatus, updated_at: new Date().toISOString() })
-      .eq('id', taskId);
+      .update(updatePayload)
+      .eq('id', taskId)
+      .select('id, status, review_status')
+      .maybeSingle();
     if (updateError) throw updateError;
+    if (!updatedRow) {
+      return NextResponse.json({ success: false, error: 'Unable to update task status.' }, { status: 409 });
+    }
 
     if (typeof body.notes === 'string' && body.notes.trim()) {
       await saveFieldTaskNote({ taskId, notes: body.notes, salesId: scope.userId || null });
     }
 
-    return NextResponse.json({ success: true, data: { taskId, review_status: reviewStatus } });
+    return NextResponse.json({
+      success: true,
+      data: {
+        taskId,
+        status: updatedRow.status,
+        review_status: updatedRow.review_status || reviewStatus,
+      },
+    });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message || 'Internal Server Error' }, { status: 500 });
   }

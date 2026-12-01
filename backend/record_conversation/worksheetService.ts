@@ -188,9 +188,10 @@ export async function getWorksheetDetail(worksheetId: number | string, visibleCo
  * Mengambil seluruh data penugasan field agent untuk TaskOfFieldAgent
  * dari tabel a3_tasks + corp_jobs + a1_customers di Supabase
  */
-export async function getFieldAgentTasks(visibleCompanyIds?: string[] | null): Promise<FieldTaskItem[]> {
+export async function getFieldAgentTasks(visibleCompanyIds?: string[] | null, dbClient?: any): Promise<FieldTaskItem[]> {
   try {
-    const { data: tasks, error } = await (supabase as any)
+    const db = dbClient || supabase;
+    const { data: tasks, error } = await db
       .from('a3_tasks')
       .select('id, job_id, field_agent_id, status, review_status, issue_description, completed_at, created_at, updated_at')
       .order('created_at', { ascending: false });
@@ -202,11 +203,11 @@ export async function getFieldAgentTasks(visibleCompanyIds?: string[] | null): P
     const agentIds = tasks.map((t: any) => t.field_agent_id).filter(Boolean);
 
     const [jobsRes, usersRes, handoversRes, docsRes, notesRes] = await Promise.all([
-      jobIds.length > 0 ? (supabase as any).from('corp_jobs').select('id, job_number, customer_id, origin, destination, job_type').in('id', jobIds) : Promise.resolve({ data: [] }),
-      agentIds.length > 0 ? (supabase as any).from('b2_register').select('id, full_name').in('id', agentIds) : Promise.resolve({ data: [] }),
-      taskIds.length > 0 ? (supabase as any).from('a3_task_handovers').select('*').in('task_id', taskIds) : Promise.resolve({ data: [] }),
-      taskIds.length > 0 ? (supabase as any).from('a3_task_documents').select('*').in('task_id', taskIds) : Promise.resolve({ data: [] }),
-      taskIds.length > 0 ? (supabase as any).from('a2_field_task_notes').select('*').in('task_id', taskIds).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
+      jobIds.length > 0 ? db.from('corp_jobs').select('id, job_number, customer_id, origin, destination, job_type').in('id', jobIds) : Promise.resolve({ data: [] }),
+      agentIds.length > 0 ? db.from('b2_register').select('id, full_name').in('id', agentIds) : Promise.resolve({ data: [] }),
+      taskIds.length > 0 ? db.from('a3_task_handovers').select('*').in('task_id', taskIds) : Promise.resolve({ data: [] }),
+      taskIds.length > 0 ? db.from('a3_task_documents').select('*').in('task_id', taskIds) : Promise.resolve({ data: [] }),
+      taskIds.length > 0 ? db.from('a2_field_task_notes').select('*').in('task_id', taskIds).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
     ]);
 
     const jobMap = new Map<string, any>((jobsRes.data || []).map((j: any) => [j.id, j]));
@@ -228,7 +229,7 @@ export async function getFieldAgentTasks(visibleCompanyIds?: string[] | null): P
     });
 
     const custIds = (jobsRes.data || []).map((j: any) => j.customer_id).filter(Boolean);
-    const { data: custs } = custIds.length > 0 ? await (supabase as any).from('a1_customers').select('id, company_name, created_by_name').in('id', custIds) : { data: [] };
+    const { data: custs } = custIds.length > 0 ? await db.from('a1_customers').select('id, company_name, created_by_name').in('id', custIds) : { data: [] };
     const custMap = new Map<string, any>((custs || []).map((c: any) => [c.id, c]));
 
     const allowedCompanyIds = Array.isArray(visibleCompanyIds) ? new Set(visibleCompanyIds) : null;
@@ -246,7 +247,8 @@ export async function getFieldAgentTasks(visibleCompanyIds?: string[] | null): P
         const handover = handoverMap.get(t.id);
         const docs = docsByTask.get(t.id) || [];
         const latestNote = latestNoteMap.get(t.id);
-        const isIssue = Boolean(t.issue_description) || t.status === 'Has Issue' || t.status === 'has_issue';
+        const isCompletedTask = t.status === 'Completed' || t.review_status === 'Completed';
+        const isIssue = !isCompletedTask && (Boolean(t.issue_description) || t.status === 'Has Issue' || t.status === 'has_issue');
 
         const photoDocs = docs.filter((d: any) => d.doc_type === '4_photos');
         const regularDocs = docs.filter((d: any) => d.doc_type !== '4_photos');
@@ -257,10 +259,12 @@ export async function getFieldAgentTasks(visibleCompanyIds?: string[] | null): P
           job_number: job?.job_number || `#JOB-${index + 1}`,
           customer_id: job?.customer_id || '',
           customer_name: (job?.customer_id ? custMap.get(job.customer_id)?.company_name : null) || '-',
+          sales_executive_name: (job?.customer_id ? custMap.get(job.customer_id)?.created_by_name : null) || undefined,
           field_agent_name: userMap.get(t.field_agent_id) || 'Field Agent',
           status: (t.status as any) || (t.field_agent_id ? 'Assigned' : 'Unassigned'),
-          review_status: t.review_status || 'Review',
+          review_status: t.review_status || (isCompletedTask ? 'Completed' : 'Review'),
           has_issue: isIssue,
+          issue_status: isIssue ? 'Issue' : t.issue_description ? 'Resolved' : 'None',
           issue_type: isIssue ? 'Physical Load Difference' : undefined,
           issue_category: isIssue ? 'Physical Load Difference' : undefined,
           issue_note: t.issue_description || undefined,

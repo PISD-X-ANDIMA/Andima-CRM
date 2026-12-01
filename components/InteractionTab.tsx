@@ -63,6 +63,78 @@ interface ConversationDisplayItem {
   created_at?: string;
 }
 
+interface ScheduledMeetingOption {
+  id: string;
+  meetingDay?: string;
+  scheduleType?: 'one_day' | 'weekly';
+  meetingDate?: string | null;
+  startTime?: string;
+  endTime?: string;
+  effectiveStartDate?: string | null;
+  agenda?: string;
+  status?: 'scheduled' | 'completed' | 'cancelled';
+  isActive?: boolean;
+}
+
+const WEEKDAYS_UTC = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
+
+function ddMmYyyyToIso(value: string): string | null {
+  const match = value.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!match) return null;
+  const dd = Number(match[1]);
+  const mm = Number(match[2]);
+  const yyyy = Number(match[3]);
+  const dt = new Date(Date.UTC(yyyy, mm - 1, dd));
+  if (dt.getUTCFullYear() !== yyyy || dt.getUTCMonth() !== mm - 1 || dt.getUTCDate() !== dd) {
+    return null;
+  }
+  return `${match[3]}-${match[2]}-${match[1]}`;
+}
+
+function isoToDdMmYyyy(iso: string): string {
+  const clean = iso.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return '';
+  const [yyyy, mm, dd] = clean.split('-');
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+function doesMeetingOccurOnIsoDate(meeting: ScheduledMeetingOption, dateIso: string): boolean {
+  if (meeting.isActive === false || meeting.status === 'cancelled') return false;
+  if (meeting.effectiveStartDate && dateIso < meeting.effectiveStartDate.slice(0, 10)) {
+    return false;
+  }
+  if (meeting.scheduleType === 'one_day') {
+    return String(meeting.meetingDate || '').slice(0, 10) === dateIso;
+  }
+  if (meeting.scheduleType === 'weekly') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return false;
+    const [yyyy, mm, dd] = dateIso.split('-').map(Number);
+    const weekday = WEEKDAYS_UTC[new Date(Date.UTC(yyyy, mm - 1, dd)).getUTCDay()];
+    return String(meeting.meetingDay || '').toLowerCase() === weekday;
+  }
+  return false;
+}
+
+function getLatestRecordableMeetingDateIso(meeting: ScheduledMeetingOption, todayIso: string): string | null {
+  if (meeting.isActive === false || meeting.status === 'cancelled') return null;
+  if (meeting.scheduleType === 'one_day') {
+    const d = String(meeting.meetingDate || '').slice(0, 10);
+    if (!d || d > todayIso) return null;
+    if (meeting.effectiveStartDate && d < meeting.effectiveStartDate.slice(0, 10)) return null;
+    return d;
+  }
+  if (meeting.scheduleType === 'weekly') {
+    const [yyyy, mm, dd] = todayIso.split('-').map(Number);
+    const startUtc = Date.UTC(yyyy, mm - 1, dd);
+    for (let offset = 0; offset <= 90; offset++) {
+      const candidate = new Date(startUtc - offset * 86400000).toISOString().slice(0, 10);
+      if (meeting.effectiveStartDate && candidate < meeting.effectiveStartDate.slice(0, 10)) break;
+      if (doesMeetingOccurOnIsoDate(meeting, candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
 function isWhatsAppTxtFile(file: { name?: string; file_name?: string; type?: string; file_type?: string }): boolean {
   const fileName = (file.name || file.file_name || '').trim().toLowerCase();
   const ext = fileName.includes('.') ? fileName.split('.').pop() : '';
@@ -292,6 +364,8 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
   const [recordDate, setRecordDate] = useState('');
   const [createNeedAssistance, setCreateNeedAssistance] = useState<boolean>(false);
   const [isManagerFeedbackModalOpen, setIsManagerFeedbackModalOpen] = useState(false);
+  const [customerMeetings, setCustomerMeetings] = useState<ScheduledMeetingOption[]>([]);
+  const [isLoadingCustomerMeetings, setIsLoadingCustomerMeetings] = useState(false);
 
   // Format date digits with slashes automatically (DD/MM/YYYY)
   const formatWithSlashes = (val: string) => {
@@ -596,6 +670,79 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
   useEffect(() => {
     loadData();
   }, []);
+
+  const matchedCreateCustomer = customerList.find((c) => {
+    const optionStr = `${c.company_name} (${c.customer_code || 'CUST-001'})`;
+    return optionStr === selectedAccount || c.company_name.toLowerCase() === selectedAccount.toLowerCase();
+  });
+
+  // Load scheduled meetings for the selected customer whenever Create Modal is open.
+  useEffect(() => {
+    if (!isCreateModalOpen || !matchedCreateCustomer?.company_list_id) {
+      setCustomerMeetings([]);
+      setIsLoadingCustomerMeetings(false);
+      return;
+    }
+
+    let active = true;
+    setIsLoadingCustomerMeetings(true);
+    fetch(`/api/v1/customers/${matchedCreateCustomer.company_list_id}/meetings`, { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((json) => {
+        if (!active) return;
+        const rows: ScheduledMeetingOption[] = Array.isArray(json?.data)
+          ? json.data.filter((m: ScheduledMeetingOption) => m.isActive !== false && m.status !== 'cancelled')
+          : [];
+        setCustomerMeetings(rows);
+      })
+      .catch(() => {
+        if (active) setCustomerMeetings([]);
+      })
+      .finally(() => {
+        if (active) setIsLoadingCustomerMeetings(false);
+      });
+
+    return () => { active = false; };
+  }, [isCreateModalOpen, matchedCreateCustomer?.company_list_id]);
+
+  // Auto-align date to a valid scheduled meeting when Meeting channel is active and meetings load.
+  useEffect(() => {
+    if (!isCreateModalOpen || channelSelection !== 'Meeting' || isLoadingCustomerMeetings) return;
+
+    const todayIso = todayJakartaIso();
+    const currentIso = ddMmYyyyToIso(recordDate);
+
+    if (linkedMeetingId) {
+      const linked = customerMeetings.find((m) => m.id === linkedMeetingId);
+      if (linked) {
+        if (linked.scheduleType === 'one_day' && linked.meetingDate && linked.meetingDate <= todayIso) {
+          const formatted = isoToDdMmYyyy(linked.meetingDate);
+          if (formatted && formatted !== recordDate) {
+            setRecordDate(formatted);
+            setDateError(null);
+          }
+          return;
+        }
+        if (currentIso && doesMeetingOccurOnIsoDate(linked, currentIso)) {
+          return;
+        }
+      }
+    }
+
+    if (currentIso && customerMeetings.some((m) => doesMeetingOccurOnIsoDate(m, currentIso))) {
+      return;
+    }
+
+    for (const m of customerMeetings) {
+      const latestIso = getLatestRecordableMeetingDateIso(m, todayIso);
+      if (latestIso) {
+        setRecordDate(isoToDdMmYyyy(latestIso));
+        setLinkedMeetingId(m.id);
+        setDateError(null);
+        return;
+      }
+    }
+  }, [isCreateModalOpen, channelSelection, isLoadingCustomerMeetings, customerMeetings, linkedMeetingId, recordDate]);
 
   // Auto-open Detail Modal if URL query param contains open_conv_id or need_assist
   useEffect(() => {
@@ -965,6 +1112,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
     setCreateFormError(null);
     setSummaryError(null);
     setAttachmentError(null);
+    setDateError(null);
     if (accountOptions.length > 0) {
       setSelectedAccount(accountOptions[0]);
     } else {
@@ -973,11 +1121,8 @@ Exported on: ${new Date().toLocaleString('id-ID')}
     setJobNumberInput('');
     setLinkedMeetingId(null);
 
-    const today = new Date();
-    const dd = String(today.getDate()).padStart(2, '0');
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const yyyy = today.getFullYear();
-    setRecordDate(`${dd}/${mm}/${yyyy}`);
+    const todayIso = todayJakartaIso();
+    setRecordDate(isoToDdMmYyyy(todayIso));
 
     setChannelSelection(null);
     setRecordSummary('');
@@ -986,19 +1131,43 @@ Exported on: ${new Date().toLocaleString('id-ID')}
     setIsCreateModalOpen(true);
   };
 
-  // Switch channel with automatic .txt validation when switching to WhatsApp.
+  // Switch channel with automatic .txt validation and meeting schedule alignment.
   const handleChannelSelectionChange = (newChannel: 'WhatsApp' | 'Meeting') => {
     setChannelSelection(newChannel);
     setAttachmentError(null);
+    setCreateFormError(null);
+    setDateError(null);
 
-    if (newChannel === 'WhatsApp' && newUploadedFiles.length > 0) {
-      const invalidFiles = newUploadedFiles.filter((f) => !isWhatsAppTxtFile(f));
-      if (invalidFiles.length > 0) {
-        const validFiles = newUploadedFiles.filter((f) => isWhatsAppTxtFile(f));
-        setNewUploadedFiles(validFiles);
-        setAttachmentError(
-          `Berkas (${invalidFiles.map((i) => i.file_name).join(', ')}) dihapus karena channel WhatsApp hanya menerima file berformat .txt.`
-        );
+    if (newChannel === 'WhatsApp') {
+      setLinkedMeetingId(null);
+      if (newUploadedFiles.length > 0) {
+        const invalidFiles = newUploadedFiles.filter((f) => !isWhatsAppTxtFile(f));
+        if (invalidFiles.length > 0) {
+          const validFiles = newUploadedFiles.filter((f) => isWhatsAppTxtFile(f));
+          setNewUploadedFiles(validFiles);
+          setAttachmentError(
+            `Berkas (${invalidFiles.map((i) => i.file_name).join(', ')}) dihapus karena channel WhatsApp hanya menerima file berformat .txt.`
+          );
+        }
+      }
+      return;
+    }
+
+    if (newChannel === 'Meeting' && !isLoadingCustomerMeetings && customerMeetings.length > 0) {
+      const todayIso = todayJakartaIso();
+      const currentIso = ddMmYyyyToIso(recordDate);
+      const existingMatch = currentIso ? customerMeetings.find((m) => doesMeetingOccurOnIsoDate(m, currentIso)) : null;
+      if (existingMatch) {
+        setLinkedMeetingId(existingMatch.id);
+      } else {
+        for (const m of customerMeetings) {
+          const latestIso = getLatestRecordableMeetingDateIso(m, todayIso);
+          if (latestIso) {
+            setRecordDate(isoToDdMmYyyy(latestIso));
+            setLinkedMeetingId(m.id);
+            break;
+          }
+        }
       }
     }
   };
@@ -1069,12 +1238,20 @@ Exported on: ${new Date().toLocaleString('id-ID')}
     }
 
     if (!hasDate) {
+      setDateError(t('recordConversation.invalidDateError', 'Invalid date. Use DD/MM/YYYY format.'));
       setCreateFormError('Tanggal/Waktu harus diisi.');
       return;
     }
 
+    const formattedDateIso = ddMmYyyyToIso(recordDate);
+    if (!formattedDateIso) {
+      setDateError(t('recordConversation.invalidDateError', 'Invalid date. Use DD/MM/YYYY format.'));
+      setCreateFormError(t('recordConversation.invalidDateError', 'Invalid date. Use DD/MM/YYYY format.'));
+      return;
+    }
+
     if (isFutureRecordDate(recordDate)) {
-      setDateError('Tanggal tidak boleh melewati hari ini.');
+      setDateError(t('recordConversation.futureDateError', 'Date cannot be in the future.'));
       setCreateFormError('Tanggal Record Conversation tidak boleh di masa mendatang.');
       return;
     }
@@ -1136,20 +1313,44 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       return;
     }
 
-    // Convert date string DD/MM/YYYY to YYYY-MM-DD for database
-    let formattedDateForDb = new Date().toISOString().split('T')[0];
-    if (/^\d{2}\/\d{2}\/\d{4}$/.test(recordDate)) {
-      const [dd, mm, yyyy] = recordDate.split('/');
-      formattedDateForDb = `${yyyy}-${mm}-${dd}`;
+    let resolvedMeetingId: string | undefined;
+    if (channelSelection === 'Meeting') {
+      if (isLoadingCustomerMeetings) {
+        setCreateFormError(t('recordConversation.checkingMeetingSchedule', 'Checking Meeting Schedule...'));
+        return;
+      }
+      if (customerMeetings.length === 0) {
+        setCreateFormError(
+          t(
+            'recordConversation.noMeetingScheduledError',
+            'No meeting is scheduled for this customer in Meeting Schedule. Create a meeting schedule first or choose WhatsApp.'
+          )
+        );
+        return;
+      }
+      const matchedMeetingOnDate =
+        customerMeetings.find((m) => m.id === linkedMeetingId && doesMeetingOccurOnIsoDate(m, formattedDateIso)) ||
+        customerMeetings.find((m) => doesMeetingOccurOnIsoDate(m, formattedDateIso));
+      if (!matchedMeetingOnDate) {
+        const msg = t(
+          'recordConversation.noMeetingOnDateError',
+          'No scheduled meeting found on this date in Meeting Schedule for this customer.'
+        );
+        setDateError(msg);
+        setCreateFormError(msg);
+        return;
+      }
+      resolvedMeetingId = matchedMeetingOnDate.id;
     }
 
+    const formattedDateForDb = formattedDateIso;
     const rawJob = jobNumberInput.trim();
 
     setIsSubmittingNew(true);
     try {
       const res = await createApiConversation({
         customer_id: matchedCompany.company_list_id,
-        meeting_id: linkedMeetingId || undefined,
+        meeting_id: channelSelection === 'Meeting' ? resolvedMeetingId : undefined,
         customer_code: matchedCompany.customer_code || undefined,
         job_number: rawJob ? rawJob.replace(/^#/, '') : undefined,
         channel_type: channelSelection,
@@ -1239,6 +1440,54 @@ Exported on: ${new Date().toLocaleString('id-ID')}
     } finally {
       setIsResolvingBackup(false);
     }
+  };
+
+  const todayIso = todayJakartaIso();
+  const currentRecordDateIso = ddMmYyyyToIso(recordDate);
+  const matchedMeetingsOnSelectedDate = currentRecordDateIso
+    ? customerMeetings.filter((m) => doesMeetingOccurOnIsoDate(m, currentRecordDateIso))
+    : [];
+  const recordableMeetingChoices = customerMeetings
+    .map((m) => ({
+      meeting: m,
+      dateIso: getLatestRecordableMeetingDateIso(m, todayIso),
+    }))
+    .filter((item): item is { meeting: ScheduledMeetingOption; dateIso: string } => Boolean(item.dateIso))
+    .sort((a, b) => b.dateIso.localeCompare(a.dateIso));
+  const isMeetingSubmitBlocked =
+    channelSelection === 'Meeting' &&
+    (isLoadingCustomerMeetings || customerMeetings.length === 0 || matchedMeetingsOnSelectedDate.length === 0);
+
+  const validateDateInput = (ddMmYyyyValue: string, activeChannel: 'WhatsApp' | 'Meeting' | null) => {
+    if (!ddMmYyyyValue.trim()) {
+      setDateError(null);
+      return;
+    }
+    if (ddMmYyyyValue.length === 10) {
+      const parsedIso = ddMmYyyyToIso(ddMmYyyyValue);
+      if (!parsedIso) {
+        setDateError(t('recordConversation.invalidDateError', 'Invalid date. Use DD/MM/YYYY format.'));
+        return;
+      }
+      if (parsedIso > todayJakartaIso()) {
+        setDateError(t('recordConversation.futureDateError', 'Date cannot be in the future.'));
+        return;
+      }
+      if (activeChannel === 'Meeting' && !isLoadingCustomerMeetings && customerMeetings.length > 0) {
+        const matched = customerMeetings.find((m) => doesMeetingOccurOnIsoDate(m, parsedIso));
+        if (!matched) {
+          setDateError(
+            t(
+              'recordConversation.noMeetingOnDateError',
+              'No scheduled meeting found on this date in Meeting Schedule for this customer.'
+            )
+          );
+          return;
+        }
+        setLinkedMeetingId(matched.id);
+      }
+    }
+    setDateError(null);
   };
 
   return (
@@ -1980,6 +2229,9 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                             onClick={() => {
                               setSelectedAccount(acc);
                               setIsAccountDropdownOpen(false);
+                              setLinkedMeetingId(null);
+                              setDateError(null);
+                              setCreateFormError(null);
                             }}
                             className={`w-full text-left px-3 py-2 text-xs font-semibold rounded-lg flex items-center justify-between transition-colors cursor-pointer ${selectedAccount === acc ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-700 hover:bg-slate-50'
                               }`}
@@ -2031,11 +2283,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                     onChange={(e) => {
                       const formatted = formatWithSlashes(e.target.value);
                       setRecordDate(formatted);
-                      setDateError(
-                        /^\d{2}\/\d{2}\/\d{4}$/.test(formatted) && isFutureRecordDate(formatted)
-                          ? t('recordConversation.futureDateError', 'Date cannot be in the future.')
-                          : null
-                      );
+                      validateDateInput(formatted, channelSelection);
                     }}
                     placeholder="DD/MM/YYYY"
                     className={`w-full bg-[#f8fafc] border rounded-xl pl-4 pr-10 py-3 text-xs font-semibold text-slate-800 outline-none shadow-2xs transition-colors placeholder:text-slate-400 ${dateError
@@ -2046,17 +2294,14 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                   <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center justify-center w-7 h-7 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer">
                     <input
                       type="date"
-                      max={todayJakartaIso()}
+                      value={currentRecordDateIso || ''}
+                      max={todayIso}
                       onChange={(e) => {
                         const val = e.target.value;
                         if (val) {
-                          const [yyyy, mm, dd] = val.split('-');
-                          setRecordDate(`${dd}/${mm}/${yyyy}`);
-                          setDateError(
-                            val > todayJakartaIso()
-                              ? t('recordConversation.futureDateError', 'Date cannot be in the future.')
-                              : null
-                          );
+                          const formatted = isoToDdMmYyyy(val);
+                          setRecordDate(formatted);
+                          validateDateInput(formatted, channelSelection);
                         }
                       }}
                       className="absolute inset-0 opacity-0 cursor-pointer w-full h-full z-10"
@@ -2067,6 +2312,14 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                 </div>
                 {dateError && (
                   <p className="mt-1.5 text-xs text-red-600 font-semibold">{dateError}</p>
+                )}
+                {!dateError && channelSelection === 'WhatsApp' && (
+                  <p className="mt-1.5 text-[11px] text-slate-500">
+                    {t(
+                      'recordConversation.whatsappDateHint',
+                      "Flexible date: enter or pick the date matching the sales rep's WhatsApp chat."
+                    )}
+                  </p>
                 )}
               </div>
 
@@ -2111,6 +2364,78 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                     </div>
                   </div>
                 </div>
+
+                {channelSelection === 'Meeting' && (
+                  <div className="mt-2.5">
+                    {isLoadingCustomerMeetings ? (
+                      <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[11px] font-medium text-slate-600">
+                        <Loader2 size={14} className="animate-spin text-blue-600 shrink-0" />
+                        <span>{t('recordConversation.checkingMeetingSchedule', 'Checking Meeting Schedule...')}</span>
+                      </div>
+                    ) : customerMeetings.length === 0 ? (
+                      <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[11px] font-semibold text-rose-700 leading-relaxed">
+                        <AlertCircle size={15} className="text-rose-600 shrink-0 mt-0.5" />
+                        <span>
+                          {t(
+                            'recordConversation.noMeetingScheduledError',
+                            'No meeting is scheduled for this customer in Meeting Schedule. Create a meeting schedule first or choose WhatsApp.'
+                          )}
+                        </span>
+                      </div>
+                    ) : recordableMeetingChoices.length === 0 ? (
+                      <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[11px] font-semibold text-amber-800 leading-relaxed">
+                        <AlertCircle size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                        <span>
+                          {t(
+                            'recordConversation.futureMeetingOnlyNotice',
+                            "This customer's scheduled meeting is on a future date and cannot be logged yet."
+                          )}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 space-y-2">
+                        <p className="text-[11px] font-bold text-slate-700">
+                          {t('recordConversation.scheduledMeetingsAvailable', 'Scheduled Meeting dates (click to select):')}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {recordableMeetingChoices.map(({ meeting, dateIso }) => {
+                            const displayDate = isoToDdMmYyyy(dateIso);
+                            const timeRange = meeting.startTime
+                              ? `${meeting.startTime.slice(0, 5)}${meeting.endTime ? `-${meeting.endTime.slice(0, 5)}` : ''}`
+                              : '';
+                            const isSelectedChip = currentRecordDateIso === dateIso && (linkedMeetingId === meeting.id || matchedMeetingsOnSelectedDate.some((m) => m.id === meeting.id));
+                            return (
+                              <button
+                                key={`${meeting.id}-${dateIso}`}
+                                type="button"
+                                onClick={() => {
+                                  setRecordDate(displayDate);
+                                  setLinkedMeetingId(meeting.id);
+                                  setDateError(null);
+                                  setCreateFormError(null);
+                                }}
+                                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${isSelectedChip
+                                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'
+                                }`}
+                              >
+                                {displayDate}{timeRange ? ` · ${timeRange}` : ''}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {currentRecordDateIso && matchedMeetingsOnSelectedDate.length === 0 && !dateError && (
+                          <p className="text-[11px] font-semibold text-rose-600">
+                            {t(
+                              'recordConversation.noMeetingOnDateError',
+                              'No scheduled meeting found on this date in Meeting Schedule for this customer.'
+                            )}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Text Summary * (Lecturer Rules 1 & 2) */}
@@ -2336,8 +2661,8 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                   </button>
                   <button
                     type="submit"
-                    disabled={isSubmittingNew || isUploadingFile}
-                    className="px-6 py-2.5 rounded-xl bg-[#3b6ff5] hover:bg-[#2b5ce5] text-white text-xs font-bold shadow-md transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
+                    disabled={isSubmittingNew || isUploadingFile || isMeetingSubmitBlocked}
+                    className="px-6 py-2.5 rounded-xl bg-[#3b6ff5] hover:bg-[#2b5ce5] text-white text-xs font-bold shadow-md transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
                   >
                     {isSubmittingNew ? <Loader2 size={14} className="animate-spin" /> : null}
                     <span>{t('recordConversation.saveRecordBtn', 'Save Record')}</span>

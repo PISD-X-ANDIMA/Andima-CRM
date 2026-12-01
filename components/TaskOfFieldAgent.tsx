@@ -51,6 +51,7 @@ export interface FieldTaskItem {
   hawb?: string;
   handover_datetime: string;
   handover_location: string;
+  sales_executive_name?: string;
   field_agent_name?: string;
   status: TaskStatus;
   review_status?: 'Review' | 'Completed' | 'Archived';
@@ -637,9 +638,20 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
   const [t1PageSize, setT1PageSize] = useState(10);
   const [t2Page, setT2Page] = useState(1);
 
-  // Active User session & role
-  const activeUserName = currentUser?.name || 'Adelia';
-  const activeUserInitial = activeUserName.trim().charAt(0).toUpperCase() || 'A';
+  // Active User session & role (synced from localStorage and /api/v1/auth/me)
+  const [activeUserName, setActiveUserName] = useState<string>(() => {
+    if (currentUser?.name && currentUser.name.trim()) return currentUser.name.trim();
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem('andima_user');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (parsed?.name && String(parsed.name).trim()) return String(parsed.name).trim();
+        }
+      } catch (error) { console.error(error); }
+    }
+    return 'Sales Executive';
+  });
 
   const [activeUserRole, setActiveUserRole] = useState<string>(() => {
     if (currentUser?.role && currentUser.role.trim()) return currentUser.role.trim();
@@ -654,6 +666,38 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
     }
     return 'Sales Executive';
   });
+
+  useEffect(() => {
+    let active = true;
+    if (currentUser?.name && currentUser.name.trim()) {
+      setActiveUserName(currentUser.name.trim());
+    }
+    if (currentUser?.role && currentUser.role.trim()) {
+      setActiveUserRole(currentUser.role.trim());
+      return () => { active = false; };
+    }
+
+    fetch('/api/v1/auth/me', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((json) => {
+        if (!active || !json?.success || !json.data) return;
+        const serverName = String(json.data.name || '').trim();
+        const rawRole = String(json.data.role || '').trim();
+        const mappedRole =
+          rawRole === 'manager_customer_success'
+            ? 'Manager of Customer Success'
+            : rawRole === 'field_agent'
+              ? 'Field Agent'
+              : 'Sales Executive';
+        if (serverName) setActiveUserName(serverName);
+        setActiveUserRole(mappedRole);
+      })
+      .catch(() => {});
+
+    return () => { active = false; };
+  }, [currentUser]);
+
+  const activeUserInitial = activeUserName.trim().charAt(0).toUpperCase() || 'S';
 
   const isManager = activeUserRole.toLowerCase().includes('manager') ||
                     activeUserRole.toLowerCase().includes('manajemen') ||
@@ -688,6 +732,12 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
 
   const handleReviewAction = async (action: 'approve' | 'request' | 'archive') => {
     if (!resultModalTask || reviewSaving) return;
+    const isAlreadyCompleted =
+      !resultModalTask.has_issue &&
+      resultModalTask.issue_status !== 'Issue' &&
+      (resultModalTask.review_status === 'Completed' || resultModalTask.status === 'Completed');
+    if (action === 'approve' && isAlreadyCompleted) return;
+
     let notes: string | undefined;
     if (action === 'request') {
       const input = window.prompt('Catatan kekurangan dokumentasi untuk field agent:');
@@ -703,7 +753,33 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) throw new Error(json?.error || 'Failed to update review status.');
-      // shortcut: full reload keeps the existing fetch logic; upgrade to refetch when state grows.
+
+      const targetId = resultModalTask.id;
+      if (action === 'approve') {
+        setTasks((prev) =>
+          prev.map((item) =>
+            item.id === targetId
+              ? {
+                  ...item,
+                  status: 'Completed',
+                  review_status: 'Completed',
+                  has_issue: false,
+                  issue_status: item.issue_note ? 'Resolved' : 'None',
+                }
+              : item
+          )
+        );
+        setResultModalTask(null);
+        showToast(t('taskFieldAgent.approveSuccess', 'Task approved and marked as Completed.'));
+        fetch('/api/record-conversation/tasks', { cache: 'no-store' })
+          .then((r) => r.json())
+          .then((fresh) => {
+            if (Array.isArray(fresh?.data)) setTasks(fresh.data);
+          })
+          .catch(() => {});
+        return;
+      }
+
       window.location.reload();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to update review status.');
@@ -2033,7 +2109,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
               <div className="pl-3 border-l-2 border-blue-500 space-y-2 relative ml-1">
                 <div className="absolute -left-[5px] top-1.5 w-2 h-2 rounded-full bg-blue-500" />
                 <div className="flex items-center gap-2 text-xs flex-wrap">
-                  <span className="font-bold text-slate-900">{notesModalTask.notes_author || activeUserName || 'Adelia'}</span>
+                  <span className="font-bold text-slate-900">{notesModalTask.notes_author || activeUserName || 'Sales Executive'}</span>
                   <span className="bg-slate-100 text-slate-600 text-[10px] font-semibold px-2 py-0.5 rounded">
                     {notesModalTask.notes_role || 'Sales Executive'}
                   </span>
@@ -2739,7 +2815,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 {issueModalTask.notes && (
                   <div className="relative pl-4 border-l-2 border-blue-500 space-y-1.5 py-0.5">
                     <div className="flex items-center gap-2 text-xs">
-                      <span className="font-bold text-slate-900">{issueModalTask.notes_author || activeUserName || 'Adelia'}</span>
+                      <span className="font-bold text-slate-900">{issueModalTask.notes_author || activeUserName || 'Sales Executive'}</span>
                       <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-600 text-[10px] font-semibold">
                         {issueModalTask.notes_role || 'Sales Executive'}
                       </span>
@@ -2890,7 +2966,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                       {t('taskFieldAgent.salesExecLabel', 'Sales Executive')}
                     </span>
                     <span className="text-xs font-bold text-slate-900 block mt-0.5">
-                      Adelia (HQ)
+                      {activeUserName || resultModalTask.sales_executive_name || 'Sales Executive'}
                     </span>
                   </div>
                   <div className="col-span-2 grid grid-cols-3 gap-x-6 gap-y-2 pt-3 border-t border-slate-100">
@@ -3293,16 +3369,25 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 <Download size={14} />
                 {t('taskFieldAgent.exportPdfBtn', 'Export PDF')}
               </button>
-              {resultModalTask.review_status !== 'Archived' && (
-                <button
-                  type="button"
-                  disabled={reviewSaving}
-                  onClick={() => handleReviewAction('approve')}
-                  className="flex-1 py-2.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer text-center"
-                >
-                  {t('taskFieldAgent.approveBtn', 'Approve')}
-                </button>
-              )}
+              {(() => {
+                const isAlreadyCompleted =
+                  !resultModalTask.has_issue &&
+                  resultModalTask.issue_status !== 'Issue' &&
+                  (resultModalTask.review_status === 'Completed' || resultModalTask.status === 'Completed');
+                if (resultModalTask.review_status === 'Archived') return null;
+                return (
+                  <button
+                    type="button"
+                    disabled={reviewSaving || isAlreadyCompleted}
+                    onClick={() => handleReviewAction('approve')}
+                    className="flex-1 py-2.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-bold transition-colors cursor-pointer text-center"
+                  >
+                    {isAlreadyCompleted
+                      ? t('taskFieldAgent.approvedBtn', 'Approved')
+                      : t('taskFieldAgent.approveBtn', 'Approve')}
+                  </button>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -3348,7 +3433,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                   <div>
                     <span className="text-[10px] text-slate-400 font-medium block">Sales Executive:</span>
                     <span className="text-xs font-bold text-slate-800 block mt-0.5">
-                      {activeUserName || 'Adelia'} <span className="text-slate-400 font-normal text-[11px]">(Logged-In User)</span>
+                      {activeUserName || 'Sales Executive'} <span className="text-slate-400 font-normal text-[11px]">(Logged-In User)</span>
                     </span>
                   </div>
                 </div>
@@ -3714,7 +3799,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                   <div>
                     <span className="text-[10px] text-slate-400 font-medium block">Reporter:</span>
                     <span className="text-xs font-bold text-slate-800 block mt-0.5">
-                      {activeUserName || 'Adelia'} <span className="text-slate-500 font-normal text-[11px]">(Sales Executive)</span>
+                      {activeUserName || 'Sales Executive'} <span className="text-slate-500 font-normal text-[11px]">(Sales Executive)</span>
                     </span>
                   </div>
                   <div>
@@ -3748,7 +3833,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                         <span className="text-[10px] text-slate-400 font-mono">06 Oct 2026 • 14:35 WIB</span>
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        By: <strong className="text-slate-700 font-semibold">{activeUserName || 'Adelia'}</strong> (Sales Executive)
+                        By: <strong className="text-slate-700 font-semibold">{activeUserName || 'Sales Executive'}</strong> (Sales Executive)
                       </p>
                       <div className="p-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-700 mt-1.5 leading-relaxed">
                         <p>
@@ -3804,7 +3889,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                         <span className="text-[10px] text-slate-400 font-mono">06 Oct 2026 • 09:00 WIB</span>
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        By: <strong className="text-slate-700 font-semibold">{activeUserName || 'Adelia'}</strong> (Sales Executive)
+                        By: <strong className="text-slate-700 font-semibold">{activeUserName || 'Sales Executive'}</strong> (Sales Executive)
                       </p>
                       <div className="p-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-700 mt-1.5">
                         Assigned to: <strong className="text-slate-900">{timelineModalTask.field_agent_name || 'Andi Pratama'}</strong> <span className="text-slate-500 font-mono text-[11px]">(FA-1092 — HRMS)</span>
@@ -3821,7 +3906,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                         <span className="text-[10px] text-slate-400 font-mono">06 Oct 2026 • 08:30 WIB</span>
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        By: <strong className="text-slate-700 font-semibold">{activeUserName || 'Adelia'}</strong> (Sales Executive)
+                        By: <strong className="text-slate-700 font-semibold">{activeUserName || 'Sales Executive'}</strong> (Sales Executive)
                       </p>
                       <div className="p-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-700 mt-1.5 flex items-center gap-1.5">
                         <Tag size={12} className="text-slate-400" />
