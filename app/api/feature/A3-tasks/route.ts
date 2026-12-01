@@ -6,7 +6,6 @@ import {
   requireA3User,
   requireA3FieldAgent,
 } from "@/lib/a3";
-import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
@@ -194,33 +193,6 @@ async function loadJobTaskBundles(db: any, jobs: any[], tasks: TaskRow[]) {
   });
 }
 
-/** Field agent hanya boleh mengakses job milik sales supervisor-nya (a3_field_agent_sales). */
-async function getSupervisorIdForAgent(agentId: string): Promise<string | null> {
-  const row = await prisma.a3_field_agent_sales.findUnique({
-    where: { field_agent_id: agentId },
-    select: { sales_id: true },
-  });
-  return row?.sales_id ?? null;
-}
-
-async function assertJobBelongsToSupervisor(db: any, agentId: string, job: any): Promise<void> {
-  const supervisorId = await getSupervisorIdForAgent(agentId);
-  if (!supervisorId) {
-    throw new A3HttpError(403, "Akun field agent belum punya sales supervisor.");
-  }
-  if (!job?.customer_id) {
-    throw new A3HttpError(403, "Job tidak memiliki customer.");
-  }
-  const { data: customer } = await db
-    .from("a1_customers")
-    .select("created_by")
-    .eq("id", job.customer_id)
-    .maybeSingle();
-  if (!customer || customer.created_by !== supervisorId) {
-    throw new A3HttpError(403, "Job ini bukan milik sales supervisor Anda.");
-  }
-}
-
 async function findTaskByJobNumber(db: any, jobNumber: string): Promise<TaskRow | null> {  const { data: job } = await db
     .from("corp_jobs")
     .select("id")
@@ -264,7 +236,6 @@ export async function GET(request: NextRequest) {
         if (!corpJob) {
           throw new A3HttpError(404, "Task not found.");
         }
-        await assertJobBelongsToSupervisor(db, agentId, corpJob);
         const bundles = await loadJobTaskBundles(db, [corpJob], []);
         const { job, handover, docs, agentName } = bundles[0];
         return NextResponse.json({
@@ -277,14 +248,6 @@ export async function GET(request: NextRequest) {
             history: [],
           },
         });
-      }
-      {
-        const { data: taskJob } = await db
-          .from("corp_jobs")
-          .select("id, customer_id")
-          .eq("id", task.job_id)
-          .maybeSingle();
-        await assertJobBelongsToSupervisor(db, agentId, taskJob);
       }
       const { job, handover, docs, agentName } = await loadTaskBundle(db, task);
       const { data: taskNotes } = await db
@@ -365,21 +328,7 @@ export async function GET(request: NextRequest) {
     if (jobsError) throw jobsError;
     if (tasksError) throw tasksError;
 
-    // Field agent hanya melihat job dari company milik sales supervisor-nya.
-    const supervisorId = await getSupervisorIdForAgent(agentId);
-    if (!supervisorId) {
-      return NextResponse.json({ success: true, data: [] });
-    }
-    const { data: scopedCustomers } = await db
-      .from("a1_customers")
-      .select("id")
-      .eq("created_by", supervisorId);
-    const allowedCustomerIds = new Set(
-      (scopedCustomers || []).map((c: any) => String(c.id)),
-    );
-    const jobRows = ((jobsData || []) as any[]).filter((j) =>
-      allowedCustomerIds.has(String(j.customer_id)),
-    );
+    const jobRows = (jobsData || []) as any[];
     const taskRows = (tasksData || []) as TaskRow[];
     const taskIds = taskRows.map((t) => t.id).filter(Boolean);
     const [{ data: noteRows }, bundles] = await Promise.all([
@@ -434,11 +383,10 @@ export async function PATCH(request: NextRequest) {
     if (action === "CLAIM") {
       const { data: corpJob } = await db
         .from("corp_jobs")
-        .select("id, job_number, customer_id")
+        .select("id, job_number")
         .eq("job_number", jobNumber)
         .maybeSingle();
       if (!corpJob) throw new A3HttpError(404, "Job not found.");
-      await assertJobBelongsToSupervisor(db, agentId, corpJob);
 
       const { data: existingTasks } = await db
         .from("a3_tasks")
@@ -544,14 +492,6 @@ export async function PATCH(request: NextRequest) {
     if (!task) throw new A3HttpError(404, "Task not found.");
     if (task.field_agent_id && task.field_agent_id !== agentId) {
       throw new A3HttpError(403, "This task belongs to another field agent.");
-    }
-    {
-      const { data: taskJob } = await db
-        .from("corp_jobs")
-        .select("id, customer_id")
-        .eq("id", task.job_id)
-        .maybeSingle();
-      await assertJobBelongsToSupervisor(db, agentId, taskJob);
     }
 
     const rawStatus = String(body.status || "").trim().toUpperCase();

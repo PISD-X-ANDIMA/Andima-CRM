@@ -60,16 +60,6 @@ model a2_field_task_notes {
   @@index([task_id], map: "idx_a2_notes_task")
 }
 
-/// A3: Satu field agent punya tepat satu sales supervisor. Satu sales bisa punya banyak agent.
-/// Referensi field_agent_id dan sales_id -> b2_register.id bersifat logis (tanpa FK).
-model a3_field_agent_sales {
-  field_agent_id String   @id @db.Uuid
-  sales_id       String   @db.Uuid
-  created_at     DateTime @default(now()) @db.Timestamptz(6)
-
-  @@index([sales_id], map: "idx_a3_fa_sales_sales")
-}
-
 /// A1: Master data perusahaan / customer (disimpan di Neon).
 model a1_customers {
   id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
