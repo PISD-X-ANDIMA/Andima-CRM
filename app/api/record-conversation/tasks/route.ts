@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getFieldAgentTasks, saveFieldTaskNote } from '@/backend/record_conversation/worksheetService';
 import { getCompanyScope } from '@/lib/services/access-scope';
 import { createAdminSupabaseClient, createServerSupabaseClient } from '@/lib/supabase/server';
-import { getA3WriteClient } from '@/lib/a3';
+import { getA3WriteClient, getFieldAgentIdsForSales } from '@/lib/a3';
+import { getCurrentUserScope } from '@/lib/auth/roles';
 import { prisma } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
@@ -32,7 +33,22 @@ export async function GET() {
       serverSupabase ||
       undefined;
     // Managers see every task; a sales executive only sees their own companies.
-    const tasks = await getFieldAgentTasks(scope.isManager ? null : scope.companyIds, dbClient);
+    let tasks = await getFieldAgentTasks(scope.isManager ? null : scope.companyIds, dbClient);
+    if (!scope.isManager) {
+      // Sales juga dibatasi ke task milik field agent di bawahnya (a3_field_agent_sales).
+      const userSupabase = await createServerSupabaseClient();
+      const userScope = userSupabase ? await getCurrentUserScope(userSupabase) : null;
+      if (userScope?.role === 'sales_executive') {
+        const { ids, available } = await getFieldAgentIdsForSales(dbClient, userScope.user.id);
+        if (available) {
+          const allowedAgentIds = new Set(ids);
+          // Task tanpa agen tetap tampil agar sales masih bisa menugaskan.
+          tasks = (tasks ?? []).filter(
+            (task: any) => !task.field_agent_id || allowedAgentIds.has(task.field_agent_id)
+          );
+        }
+      }
+    }
     const response = NextResponse.json({ success: true, data: tasks ?? [] });
     response.headers.set('Cache-Control', 'private, no-cache, must-revalidate');
     return response;

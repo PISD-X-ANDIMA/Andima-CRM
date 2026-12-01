@@ -71,6 +71,46 @@ export function requireText(value: unknown, field: string, maxLength = 500) {
   return value.trim();
 }
 
+/**
+ * Sales supervisor untuk satu field agent (tabel a3_field_agent_sales di Supabase).
+ * Satu agent hanya punya satu supervisor; agent cadangan ditambahkan sebagai baris baru.
+ */
+export async function getSalesSupervisorId(
+  dbClient: any,
+  agentId: string,
+): Promise<{ value: string | null; available: boolean }> {
+  const { data, error } = await dbClient
+    .from("a3_field_agent_sales")
+    .select("sales_id")
+    .eq("field_agent_id", agentId)
+    .maybeSingle();
+  if (error) {
+    // Tabel mapping belum siap (mis. schema cache PostgREST). Jangan kosongkan data.
+    console.warn("[a3] mapping field agent tidak terbaca:", error.message);
+    return { value: null, available: false };
+  }
+  return { value: data?.sales_id ? String(data.sales_id) : null, available: true };
+}
+
+/** Semua field agent (termasuk cadangan) yang berada di bawah satu sales. */
+export async function getFieldAgentIdsForSales(
+  dbClient: any,
+  salesId: string,
+): Promise<{ ids: string[]; available: boolean }> {
+  const { data, error } = await dbClient
+    .from("a3_field_agent_sales")
+    .select("field_agent_id")
+    .eq("sales_id", salesId);
+  if (error) {
+    console.warn("[a3] mapping field agent tidak terbaca:", error.message);
+    return { ids: [], available: false };
+  }
+  return {
+    ids: ((data || []) as Array<{ field_agent_id: string }>).map((row) => String(row.field_agent_id)),
+    available: true,
+  };
+}
+
 export async function writeHistory(input: {
   jobNumber: string;
   activity: string;
