@@ -233,7 +233,7 @@ export default function CompanyListPage() {
 
           {/* Search & Export Bar */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
-            <label className="relative block w-full sm:max-w-[425px]">
+            <label className="relative block w-full flex-1">
               <Search className="absolute left-4 sm:left-5 top-1/2 h-4 w-4 sm:h-5 sm:w-5 -translate-y-1/2 text-slate-400" />
               <input
                 type="search"

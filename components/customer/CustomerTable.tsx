@@ -104,7 +104,6 @@ export function CustomerTable({
                       t("dashboard.pic", "PIC"),
                       t("dashboard.picNumber", "PIC Number"),
                       t("common.meetingSchedule", "Meeting Schedule"),
-                      t("dashboard.tasks", "Task"),
                       t("common.details", "Details"),
                     ]
                   : [
@@ -313,7 +312,9 @@ export function CustomerTable({
               <th className="w-[12%] px-4 py-4 text-sm font-semibold">{t("dashboard.pic", "PIC")}</th>
               <th className="w-[12%] px-4 py-4 text-sm font-semibold">{t("dashboard.picNumber", "PIC Number")}</th>
               <th className="w-[13%] px-3 py-4 text-sm font-semibold leading-tight">{t("common.meetingSchedule", "Meeting Schedule")}</th>
-              <th className="w-[7%] px-2 py-4 text-center text-sm font-semibold">{isManager ? t("dashboard.tasks", "Task") : t("common.viewTask", "View Task")}</th>
+              {!isManager && (
+                <th className="w-[7%] px-2 py-4 text-center text-sm font-semibold">{t("common.viewTask", "View Task")}</th>
+              )}
               <th className="w-[7%] px-2 py-4 text-center text-sm font-semibold">{isManager ? t("common.details", "Details") : t("common.action", "Action")}</th>
             </tr>
           </thead>
@@ -370,17 +371,9 @@ export function CustomerTable({
                     )}
                   </td>
 
-                  {/* Task column */}
-                  <td className="px-2 py-3.5 text-center">
-                    {isManager ? (
-                      <button
-                        type="button"
-                        onClick={() => onViewTasks(customer)}
-                        className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 shadow-2xs hover:bg-slate-50 hover:text-blue-600 cursor-pointer"
-                      >
-                        {t("dashboard.tasks", "Tasks")}
-                      </button>
-                    ) : (
+                  {/* Task column (Sales Executive only) */}
+                  {!isManager && (
+                    <td className="px-2 py-3.5 text-center">
                       <button
                         type="button"
                         onClick={() => onViewTasks(customer)}
@@ -390,8 +383,8 @@ export function CustomerTable({
                       >
                         <ClipboardList className="h-4 w-4" />
                       </button>
-                    )}
-                  </td>
+                    </td>
+                  )}
 
                   {/* Details / Action column */}
                   <td className="px-2 py-3.5 text-center">

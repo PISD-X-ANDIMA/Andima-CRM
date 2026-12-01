@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 
 interface FigmaPaginationProps {
@@ -14,6 +14,8 @@ interface FigmaPaginationProps {
   className?: string;
 }
 
+type PageToken = number | "ellipsis-left" | "ellipsis-right";
+
 export function FigmaPagination({
   total,
   page,
@@ -25,7 +27,10 @@ export function FigmaPagination({
 }: FigmaPaginationProps) {
   const { t } = useLanguage();
   const [isPerPageOpen, setIsPerPageOpen] = useState(false);
+  const [activeEllipsis, setActiveEllipsis] = useState<"ellipsis-left" | "ellipsis-right" | null>(null);
+  const [jumpInput, setJumpInput] = useState("");
   const perPageRef = useRef<HTMLDivElement | null>(null);
+  const jumpInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!isPerPageOpen) return;
@@ -45,21 +50,42 @@ export function FigmaPagination({
     };
   }, [isPerPageOpen]);
 
+  useEffect(() => {
+    if (activeEllipsis) {
+      jumpInputRef.current?.focus();
+    }
+  }, [activeEllipsis]);
+
   const totalPages = Math.max(1, Math.ceil(total / perPage));
   const from = total === 0 ? 0 : (page - 1) * perPage + 1;
   const to = Math.min(page * perPage, total);
   const label = itemLabel || t("common.customers", "customers");
 
-  // Determine pages to display (up to 7 visible pages or sliding window)
-  const getVisiblePages = () => {
+  const getVisibleTokens = (): PageToken[] => {
     if (totalPages <= 7) {
       return Array.from({ length: totalPages }, (_, i) => i + 1);
     }
-    const start = Math.max(1, Math.min(page - 3, totalPages - 6));
-    return Array.from({ length: 7 }, (_, i) => start + i);
+    if (page <= 4) {
+      return [1, 2, 3, 4, 5, "ellipsis-right", totalPages];
+    }
+    if (page >= totalPages - 3) {
+      return [1, "ellipsis-left", totalPages - 4, totalPages - 3, totalPages - 2, totalPages - 1, totalPages];
+    }
+    return [1, "ellipsis-left", page - 1, page, page + 1, "ellipsis-right", totalPages];
   };
 
-  const pages = getVisiblePages();
+  const handleJumpSubmit = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const parsed = Number.parseInt(jumpInput.trim(), 10);
+    if (!Number.isNaN(parsed)) {
+      const target = Math.min(Math.max(1, parsed), totalPages);
+      onPageChange(target);
+    }
+    setActiveEllipsis(null);
+    setJumpInput("");
+  };
+
+  const tokens = getVisibleTokens();
 
   return (
     <div
@@ -132,7 +158,7 @@ export function FigmaPagination({
         )}
       </div>
 
-      {/* Right: Page navigation capsule (Group212.png) */}
+      {/* Right: Page navigation capsule with ellipsis & jump input */}
       <nav
         className="flex max-w-full overflow-x-auto items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs"
         aria-label="Page navigation"
@@ -147,13 +173,66 @@ export function FigmaPagination({
           <ChevronLeft className="h-4 w-4" />
         </button>
 
-        {pages.map((p) => {
-          const isActive = p === page;
+        {tokens.map((token) => {
+          if (token === "ellipsis-left" || token === "ellipsis-right") {
+            if (activeEllipsis === token) {
+              return (
+                <form
+                  key={token}
+                  onSubmit={handleJumpSubmit}
+                  className="inline-flex items-center gap-1 px-1"
+                >
+                  <input
+                    ref={jumpInputRef}
+                    type="number"
+                    min={1}
+                    max={totalPages}
+                    value={jumpInput}
+                    onChange={(e) => setJumpInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        setActiveEllipsis(null);
+                        setJumpInput("");
+                      }
+                    }}
+                    placeholder={`1–${totalPages}`}
+                    title={`Type a page number (1–${totalPages})`}
+                    aria-label={`Type a page number (1–${totalPages})`}
+                    className="h-6 w-12 rounded-md border border-blue-400 bg-white px-1.5 text-center text-[11px] font-medium text-slate-800 outline-none focus:ring-1 focus:ring-blue-500"
+                  />
+                  <button
+                    type="submit"
+                    aria-label="Go to page"
+                    className="grid size-6 place-items-center rounded-full bg-[#1565d8] text-white hover:bg-blue-700 transition-colors cursor-pointer"
+                  >
+                    <ArrowRight className="h-3 w-3" />
+                  </button>
+                </form>
+              );
+            }
+            return (
+              <button
+                key={token}
+                type="button"
+                onClick={() => {
+                  setActiveEllipsis(token);
+                  setJumpInput("");
+                }}
+                title={`Type a page number (1–${totalPages})`}
+                aria-label={`Jump to page (1–${totalPages})`}
+                className="grid size-6 place-items-center rounded-full text-[12px] font-medium text-slate-500 hover:bg-slate-100 hover:text-[#1565d8] transition-colors cursor-pointer"
+              >
+                …
+              </button>
+            );
+          }
+
+          const isActive = token === page;
           return (
             <button
-              key={p}
+              key={token}
               type="button"
-              onClick={() => onPageChange(p)}
+              onClick={() => onPageChange(token)}
               aria-current={isActive ? "page" : undefined}
               className={`grid size-6 place-items-center rounded-full text-[12px] transition-all cursor-pointer ${
                 isActive
@@ -161,7 +240,7 @@ export function FigmaPagination({
                   : "text-slate-600 hover:text-[#1565d8] hover:bg-slate-50 font-medium"
               }`}
             >
-              {p}
+              {token}
             </button>
           );
         })}

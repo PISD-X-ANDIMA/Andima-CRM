@@ -641,17 +641,6 @@ export default function MeetingSchedulePage() {
         </div>
       )}
 
-      {/* Manager Scoping Banner */}
-      {isManager && <ManagerGlobalFilterBar />}
-      {isManager && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-xs font-medium text-amber-900 leading-relaxed shadow-2xs">
-          {t(
-            "meetingSchedule.managerBanner",
-            "Manager sees meetings of the selected Sales Executive plus his or her own. Add, edit, delete, and status change are only for the Manager's own meetings. A time slot is blocked only by the Manager's own meetings."
-          )}
-        </div>
-      )}
-
       {/* Header with Title and Create Meeting Button */}
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
         <div>
@@ -674,6 +663,17 @@ export default function MeetingSchedulePage() {
           <span>{t("meetingSchedule.createMeeting", "Create Meeting")}</span>
         </button>
       </header>
+
+      {/* Manager Scoping Banner */}
+      {isManager && <ManagerGlobalFilterBar />}
+      {isManager && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-xs font-medium text-amber-900 leading-relaxed shadow-2xs">
+          {t(
+            "meetingSchedule.managerBanner",
+            "Manager sees meetings of the selected Sales Executive plus his or her own. Add, edit, delete, and status change are only for the Manager's own meetings. A time slot is blocked only by the Manager's own meetings."
+          )}
+        </div>
+      )}
 
       {/* Calendar Controls Bar: Today, Navigation, Date Range, and View Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">

@@ -169,7 +169,7 @@ export const en = {
   },
   // Meeting Schedule
   meetingSchedule: {
-    title: "Meeting Calendar",
+    title: "Meeting Schedule",
     subtitle: "Manage and view scheduled meetings with customers.",
     createMeeting: "Create Meeting",
     editMeeting: "Edit Meeting",

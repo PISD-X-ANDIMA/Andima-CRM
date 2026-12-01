@@ -171,7 +171,7 @@ export const id: TranslationType = {
   },
   // Meeting Schedule
   meetingSchedule: {
-    title: "Kalender Pertemuan",
+    title: "Meeting Schedule",
     subtitle: "Kelola dan lihat jadwal meeting dengan customer.",
     createMeeting: "Buat Pertemuan",
     editMeeting: "Ubah Pertemuan",
@@ -257,7 +257,7 @@ export const id: TranslationType = {
     conversationSubtitle: "Catatan percakapan dari Sales Executive terpilih. Khusus mode baca untuk Manajer.",
     allChannels: "Semua Saluran",
     allRecords: "Semua Catatan",
-    needBackup: "Butuh Bantuan",
+    needBackup: "Need Assistance",
     onProgress: "Sedang Diproses",
     reviewed: "Telah Ditinjau",
     normal: "Normal",
