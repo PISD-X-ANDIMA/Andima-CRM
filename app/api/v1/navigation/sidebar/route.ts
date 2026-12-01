@@ -83,7 +83,7 @@ export async function GET(_request: NextRequest) {
       isFieldAgent,
       name: userScope.name,
       // Flat fields consumed by components/dashboard/Sidebar.tsx
-      menuLabel: isFieldAgent ? "Field Agent" : "CRM",
+      menuLabel: "CRM",
       sectionHref,
       submenuItems: submenus.map((item) => ({ name: item.label, href: item.href })),
       menu: [

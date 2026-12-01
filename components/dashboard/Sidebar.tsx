@@ -87,7 +87,7 @@ export function Sidebar({ onHide }: { onHide?: () => void } = {}) {
 
   const [crmOpen, setCrmOpen] = useState(true);
   const [isManagerRole, setIsManagerRole] = useState(() => initialRole === "manager");
-  const [menuLabel, setMenuLabel] = useState(() => (initialRole === "field_agent" ? "Field Agent" : "CRM"));
+  const [menuLabel, setMenuLabel] = useState("CRM");
   const [roleTitle, setRoleTitle] = useState(() =>
     initialRole === "field_agent"
       ? "Field Agent"
@@ -104,10 +104,12 @@ export function Sidebar({ onHide }: { onHide?: () => void } = {}) {
   );
 
   const getMenuTitle = (href: string, fallbackName: string) => {
+    if (href.includes("field-agent?tab=dashboard")) {
+      return lang === "ID" ? "Dasbor Field Agent" : "Field Agent Dashboard";
+    }
     if (
       href.includes("/sales-executive") ||
-      href.includes("/manager-customer-success") ||
-      href.includes("field-agent?tab=dashboard")
+      href.includes("/manager-customer-success")
     ) {
       return t("nav.dashboard", "Dashboard");
     }
@@ -120,10 +122,15 @@ export function Sidebar({ onHide }: { onHide?: () => void } = {}) {
         ? t("nav.manageAccounts", "Manage Accounts")
         : t("nav.fieldAgentManagement", "Manage Field Agent Accounts");
     }
-    if (href.includes("tab=tasks")) return t("nav.myTasks", "My Tasks");
-    if (href.includes("tab=history")) return t("nav.history", "History");
+    if (href.includes("tab=tasks")) return lang === "ID" ? "Tugas Saya" : "My Tasks";
+    if (href.includes("tab=history")) return lang === "ID" ? "Laporan Lapangan" : "Field Reports";
     return fallbackName;
   };
+
+  const isFieldAgentRole =
+    roleTitle.includes("Field Agent") ||
+    pathname === "/dashboard/field-agent" ||
+    pathname.startsWith("/dashboard/field-agent/");
 
   const currentRoleTitle = useMemo(() => {
     if (isManagerRole || roleTitle.includes("Manager")) return t("nav.managerCustomerSuccess", "Manager of Customer Success");
@@ -218,9 +225,11 @@ export function Sidebar({ onHide }: { onHide?: () => void } = {}) {
           {crmOpen && (
             <div className="mt-2.5">
               {/* Active Role Subheading (non-clickable) */}
-              <div className="flex h-[40px] w-full items-center rounded-[8px] !bg-[#b0c6d4] px-3 text-[14px] font-medium !text-[#45556c] select-none">
-                <span className="truncate">{currentRoleTitle}</span>
-              </div>
+              {!isFieldAgentRole && (
+                <div className="flex h-[40px] w-full items-center rounded-[8px] !bg-[#b0c6d4] px-3 text-[14px] font-medium !text-[#45556c] select-none">
+                  <span className="truncate">{currentRoleTitle}</span>
+                </div>
+              )}
 
               {/* Submodule Tree */}
               <div className="ml-4 mt-2 border-l border-white/20 pl-2.5 space-y-1">
