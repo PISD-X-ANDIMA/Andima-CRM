@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
-import { PageHeaderSkeleton, Skeleton, TableSkeleton } from "@/components/ui/Skeleton";
+import { PageHeaderSkeleton, Skeleton, TableHeaderSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 
 interface SalesExecItem {
@@ -93,6 +93,7 @@ export function ManagerCustomerSuccessDashboard() {
             <Skeleton className="mb-4 h-5 w-40" />
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
+                <TableHeaderSkeleton columns={5} />
                 <tbody className="divide-y divide-slate-100">
                   <TableSkeleton rows={4} columns={5} />
                 </tbody>

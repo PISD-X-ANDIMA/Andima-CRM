@@ -20,6 +20,41 @@ export function PageHeaderSkeleton({
   );
 }
 
+/** Skeleton untuk baris <thead> tabel saat memuat. */
+export function TableHeaderSkeleton({ columns = 5 }: { columns?: number }) {
+  return (
+    <thead className="border-b border-slate-200/80 bg-[#F5F7FF]" aria-hidden="true">
+      <tr>
+        {Array.from({ length: columns }).map((_, col) => (
+          <th key={col} className="px-5 py-4">
+            <div
+              className="h-3.5 animate-pulse rounded bg-slate-200/80"
+              style={{ width: `${WIDTHS[col % WIDTHS.length]}%`, animationDelay: `${col * 40}ms` }}
+            />
+          </th>
+        ))}
+      </tr>
+    </thead>
+  );
+}
+
+/** Skeleton untuk bar pagination di bawah tabel saat memuat. */
+export function PaginationSkeleton() {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 pt-2" aria-hidden="true">
+      <div className="flex items-center gap-3">
+        <Skeleton className="h-4 w-44" />
+        <Skeleton className="h-8 w-24 rounded-lg" />
+      </div>
+      <div className="flex items-center gap-1.5">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <Skeleton key={i} className="h-8 w-8 rounded-full" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Isi <tbody> saat tabel memuat. */
 export function TableSkeleton({ rows = 5, columns = 5 }: { rows?: number; columns?: number }) {
   return (

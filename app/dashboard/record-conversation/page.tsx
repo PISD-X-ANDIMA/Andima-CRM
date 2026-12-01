@@ -19,7 +19,7 @@ import {
 import { ManagerGlobalFilterBar } from "@/components/dashboard/ManagerGlobalFilterBar";
 import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
 import InteractionTab from "@/components/InteractionTab";
-import { PageHeaderSkeleton, Skeleton, TablePageSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
+import { PageHeaderSkeleton, PaginationSkeleton, Skeleton, TableHeaderSkeleton, TablePageSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { FigmaPagination } from "@/components/ui/FigmaPagination";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 
@@ -384,11 +384,13 @@ export default function RecordConversationPage() {
           </div>
           <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white shadow-xs">
             <table className="w-full text-left text-sm text-slate-600">
+              <TableHeaderSkeleton columns={7} />
               <tbody className="divide-y divide-slate-100">
                 <TableSkeleton rows={5} columns={7} />
               </tbody>
             </table>
           </div>
+          <PaginationSkeleton />
         </>
       ) : (
         <>

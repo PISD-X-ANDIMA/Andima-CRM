@@ -6,7 +6,7 @@ import { ManagerGlobalFilterBar } from "@/components/dashboard/ManagerGlobalFilt
 import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
 import TaskOfFieldAgent from "@/components/TaskOfFieldAgent";
 import { supabase } from "@/lib/supabaseClient";
-import { PageHeaderSkeleton, Skeleton, TablePageSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
+import { PageHeaderSkeleton, PaginationSkeleton, Skeleton, TableHeaderSkeleton, TablePageSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { FigmaPagination } from "@/components/ui/FigmaPagination";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 
@@ -214,11 +214,13 @@ export default function TaskOfFieldAgentPage() {
           <Skeleton className="h-10 w-full max-w-md rounded-lg" />
           <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
             <table className="w-full text-left text-xs text-slate-600">
+              <TableHeaderSkeleton columns={6} />
               <tbody className="divide-y divide-slate-100">
                 <TableSkeleton rows={5} columns={6} />
               </tbody>
             </table>
           </div>
+          <PaginationSkeleton />
         </>
       ) : (
         <>

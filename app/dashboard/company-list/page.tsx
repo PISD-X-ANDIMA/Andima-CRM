@@ -12,7 +12,7 @@ import { ManagerGlobalFilterBar } from "@/components/dashboard/ManagerGlobalFilt
 import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 import { FigmaPagination } from "@/components/ui/FigmaPagination";
-import { PageHeaderSkeleton, Skeleton } from "@/components/ui/Skeleton";
+import { PageHeaderSkeleton, PaginationSkeleton, Skeleton } from "@/components/ui/Skeleton";
 
 type ExportFormat = "xlsx" | "pdf";
 
@@ -275,17 +275,21 @@ export default function CompanyListPage() {
       />
 
       {/* Pagination Bar */}
-      <FigmaPagination
-        total={total}
-        page={page}
-        perPage={perPage}
-        onPageChange={(p) => setPage(p)}
-        onPerPageChange={(newPerPage) => {
-          setPerPage(newPerPage);
-          setPage(1);
-        }}
-        itemLabel={t("common.customers", "customers")}
-      />
+      {!hasLoadedOnce && isLoading ? (
+        <PaginationSkeleton />
+      ) : (
+        <FigmaPagination
+          total={total}
+          page={page}
+          perPage={perPage}
+          onPageChange={(p) => setPage(p)}
+          onPerPageChange={(newPerPage) => {
+            setPerPage(newPerPage);
+            setPage(1);
+          }}
+          itemLabel={t("common.customers", "customers")}
+        />
+      )}
 
       <CustomerFormModal isOpen={isModalOpen} customer={modalCustomer} onClose={() => { setIsModalOpen(false); setModalCustomer(null); }} onSuccess={handleSaved} />
       <CompanyActionModal customer={actionCustomer} mode={actionMode} onClose={() => { setActionCustomer(null); setActionMode(null); }} />
