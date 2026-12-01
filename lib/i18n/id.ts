@@ -143,6 +143,18 @@ export const id: TranslationType = {
     picInfo: "Informasi PIC",
     saveCompany: "Simpan Perusahaan",
     saving: "Menyimpan...",
+    companyNamePlaceholder: "Contoh: PT Andima Transportindo",
+    picNamePlaceholder: "Nama lengkap",
+    phonePlaceholder: "Nomor telepon",
+    addressPlaceholder: "Alamat perusahaan",
+    phoneDigitsHint: "Masukkan {min}–{max} digit, tanpa kode negara.",
+    companyNameRequired: "Nama perusahaan wajib diisi",
+    addressRequired: "Alamat wajib diisi",
+    picNameRequired: "Nama PIC wajib diisi",
+    picNameNoNumbers: "Nama lengkap tidak boleh mengandung angka",
+    picNameLettersOnly: "Nama lengkap hanya boleh berisi huruf dan spasi",
+    picPhoneRequired: "Nomor telepon PIC wajib diisi",
+    picPhoneInvalid: "Gunakan nomor yang diawali 0 atau +62, diikuti angka",
   },
   // Company List
   companyList: {

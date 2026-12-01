@@ -141,6 +141,18 @@ export const en = {
     picInfo: "PIC Information",
     saveCompany: "Save Company",
     saving: "Saving...",
+    companyNamePlaceholder: "Example Company, Inc.",
+    picNamePlaceholder: "Full name",
+    phonePlaceholder: "Phone number",
+    addressPlaceholder: "Company address",
+    phoneDigitsHint: "Enter {min}–{max} digits, excluding the country code.",
+    companyNameRequired: "Company name is required",
+    addressRequired: "Address is required",
+    picNameRequired: "PIC name is required",
+    picNameNoNumbers: "Full name cannot contain numbers",
+    picNameLettersOnly: "Full name must contain letters and spaces only",
+    picPhoneRequired: "PIC phone number is required",
+    picPhoneInvalid: "Use a number beginning with 0 or +62, followed by digits",
   },
   // Company List
   companyList: {

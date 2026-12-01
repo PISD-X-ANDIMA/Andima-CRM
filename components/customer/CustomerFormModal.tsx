@@ -28,15 +28,18 @@ const INITIAL_FORM: CreateCustomerInput = {
   pic_phone_number: "",
 };
 
-function validate(data: CreateCustomerInput): FormErrors {
+function validate(
+  data: CreateCustomerInput,
+  t: (key: string, fallback?: string, params?: Record<string, string | number>) => string
+): FormErrors {
   const errors: FormErrors = {};
-  if (!data.company_name.trim()) errors.company_name = "Company name is required";
-  if (!data.address.trim()) errors.address = "Address is required";
-  if (!data.pic_full_name.trim()) errors.pic_full_name = "PIC name is required";
-  else if (/[0-9]/.test(data.pic_full_name)) errors.pic_full_name = "Full name cannot contain numbers";
-  else if (!/^[a-zA-Z\s]+$/.test(data.pic_full_name.trim())) errors.pic_full_name = "Full name must contain letters and spaces only";
-  if (!data.pic_phone_number.trim()) errors.pic_phone_number = "PIC phone number is required";
-  else if (!isValidPicPhoneNumber(data.pic_phone_number)) errors.pic_phone_number = "Use a number beginning with 0 or +62, followed by digits";
+  if (!data.company_name.trim()) errors.company_name = t("customer.companyNameRequired", "Company name is required");
+  if (!data.address.trim()) errors.address = t("customer.addressRequired", "Address is required");
+  if (!data.pic_full_name.trim()) errors.pic_full_name = t("customer.picNameRequired", "PIC name is required");
+  else if (/[0-9]/.test(data.pic_full_name)) errors.pic_full_name = t("customer.picNameNoNumbers", "Full name cannot contain numbers");
+  else if (!/^[a-zA-Z\s]+$/.test(data.pic_full_name.trim())) errors.pic_full_name = t("customer.picNameLettersOnly", "Full name must contain letters and spaces only");
+  if (!data.pic_phone_number.trim()) errors.pic_phone_number = t("customer.picPhoneRequired", "PIC phone number is required");
+  else if (!isValidPicPhoneNumber(data.pic_phone_number)) errors.pic_phone_number = t("customer.picPhoneInvalid", "Use a number beginning with 0 or +62, followed by digits");
   return errors;
 }
 
@@ -71,7 +74,7 @@ export function CustomerFormModal({ isOpen, onClose, onSuccess, customer }: Cust
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
-      const validationErrors = validate(form);
+      const validationErrors = validate(form, t);
       if (Object.keys(validationErrors).length > 0) {
         setErrors(validationErrors);
         return;
@@ -197,7 +200,7 @@ export function CustomerFormModal({ isOpen, onClose, onSuccess, customer }: Cust
                       maxLength={120}
                       value={form.company_name}
                       onChange={(e) => handleChange("company_name", e.target.value)}
-                      placeholder="Example Company, Inc."
+                      placeholder={t("customer.companyNamePlaceholder", "Example Company, Inc.")}
                       className={`w-full pl-9 pr-4 py-2.5 border rounded-lg text-sm transition-all focus:outline-none focus:ring-2 ${
                         errors.company_name
                           ? "border-red-300 focus:border-red-400 focus:ring-red-500/20"
@@ -242,17 +245,17 @@ export function CustomerFormModal({ isOpen, onClose, onSuccess, customer }: Cust
                       onKeyDown={(e) => {
                         if (/^[0-9]$/.test(e.key)) {
                           e.preventDefault();
-                          setErrors((prev) => ({ ...prev, pic_full_name: "Full name cannot contain numbers" }));
+                          setErrors((prev) => ({ ...prev, pic_full_name: t("customer.picNameNoNumbers", "Full name cannot contain numbers") }));
                         }
                       }}
                       onChange={(e) => {
                         const raw = e.target.value;
                         if (/[0-9]/.test(raw)) {
-                          setErrors((prev) => ({ ...prev, pic_full_name: "Full name cannot contain numbers" }));
+                          setErrors((prev) => ({ ...prev, pic_full_name: t("customer.picNameNoNumbers", "Full name cannot contain numbers") }));
                         }
                         handleChange("pic_full_name", raw.replace(/[^a-zA-Z\s]/g, ""));
                       }}
-                      placeholder="Full name"
+                      placeholder={t("customer.picNamePlaceholder", "Full name")}
                       className={`w-full pl-9 pr-4 py-2.5 border rounded-lg text-sm transition-all focus:outline-none focus:ring-2 ${
                         errors.pic_full_name
                           ? "border-red-300 focus:border-red-400 focus:ring-red-500/20"
@@ -290,11 +293,15 @@ export function CustomerFormModal({ isOpen, onClose, onSuccess, customer }: Cust
                         const value = event.target.value.replace(/\D/g, "").slice(0, max);
                         handleChange("pic_phone_number", toInternationalPhoneNumber(value, phoneCountry));
                       }}
-                      placeholder={phoneCountry === "ID" ? "81234567890" : "Phone number"}
+                      placeholder={phoneCountry === "ID" ? "81234567890" : t("customer.phonePlaceholder", "Phone number")}
                       className={`min-w-0 flex-1 rounded-lg border px-3 py-2.5 text-sm transition-all focus:outline-none focus:ring-2 ${errors.pic_phone_number ? "border-red-300 focus:border-red-400 focus:ring-red-500/20" : "border-slate-200 focus:border-blue-400 focus:ring-blue-500/20"}`}
                     />
                   </div>
-                  <p className="mt-1 text-[11px] text-slate-400">Enter {PHONE_COUNTRIES.find((item) => item.code === phoneCountry)?.min}–{PHONE_COUNTRIES.find((item) => item.code === phoneCountry)?.max} digits, excluding the country code.</p>
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    {t("customer.phoneDigitsHint", "Enter {min}–{max} digits, excluding the country code.")
+                      .replace("{min}", String(PHONE_COUNTRIES.find((item) => item.code === phoneCountry)?.min ?? 8))
+                      .replace("{max}", String(PHONE_COUNTRIES.find((item) => item.code === phoneCountry)?.max ?? 13))}
+                  </p>
                   {errors.pic_phone_number && <p className="mt-1.5 text-[11px] text-red-600">{errors.pic_phone_number}</p>}
                 </div>
 
@@ -309,7 +316,7 @@ export function CustomerFormModal({ isOpen, onClose, onSuccess, customer }: Cust
                       maxLength={250}
                       value={form.address}
                       onChange={(event) => handleChange("address", event.target.value)}
-                      placeholder="Company address"
+                      placeholder={t("customer.addressPlaceholder", "Company address")}
                       rows={2}
                       className={`w-full resize-none rounded-lg border py-2.5 pl-9 pr-4 text-sm focus:outline-none focus:ring-2 ${errors.address ? "border-red-300 focus:border-red-400 focus:ring-red-500/20" : "border-slate-200 focus:border-blue-400 focus:ring-blue-500/20"}`}
                     />
