@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Bell, CheckCircle2, Clock } from "lucide-react";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { useLanguage } from "@/lib/i18n/LanguageContext";
+import { useLanguage } from "@/lib/useLanguage";
 
 interface NotificationItem {
   id: string;
@@ -16,9 +16,6 @@ interface NotificationItem {
   date: string | null;
   href: string;
   tone: "danger" | "warning" | "info" | "success";
-  isRead?: boolean;
-  markRead?: boolean;
-  conversationId?: string;
 }
 
 const POLL_INTERVAL_MS = 30_000;
@@ -39,11 +36,8 @@ function translateStatus(status: string, lang: "EN" | "ID"): string {
   const key = status.trim().toLowerCase();
   if (key === "has issue") return "Bermasalah";
   if (key === "available") return "Tersedia";
-  if (key === "assigned") return "Ditugaskan";
-  if (key === "unassigned") return "Belum Ditugaskan";
   if (key === "in progress") return "Diproses";
   if (key === "pending") return "Menunggu";
-  if (key === "reviewed") return "Sudah Ditinjau";
   if (key === "completed") return "Selesai";
   if (key === "handled") return "Sudah Ditangani";
   return status;
@@ -56,8 +50,7 @@ export function HeaderNotificationBell({
   isManager?: boolean;
   userRole?: string;
 }) {
-  const { language } = useLanguage();
-  const lang: "EN" | "ID" = language === "id" ? "ID" : "EN";
+  const { lang } = useLanguage();
   const router = useRouter();
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [isOpen, setIsOpen] = useState(false);
@@ -129,17 +122,15 @@ export function HeaderNotificationBell({
           setItems(
             actionable.map((t: any) => {
               const routeSub = `${t.origin || "-"} → ${t.destination || "-"}`;
-              const jobParam = encodeURIComponent(t.job_number || String(t.id));
               if (hasA2Reply(t)) {
-                const authorPrefix = t.a2_reply_author ? `${t.a2_reply_author}: ` : "";
                 return {
                   id: `a2-${t.id}`,
                   title: `${t.job_number || "-"} · ${t.customer || "-"}`,
-                  subtitleEn: `Sales Response (Completed): ${authorPrefix}${t.a2_reply_note || "Issue has been resolved by Sales Executive."}`,
-                  subtitleId: `Jawaban Sales (Completed): ${authorPrefix}${t.a2_reply_note || "Kendala sudah ditangani oleh Sales Executive."}`,
-                  status: "Completed",
+                  subtitleEn: `A2 Response: ${t.a2_reply_note || "Issue has been handled by Team A2."}`,
+                  subtitleId: `Jawaban Tim A2: ${t.a2_reply_note || "Kendala sudah ditangani oleh Tim A2."}`,
+                  status: "Handled",
                   date: t.a2_reply_at || t.updated_at || t.created_at || null,
-                  href: `/dashboard/field-agent?tab=history&open_job=${jobParam}`,
+                  href: "/dashboard/field-agent?tab=history",
                   tone: "success" as const,
                 };
               }
@@ -158,7 +149,7 @@ export function HeaderNotificationBell({
                 date: t.updated_at || t.created_at || null,
                 href:
                   t.status === "Has Issue"
-                    ? `/dashboard/field-agent?tab=tasks&filter=Has%20Issue&open_job=${jobParam}`
+                    ? "/dashboard/field-agent?tab=history"
                     : "/dashboard/field-agent?tab=tasks",
                 tone:
                   t.status === "Has Issue"
@@ -177,44 +168,29 @@ export function HeaderNotificationBell({
         return;
       }
 
-      // Sales Executive: Need Assistance alerts for their own companies.
-      const res = await fetch("/api/record-conversation/alerts", { cache: "no-store" });
+      // Sales Executive or general CRM role
+      const res = await fetch("/api/record-conversation/worksheets?page=1&limit=50", {
+        cache: "no-store",
+      });
       const json = await res.json();
       if (res.ok && json?.success) {
-        const rows = Array.isArray(json.items) ? json.items : [];
+        const rows = Array.isArray(json.data) ? json.data : [];
+        const actionable = rows.filter((r: any) => r.status !== "Completed");
         setItems(
-          rows.map((a: any) => {
-            const responded = Boolean(
-              a.responded_at || a.manager_notes || a.status === "Reviewed"
-            );
-            const manager = a.manager_name || "Manager";
-            const summary = a.summary || "";
-            let subEn: string;
-            let subId: string;
-            if (responded && a.manager_notes) {
-              subEn = `${manager}: ${a.manager_notes}`;
-              subId = subEn;
-            } else if (responded) {
-              subEn = `${manager} has responded to your Need Assistance request.`;
-              subId = `${manager} telah merespons permintaan Need Assistance Anda.`;
-            } else {
-              subEn = `Waiting for manager response — ${summary}`;
-              subId = `Menunggu jawaban manajer — ${summary}`;
-            }
+          actionable.map((w: any) => {
+            const sub =
+              w.issue_description ||
+              w.task_title ||
+              `${w.origin || "-"} → ${w.destination || "-"}`;
             return {
-              id: String(a.id),
-              title: a.company_name || "Company",
-              subtitleEn: subEn,
-              subtitleId: subId,
-              status: a.status || "Pending",
-              date: a.alerted_at || a.conversation_created_at || null,
-              href: a.conversation_id
-                ? `/dashboard/record-conversation?open_conv_id=${encodeURIComponent(a.conversation_id)}`
-                : "/dashboard/record-conversation",
-              tone: responded ? ("success" as const) : ("warning" as const),
-              isRead: Boolean(a.is_read),
-              markRead: true,
-              conversationId: a.conversation_id,
+              id: String(w.id),
+              title: `${w.job_number || w.transaction_number || "Worksheet"} · ${w.customer_name || w.customer || "-"}`,
+              subtitleEn: sub,
+              subtitleId: sub,
+              status: w.status || "Pending",
+              date: w.updated_at || w.created_at || null,
+              href: "/dashboard/task-of-field-agent",
+              tone: w.status === "Has Issue" ? ("danger" as const) : ("warning" as const),
             };
           })
         );
@@ -256,24 +232,7 @@ export function HeaderNotificationBell({
     };
   }, [isOpen, showAllModal]);
 
-  // Badge hanya menghitung yang belum dibaca. Item manager/field agent tidak punya isRead.
-  const count = items.filter((item) => !item.isRead).length;
-
-  const handleItemClick = (item: NotificationItem) => {
-    if (item.markRead && item.conversationId) {
-      // Optimistic: pindah ke bagian "sudah dibaca" dan badge turun seketika.
-      setItems((prev) =>
-        prev.map((row) => (row.id === item.id ? { ...row, isRead: true } : row))
-      );
-      void fetch("/api/record-conversation/alerts", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversationId: item.conversationId, is_read: true }),
-        keepalive: true,
-      }).catch(() => undefined);
-    }
-    setIsOpen(false);
-  };
+  const count = items.length;
 
   const labels = {
     title: isManager
@@ -299,76 +258,9 @@ export function HeaderNotificationBell({
         : "No new notifications right now.",
     viewAll: lang === "ID" ? "Lihat semua" : "View all",
     close: lang === "ID" ? "Tutup" : "Close",
-    unread: lang === "ID" ? "Belum dibaca" : "Unread",
-    read: lang === "ID" ? "Sudah dibaca" : "Read",
   };
 
-  const unreadItems = items.filter((item) => !item.isRead);
-  const readItems = items.filter((item) => item.isRead);
-  const previewUnread = unreadItems.slice(0, 5);
-  const previewRead = readItems.slice(0, Math.max(0, 5 - previewUnread.length));
-  const showGroupHeaders = readItems.length > 0;
-
-  const renderModalItem = (item: NotificationItem) => (
-    <button
-      key={item.id}
-      type="button"
-      onClick={() => {
-        setShowAllModal(false);
-        handleItemClick(item);
-        router.push(item.href);
-      }}
-      className={`flex w-full cursor-pointer items-start gap-3 px-6 py-4 text-left transition-colors hover:bg-slate-50 ${
-        item.isRead ? "opacity-60" : ""
-      }`}
-    >
-      <span
-        className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full ${
-          item.tone === "danger"
-            ? "bg-red-50 text-red-600"
-            : item.tone === "success"
-              ? "bg-emerald-50 text-emerald-600"
-              : item.tone === "info"
-                ? "bg-blue-50 text-blue-600"
-                : "bg-amber-50 text-amber-600"
-        }`}
-      >
-        {item.tone === "danger" ? (
-          <AlertTriangle size={15} />
-        ) : item.tone === "success" ? (
-          <CheckCircle2 size={15} />
-        ) : (
-          <Clock size={15} />
-        )}
-      </span>
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-bold text-slate-900">{item.title}</p>
-          <div className="flex items-center gap-2">
-            <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                item.tone === "danger"
-                  ? "bg-red-50 text-red-700 border border-red-200"
-                  : item.tone === "success"
-                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                    : item.tone === "info"
-                      ? "bg-blue-50 text-blue-700 border border-blue-200"
-                      : "bg-amber-50 text-amber-700 border border-amber-200"
-              }`}
-            >
-              {translateStatus(item.status, lang)}
-            </span>
-            <span className="text-[11px] font-medium text-slate-400">
-              {formatDate(item.date, lang)}
-            </span>
-          </div>
-        </div>
-        <p className="text-xs leading-relaxed text-slate-600">
-          {lang === "ID" ? item.subtitleId : item.subtitleEn}
-        </p>
-      </div>
-    </button>
-  );
+  const previewItems = items.slice(0, 5);
 
   return (
     <>
@@ -417,71 +309,19 @@ export function HeaderNotificationBell({
                   {labels.retry}
                 </button>
               </div>
-            ) : items.length === 0 ? (
+            ) : previewItems.length === 0 ? (
               <div className="flex flex-col items-center gap-1.5 px-4 py-6 text-center">
                 <CheckCircle2 size={20} className="text-emerald-500" />
                 <p className="text-xs text-slate-500">{labels.empty}</p>
               </div>
             ) : (
               <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto">
-                {showGroupHeaders && previewUnread.length > 0 && (
-                  <li className="bg-slate-50/80 px-4 py-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                    {labels.unread} ({unreadItems.length})
-                  </li>
-                )}
-                {previewUnread.map((item) => (
+                {previewItems.map((item) => (
                   <li key={item.id}>
                     <Link
                       href={item.href}
-                      onClick={() => handleItemClick(item)}
+                      onClick={() => setIsOpen(false)}
                       className="flex items-start gap-2.5 px-4 py-3 transition-colors hover:bg-slate-50"
-                    >
-                      <span
-                        className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full ${
-                          item.tone === "danger"
-                            ? "bg-red-50 text-red-600"
-                            : item.tone === "success"
-                              ? "bg-emerald-50 text-emerald-600"
-                              : item.tone === "info"
-                                ? "bg-blue-50 text-blue-600"
-                                : "bg-amber-50 text-amber-600"
-                        }`}
-                      >
-                        {item.tone === "danger" ? (
-                          <AlertTriangle size={13} />
-                        ) : item.tone === "success" ? (
-                          <CheckCircle2 size={13} />
-                        ) : (
-                          <Clock size={13} />
-                        )}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="truncate text-xs font-semibold text-slate-800">
-                            {item.title}
-                          </p>
-                          <span className="shrink-0 text-[10px] font-medium text-slate-400">
-                            {formatDate(item.date, lang)}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-500">
-                          {lang === "ID" ? item.subtitleId : item.subtitleEn}
-                        </p>
-                      </div>
-                    </Link>
-                  </li>
-                ))}
-                {previewRead.length > 0 && (
-                  <li className="bg-slate-50/80 px-4 py-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                    {labels.read} ({readItems.length})
-                  </li>
-                )}
-                {previewRead.map((item) => (
-                  <li key={item.id}>
-                    <Link
-                      href={item.href}
-                      onClick={() => handleItemClick(item)}
-                      className="flex items-start gap-2.5 px-4 py-3 opacity-60 transition-colors hover:bg-slate-50"
                     >
                       <span
                         className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full ${
@@ -572,20 +412,65 @@ export function HeaderNotificationBell({
                   </p>
                 </div>
               ) : (
-                <>
-                  {showGroupHeaders && unreadItems.length > 0 && (
-                    <div className="bg-slate-50/80 px-6 py-2 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                      {labels.unread} ({unreadItems.length})
+                items.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setShowAllModal(false);
+                      router.push(item.href);
+                    }}
+                    className="flex w-full cursor-pointer items-start gap-3 px-6 py-4 text-left transition-colors hover:bg-slate-50"
+                  >
+                    <span
+                      className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full ${
+                        item.tone === "danger"
+                          ? "bg-red-50 text-red-600"
+                          : item.tone === "success"
+                            ? "bg-emerald-50 text-emerald-600"
+                            : item.tone === "info"
+                              ? "bg-blue-50 text-blue-600"
+                              : "bg-amber-50 text-amber-600"
+                      }`}
+                    >
+                      {item.tone === "danger" ? (
+                        <AlertTriangle size={15} />
+                      ) : item.tone === "success" ? (
+                        <CheckCircle2 size={15} />
+                      ) : (
+                        <Clock size={15} />
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-slate-900">
+                          {item.title}
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              item.tone === "danger"
+                                ? "bg-red-50 text-red-700 border border-red-200"
+                                : item.tone === "success"
+                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                  : item.tone === "info"
+                                    ? "bg-blue-50 text-blue-700 border border-blue-200"
+                                    : "bg-amber-50 text-amber-700 border border-amber-200"
+                            }`}
+                          >
+                            {translateStatus(item.status, lang)}
+                          </span>
+                          <span className="text-[11px] font-medium text-slate-400">
+                            {formatDate(item.date, lang)}
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-xs leading-relaxed text-slate-600">
+                        {lang === "ID" ? item.subtitleId : item.subtitleEn}
+                      </p>
                     </div>
-                  )}
-                  {unreadItems.map(renderModalItem)}
-                  {readItems.length > 0 && (
-                    <div className="bg-slate-50/80 px-6 py-2 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                      {labels.read} ({readItems.length})
-                    </div>
-                  )}
-                  {readItems.map(renderModalItem)}
-                </>
+                  </button>
+                ))
               )}
             </div>
 

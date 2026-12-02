@@ -127,7 +127,7 @@ export async function GET(request: NextRequest) {
     const convIds = conversations.map((c) => c.id);
     const alertDataRows = await prisma.a2_conversation_alerts.findMany({
       where: { conversation_id: { in: convIds } },
-      select: { id: true, conversation_id: true, manager_id: true, status: true, alerted_at: true, is_read: true },
+      select: { id: true, conversation_id: true, manager_id: true, status: true, alerted_at: true },
     });
 
     const alerts: AlertRow[] = alertDataRows.map((a) => ({
@@ -136,7 +136,6 @@ export async function GET(request: NextRequest) {
       manager_id: a.manager_id,
       status: a.status,
       alerted_at: toIsoString(a.alerted_at),
-      is_read: a.is_read,
     }));
     const alertByConv = new Map(alerts.map((a) => [a.conversation_id, a]));
     const custIds = Array.from(new Set(conversations.map((c) => c.customer_id).filter((id): id is string => Boolean(id))));
@@ -175,7 +174,6 @@ export async function GET(request: NextRequest) {
       ])
     );
 
-    // Semua alert dikembalikan; bell yang memisahkan yang sudah/belum dibaca.
     const items = conversations.map((conv) => {
       const alert = alertByConv.get(conv.id);
       const salesInfo = conv.created_by ? empMap.get(conv.created_by) : undefined;
@@ -184,7 +182,7 @@ export async function GET(request: NextRequest) {
         id: alert?.id || conv.id,
         conversation_id: conv.id,
         status: alert?.status || 'Pending',
-        is_read: Boolean(alert?.is_read),
+        is_read: false,
         alerted_at: alert?.alerted_at || conv.created_at,
         company_name: (conv.customer_id ? compMap.get(conv.customer_id) : null) || 'Company',
         sales_name: salesInfo?.name || 'Sales Executive',
@@ -326,6 +324,10 @@ export async function PATCH(request: NextRequest) {
   if (!scope) {
     return NextResponse.json({ success: false, error: 'Please sign in to continue.' }, { status: 401 });
   }
+  if (!scope.isManager) {
+    return NextResponse.json({ success: false, error: 'Only a Manager of Customer Success can resolve a need backup.' }, { status: 403 });
+  }
+
   let body: { conversationId?: string; id?: string; status?: string; is_read?: boolean; manager_notes?: string };
   try {
     body = await request.json();
@@ -338,55 +340,8 @@ export async function PATCH(request: NextRequest) {
   }
 
   // Mark notification as read only (without changing Pending -> Reviewed).
-  // Sales may mark alerts of their own companies; managers may mark any alert.
   if (body.is_read !== undefined && body.status === undefined && body.manager_notes === undefined) {
-    const readWhere = body.conversationId
-      ? { conversation_id: body.conversationId }
-      : { id: body.id as string };
-    const alert = await prisma.a2_conversation_alerts.findUnique({
-      where: readWhere,
-      select: { id: true, conversation: { select: { customer_id: true } } },
-    });
-
-    const readValue = Boolean(body.is_read);
-    const assertScope = async (customerId: string | null | undefined) => {
-      if (scope.isManager) return true;
-      const companyScope = await getCompanyScope();
-      const allowed = companyScope?.companyIds || [];
-      return Boolean(customerId && allowed.includes(customerId));
-    };
-
-    if (alert) {
-      if (!(await assertScope(alert.conversation?.customer_id))) {
-        return NextResponse.json({ success: false, error: 'Alert not found' }, { status: 404 });
-      }
-      await prisma.a2_conversation_alerts.update({
-        where: { id: alert.id },
-        data: { is_read: readValue },
-      });
-      return NextResponse.json({ success: true, data: { id: alert.id, is_read: readValue } });
-    }
-
-    // Percakapan need-assist lama bisa belum punya baris alert. Buat saat ditandai dibaca.
-    if (!body.conversationId || !readValue) {
-      return NextResponse.json({ success: false, error: 'Alert not found' }, { status: 404 });
-    }
-    const conversation = await prisma.a2_record_conversations.findUnique({
-      where: { id: body.conversationId },
-      select: { customer_id: true },
-    });
-    if (!conversation || !(await assertScope(conversation.customer_id))) {
-      return NextResponse.json({ success: false, error: 'Alert not found' }, { status: 404 });
-    }
-    const created = await prisma.a2_conversation_alerts.create({
-      data: { conversation_id: body.conversationId, is_read: true },
-      select: { id: true },
-    });
-    return NextResponse.json({ success: true, data: { id: created.id, is_read: true } });
-  }
-
-  if (!scope.isManager) {
-    return NextResponse.json({ success: false, error: 'Only a Manager of Customer Success can resolve a need backup.' }, { status: 403 });
+    return NextResponse.json({ success: true, fallback: true });
   }
 
   const allowedStatuses = ['Pending', 'In Progress', 'Reviewed'];
@@ -426,14 +381,7 @@ export async function PATCH(request: NextRequest) {
 
   const data = await prisma.a2_conversation_alerts.update({
     where: whereClause,
-    data: {
-      status: targetStatus,
-      manager_id: managerId,
-      ...(trimmedNote !== undefined ? { manager_notes: trimmedNote } : {}),
-      ...(targetStatus === 'Reviewed' || trimmedNote !== undefined
-        ? { responded_at: new Date() }
-        : {}),
-    },
+    data: { status: targetStatus, manager_id: managerId },
     select: { id: true, conversation_id: true, status: true, manager_id: true },
   });
 
