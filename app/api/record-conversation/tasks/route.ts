@@ -1,5 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getFieldAgentTasks, saveFieldTaskNote, saveSalesChecklist } from '@/backend/record_conversation/worksheetService';
+import {
+  DEFAULT_SALES_CHECKLIST_LABELS,
+  getFieldAgentTasks,
+  getSalesChecklistsMap,
+  normalizeSalesChecklist,
+  saveFieldTaskNote,
+  saveSalesChecklist,
+} from '@/backend/record_conversation/worksheetService';
 import { validateFieldNoteText } from '@/backend/record_conversation/noteLimits';
 import { getCompanyScope } from '@/lib/services/access-scope';
 import { createAdminSupabaseClient, createServerSupabaseClient } from '@/lib/supabase/server';
@@ -90,8 +97,12 @@ export async function PATCH(request: NextRequest) {
     if (!task) {
       return NextResponse.json({ success: false, error: 'Task not found.' }, { status: 404 });
     }
+    const normalizedStatus = String(task.status || '').trim().toLowerCase();
+    const isAlreadyApproved =
+      task.review_status === 'Completed' &&
+      normalizedStatus !== 'has issue' &&
+      normalizedStatus !== 'has_issue';
     if (action !== 'checklist') {
-      const normalizedStatus = String(task.status || '').trim().toLowerCase();
       if (normalizedStatus !== 'completed' && normalizedStatus !== 'has issue' && normalizedStatus !== 'has_issue') {
         return NextResponse.json({ success: false, error: 'Only submitted reports can be reviewed.' }, { status: 409 });
       }
@@ -116,6 +127,12 @@ export async function PATCH(request: NextRequest) {
       if (scope.isManager) {
         return NextResponse.json({ success: false, error: 'Managers have read-only access.' }, { status: 403 });
       }
+      if (isAlreadyApproved || task.review_status === 'Archived') {
+        return NextResponse.json(
+          { success: false, error: 'Verification checklist cannot be edited after the task is approved.' },
+          { status: 409 }
+        );
+      }
       if (!Array.isArray(body.checklists)) {
         return NextResponse.json({ success: false, error: 'checklists array is required.' }, { status: 400 });
       }
@@ -137,6 +154,20 @@ export async function PATCH(request: NextRequest) {
           checklists: saved.data,
         },
       });
+    }
+
+    if (action === 'approve') {
+      const checklistMap = await getSalesChecklistsMap([taskId]);
+      const checklistItems = checklistMap.get(taskId) || normalizeSalesChecklist([]);
+      const allVerified =
+        checklistItems.length === DEFAULT_SALES_CHECKLIST_LABELS.length &&
+        checklistItems.every((item) => item.is_verified);
+      if (!allVerified) {
+        return NextResponse.json(
+          { success: false, error: 'All 5 verification checklist items must be verified before approving.' },
+          { status: 400 }
+        );
+      }
     }
 
     const hasCustomNotes = typeof body.notes === 'string' && body.notes.trim().length > 0;

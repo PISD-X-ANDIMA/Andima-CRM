@@ -746,14 +746,35 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
   const [assignedAgentName, setAssignedAgentName] = useState('');
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
   const [reviewSaving, setReviewSaving] = useState(false);
+  const [checklistSavingTaskId, setChecklistSavingTaskId] = useState<string | null>(null);
+
+  const isTaskApproved = (task?: FieldTaskItem | null): boolean =>
+    Boolean(
+      task &&
+      !task.has_issue &&
+      task.issue_status !== 'Issue' &&
+      task.review_status === 'Completed'
+    );
+
+  const areAllChecklistsVerified = (items: { label: string; is_verified: boolean }[]): boolean =>
+    items.length === DEFAULT_INSPECTION_CHECKLIST_LABELS.length &&
+    items.every((item) => item.is_verified);
 
   const handleReviewAction = async (action: 'approve' | 'request' | 'archive') => {
     if (!resultModalTask || reviewSaving) return;
-    const isAlreadyCompleted =
-      !resultModalTask.has_issue &&
-      resultModalTask.issue_status !== 'Issue' &&
-      (resultModalTask.review_status === 'Completed' || resultModalTask.status === 'Completed');
-    if (action === 'approve' && isAlreadyCompleted) return;
+    if (action === 'approve') {
+      if (isTaskApproved(resultModalTask)) return;
+      const checklistItems =
+        latestChecklistsRef.current[resultModalTask.id] ?? getTaskChecklists(resultModalTask);
+      if (!areAllChecklistsVerified(checklistItems)) {
+        showToast(
+          t('taskFieldAgent.approveChecklistHint', 'Verify all 5 checklist items to approve'),
+          'error'
+        );
+        return;
+      }
+      if (checklistSavingTaskId === resultModalTask.id) return;
+    }
 
     let notes: string | undefined;
     if (action === 'request') {
@@ -1123,6 +1144,9 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
   };
 
   const handleToggleChecklistItem = async (task: FieldTaskItem, label: string) => {
+    if (isTaskApproved(task) || task.review_status === 'Archived') {
+      return;
+    }
     const currentChecklists = latestChecklistsRef.current[task.id] ?? getTaskChecklists(task);
     const previousChecklists = currentChecklists;
     const nextChecklists = currentChecklists.map((item) =>
@@ -1159,6 +1183,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       return;
     }
 
+    setChecklistSavingTaskId(task.id);
     try {
       const res = await fetch('/api/record-conversation/tasks', {
         method: 'PATCH',
@@ -1178,7 +1203,10 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
         if (checklistSeqRef.current[task.id] === seq) {
           latestChecklistsRef.current[task.id] = previousChecklists;
           applyChecklists(previousChecklists);
-          showToast(json?.error || 'Gagal menyimpan status checklist verifikasi.', 'error');
+          showToast(
+            json?.error || t('taskFieldAgent.checklistSaveError', 'Failed to save verification checklist.'),
+            'error'
+          );
         }
         return;
       }
@@ -1192,7 +1220,11 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       }
       latestChecklistsRef.current[task.id] = previousChecklists;
       applyChecklists(previousChecklists);
-      showToast('Gagal menyimpan status checklist verifikasi.', 'error');
+      showToast(t('taskFieldAgent.checklistSaveError', 'Failed to save verification checklist.'), 'error');
+    } finally {
+      if (checklistSeqRef.current[task.id] === seq) {
+        setChecklistSavingTaskId((prev) => (prev === task.id ? null : prev));
+      }
     }
   };
 
@@ -3632,6 +3664,8 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 {(() => {
                   const checklistItems = getTaskChecklists(resultModalTask);
                   const verifiedCount = checklistItems.filter((c) => c.is_verified).length;
+                  const isChecklistLocked =
+                    isTaskApproved(resultModalTask) || resultModalTask.review_status === 'Archived';
                   return (
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
@@ -3639,15 +3673,26 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                           <CheckCircle size={13} className="text-[#2563eb]" />
                           <span>{t('taskFieldAgent.checklistHeading', 'VERIFICATION CHECKLIST & ISSUE STATUS')}</span>
                         </div>
-                        <span
-                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
-                            verifiedCount === checklistItems.length
-                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                              : 'bg-amber-50 border-amber-200 text-amber-700'
-                          }`}
-                        >
-                          {verifiedCount}/{checklistItems.length} {t('taskFieldAgent.verifiedBadge', 'Verified')}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {isChecklistLocked && (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-slate-200 bg-slate-100 text-slate-600 text-[10px] font-bold"
+                              title={t('taskFieldAgent.checklistLockedHint', 'Checklist cannot be edited after the task is approved')}
+                            >
+                              <Lock size={10} />
+                              <span>{t('taskFieldAgent.lockedBadge', 'Locked')}</span>
+                            </span>
+                          )}
+                          <span
+                            className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                              verifiedCount === checklistItems.length
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                : 'bg-amber-50 border-amber-200 text-amber-700'
+                            }`}
+                          >
+                            {verifiedCount}/{checklistItems.length} {t('taskFieldAgent.verifiedBadge', 'Verified')}
+                          </span>
+                        </div>
                       </div>
                       <div className="bg-white border border-[#e2eaf5] rounded-xl p-3 space-y-2">
                         <div className="space-y-1">
@@ -3655,8 +3700,18 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                             <button
                               key={item.label}
                               type="button"
+                              disabled={isChecklistLocked}
+                              title={
+                                isChecklistLocked
+                                  ? t('taskFieldAgent.checklistLockedHint', 'Checklist cannot be edited after the task is approved')
+                                  : undefined
+                              }
                               onClick={() => handleToggleChecklistItem(resultModalTask, item.label)}
-                              className="w-full flex items-center justify-between text-xs py-1 px-1.5 -mx-1.5 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer group text-left"
+                              className={`w-full flex items-center justify-between text-xs py-1 px-1.5 -mx-1.5 rounded-lg transition-colors text-left ${
+                                isChecklistLocked
+                                  ? 'cursor-not-allowed opacity-85'
+                                  : 'hover:bg-slate-50 cursor-pointer group'
+                              }`}
                             >
                               <span className="flex items-center gap-2.5 min-w-0">
                                 <span
@@ -3780,21 +3835,30 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 {t('taskFieldAgent.exportPdfBtn', 'Export PDF')}
               </button>
               {(() => {
-                const isAlreadyCompleted =
-                  !resultModalTask.has_issue &&
-                  resultModalTask.issue_status !== 'Issue' &&
-                  (resultModalTask.review_status === 'Completed' || resultModalTask.status === 'Completed');
+                const approved = isTaskApproved(resultModalTask);
                 if (resultModalTask.review_status === 'Archived') return null;
+                const checklistItems = getTaskChecklists(resultModalTask);
+                const allChecklistsVerified = areAllChecklistsVerified(checklistItems);
+                const isChecklistSaving = checklistSavingTaskId === resultModalTask.id;
+                const isButtonDisabled =
+                  reviewSaving || approved || !allChecklistsVerified || isChecklistSaving;
                 return (
                   <button
                     type="button"
-                    disabled={reviewSaving || isAlreadyCompleted}
+                    disabled={isButtonDisabled}
+                    title={
+                      !approved && !allChecklistsVerified
+                        ? t('taskFieldAgent.approveChecklistHint', 'Verify all 5 checklist items to approve')
+                        : undefined
+                    }
                     onClick={() => handleReviewAction('approve')}
                     className="flex-1 py-2.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-bold transition-colors cursor-pointer text-center"
                   >
-                    {isAlreadyCompleted
+                    {approved
                       ? t('taskFieldAgent.approvedBtn', 'Approved')
-                      : t('taskFieldAgent.approveBtn', 'Approve')}
+                      : reviewSaving
+                        ? t('taskFieldAgent.approvingBtn', 'Approving...')
+                        : t('taskFieldAgent.approveBtn', 'Approve')}
                   </button>
                 );
               })()}
