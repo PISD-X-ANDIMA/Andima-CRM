@@ -272,25 +272,24 @@ export default function CompanyListPage() {
         onViewTasks={(customer) => { window.location.assign(`/dashboard/task-of-field-agent?company_id=${encodeURIComponent(customer.id)}`); }}
         onDelete={setDeleteTarget}
         isManager={isManager}
-        footer={
-          !hasLoadedOnce && isLoading ? (
-            <PaginationSkeleton />
-          ) : (
-            <FigmaPagination
-              total={total}
-              page={page}
-              perPage={perPage}
-              onPageChange={(p) => setPage(p)}
-              onPerPageChange={(newPerPage) => {
-                setPerPage(newPerPage);
-                setPage(1);
-              }}
-              itemLabel={t("common.customers", "customers")}
-              className="pt-0!"
-            />
-          )
-        }
       />
+
+      {/* Pagination Bar */}
+      {!hasLoadedOnce && isLoading ? (
+        <PaginationSkeleton />
+      ) : (
+        <FigmaPagination
+          total={total}
+          page={page}
+          perPage={perPage}
+          onPageChange={(p) => setPage(p)}
+          onPerPageChange={(newPerPage) => {
+            setPerPage(newPerPage);
+            setPage(1);
+          }}
+          itemLabel={t("common.customers", "customers")}
+        />
+      )}
 
       <CustomerFormModal isOpen={isModalOpen} customer={modalCustomer} onClose={() => { setIsModalOpen(false); setModalCustomer(null); }} onSuccess={handleSaved} />
       <CompanyActionModal customer={actionCustomer} mode={actionMode} onClose={() => { setActionCustomer(null); setActionMode(null); }} />

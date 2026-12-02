@@ -449,8 +449,7 @@ export default function RecordConversationPage() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">
-            <div className="overflow-x-auto rounded-t-2xl">
+          <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white shadow-xs">
             <table className="w-full text-left text-sm text-slate-700">
               <thead className="border-b border-slate-200/80 bg-[#F5F7FF] text-sm font-bold text-slate-800">
                 <tr>
@@ -512,22 +511,19 @@ export default function RecordConversationPage() {
                 )}
               </tbody>
             </table>
-            </div>
-            <div className="border-t border-slate-100 bg-white px-6 py-3 rounded-b-2xl">
-              <FigmaPagination
-                total={filteredRecords.length}
-                page={page}
-                perPage={perPage}
-                onPageChange={setPage}
-                onPerPageChange={(newPerPage) => {
-                  setPerPage(newPerPage);
-                  setPage(1);
-                }}
-                itemLabel={t("common.records", "records")}
-                className="pt-0!"
-              />
-            </div>
           </div>
+
+          <FigmaPagination
+            total={filteredRecords.length}
+            page={page}
+            perPage={perPage}
+            onPageChange={setPage}
+            onPerPageChange={(newPerPage) => {
+              setPerPage(newPerPage);
+              setPage(1);
+            }}
+            itemLabel={t("common.records", "records")}
+          />
         </>
       )}
 

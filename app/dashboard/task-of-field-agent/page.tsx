@@ -192,19 +192,15 @@ export default function TaskOfFieldAgentPage() {
           <PageHeaderSkeleton titleWidth="w-64" subtitleWidth="w-96 max-w-full" />
           <Skeleton className="h-14 w-full rounded-xl" />
           <Skeleton className="h-10 w-full max-w-md rounded-lg" />
-          <div className="rounded-xl border border-slate-200 bg-white shadow-2xs">
-            <div className="overflow-x-auto rounded-t-xl">
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
             <table className="w-full text-left text-xs text-slate-600">
               <TableHeaderSkeleton columns={6} />
               <tbody className="divide-y divide-slate-100">
                 <TableSkeleton rows={5} columns={6} />
               </tbody>
             </table>
-            </div>
-            <div className="border-t border-slate-100 bg-white px-6 py-3 rounded-b-xl">
-              <PaginationSkeleton />
-            </div>
           </div>
+          <PaginationSkeleton />
         </>
       ) : (
         <>
@@ -231,8 +227,7 @@ export default function TaskOfFieldAgentPage() {
             />
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white shadow-2xs">
-            <div className="overflow-x-auto rounded-t-xl">
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
             <table className="w-full text-left text-xs text-slate-600">
               <thead className="border-b border-slate-100 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 <tr>
@@ -283,22 +278,19 @@ export default function TaskOfFieldAgentPage() {
                 )}
               </tbody>
             </table>
-            </div>
-            <div className="border-t border-slate-100 bg-white px-6 py-3 rounded-b-xl">
-              <FigmaPagination
-                total={filteredTasks.length}
-                page={page}
-                perPage={perPage}
-                onPageChange={setPage}
-                onPerPageChange={(newPerPage) => {
-                  setPerPage(newPerPage);
-                  setPage(1);
-                }}
-                itemLabel={t("common.tasks", "tasks")}
-                className="pt-0!"
-              />
-            </div>
           </div>
+
+          <FigmaPagination
+            total={filteredTasks.length}
+            page={page}
+            perPage={perPage}
+            onPageChange={setPage}
+            onPerPageChange={(newPerPage) => {
+              setPerPage(newPerPage);
+              setPage(1);
+            }}
+            itemLabel={t("common.tasks", "tasks")}
+          />
         </>
       )}
 

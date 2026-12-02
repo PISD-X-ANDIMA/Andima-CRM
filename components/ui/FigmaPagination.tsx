@@ -71,20 +71,16 @@ export function FigmaPagination({
   const label = itemLabel || t("common.customers", "customers");
 
   const getVisibleTokens = (): PageToken[] => {
-    if (totalPages <= 4) {
+    if (totalPages <= 7) {
       return Array.from({ length: totalPages }, (_, i) => i + 1);
     }
-    if (page <= 2 || page >= totalPages - 1) {
-      return [1, 2, "ellipsis-right", totalPages - 1, totalPages];
+    if (page <= 4) {
+      return [1, 2, 3, 4, 5, "ellipsis-right", totalPages];
     }
-    if (page === 3) {
-      if (totalPages === 5) return [1, 2, 3, 4, 5];
-      return [1, 2, 3, "ellipsis-right", totalPages - 1, totalPages];
+    if (page >= totalPages - 3) {
+      return [1, "ellipsis-left", totalPages - 4, totalPages - 3, totalPages - 2, totalPages - 1, totalPages];
     }
-    if (page === totalPages - 2) {
-      return [1, 2, "ellipsis-left", totalPages - 2, totalPages - 1, totalPages];
-    }
-    return [1, 2, "ellipsis-left", page, "ellipsis-right", totalPages - 1, totalPages];
+    return [1, "ellipsis-left", page - 1, page, page + 1, "ellipsis-right", totalPages];
   };
 
   const handleJumpSubmit = (e?: React.FormEvent) => {
@@ -102,25 +98,24 @@ export function FigmaPagination({
 
   return (
     <div
-      className={`flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 text-[14px] leading-[20px] text-slate-500 font-sans ${className}`}
+      className={`flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 text-xs text-slate-500 font-sans ${className}`}
       aria-label="Pagination Navigation"
     >
-      {/* Left: Showing X-Y of Z */}
-      <div className="flex flex-wrap items-center justify-center sm:justify-start text-[14px] leading-[20px] text-slate-500">
+      {/* Left: Showing X-Y of Z & Per Halaman Selector */}
+      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 sm:gap-3 text-[12px] text-slate-500">
         <div>
           {t("common.showing", "Showing")}{" "}
-          <strong className="font-semibold text-slate-800">
+          <strong className="font-bold text-slate-800">
             {from}–{to}
           </strong>{" "}
           {t("common.of", "of")} {total} {label}
         </div>
-      </div>
 
-      {/* Right: Per Halaman Selector + Page navigation capsule */}
-      <div className="flex flex-wrap items-center justify-center sm:justify-end gap-3">
+        {/* Per Halaman Selector */}
         {onPerPageChange && (
           <div className="flex items-center gap-2">
-            <span className="text-[14px] leading-[20px] font-medium text-slate-500">
+            <span className="text-slate-300" aria-hidden="true">|</span>
+            <span className="text-[12px] font-medium text-slate-600">
               {t("common.perPage", "Per Halaman")}
             </span>
             <div className="relative" ref={perPageRef}>
@@ -130,7 +125,7 @@ export function FigmaPagination({
                 aria-label="Items per page"
                 aria-expanded={isPerPageOpen}
                 aria-haspopup="listbox"
-                className="h-8 bg-white border border-slate-200 rounded-xl px-2.5 text-[14px] leading-[20px] font-medium text-slate-700 flex items-center gap-1.5 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
+                className="h-8 bg-white border border-slate-200 rounded-xl px-2.5 text-xs font-medium text-slate-700 flex items-center gap-1.5 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
               >
                 <span>{perPage}</span>
                 <ChevronDown
@@ -143,7 +138,7 @@ export function FigmaPagination({
                 <div
                   role="listbox"
                   aria-label="Items per page"
-                  className="absolute bottom-full right-0 mb-1.5 w-24 bg-white border border-slate-200 rounded-xl shadow-lg z-30 p-1.5 animate-in fade-in slide-in-from-bottom-1"
+                  className="absolute bottom-full left-0 mb-1.5 w-24 bg-white border border-slate-200 rounded-xl shadow-lg z-30 p-1.5 animate-in fade-in slide-in-from-bottom-1"
                 >
                   {[5, 10, 20, 50].map((opt) => (
                     <button
@@ -170,13 +165,14 @@ export function FigmaPagination({
             </div>
           </div>
         )}
+      </div>
 
-        {/* Page navigation capsule with ellipsis & jump input */}
-        <nav
-          ref={navRef}
-          className="relative flex max-w-full flex-wrap items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-1 shadow-2xs"
-          aria-label="Page navigation"
-        >
+      {/* Right: Page navigation capsule with ellipsis & jump input */}
+      <nav
+        ref={navRef}
+        className="relative flex max-w-full flex-wrap items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-1 shadow-2xs"
+        aria-label="Page navigation"
+      >
         <button
           type="button"
           disabled={page <= 1}
@@ -271,7 +267,6 @@ export function FigmaPagination({
           <ChevronRight className="h-4 w-4" />
         </button>
       </nav>
-      </div>
     </div>
   );
 }
