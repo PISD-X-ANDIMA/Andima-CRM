@@ -58,7 +58,11 @@ export default function TaskOfFieldAgentPage() {
       .then((json) => {
         const detail = json?.data;
         if (!detail) return;
-        setDetailDocs(Array.isArray(detail.documents) ? detail.documents : []);
+        setDetailDocs(
+          Array.isArray(detail.documents)
+            ? detail.documents.filter((doc: { doc_type?: string }) => doc?.doc_type !== "4_photos")
+            : []
+        );
         setDetailPhotos(
           Array.isArray(detail.photos)
             ? detail.photos.map((photo: { photo_url?: string }) => photo.photo_url).filter((url: string | undefined): url is string => Boolean(url))

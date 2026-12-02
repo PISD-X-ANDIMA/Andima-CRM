@@ -87,6 +87,7 @@ export interface FieldTaskItem {
   gross_weight?: string;
   cargo_pieces?: string;
   packaging_type?: string;
+  is_dangerous_goods?: boolean;
   special_handling?: string;
   checklists?: { label: string; is_verified: boolean }[];
   timeline: TimelineEvent[];
@@ -1001,17 +1002,11 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
         day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
       }).replace(',', '');
 
-      const checklistRows = (task.checklists && task.checklists.length > 0
-        ? task.checklists.map((c, idx) => ({
-            no: String(idx + 1),
-            item: c.label,
-            detail: c.is_verified ? 'Verified' : 'Pending',
-          }))
-        : DEFAULT_INSPECTION_CHECKLIST_LABELS.map((item, idx) => ({
-            no: String(idx + 1),
-            item,
-            detail: 'Verified',
-          })));
+      const checklistRows = getTaskChecklists(task).map((c, idx) => ({
+        no: String(idx + 1),
+        item: c.label,
+        detail: c.is_verified ? 'Verified' : 'Pending',
+      }));
 
       downloadWorksheetPdf({
         fileName,
@@ -1065,6 +1060,19 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
     setNotesModalTask(task);
   };
 
+  const getTaskChecklists = (task?: FieldTaskItem | null): { label: string; is_verified: boolean }[] => {
+    const existing = Array.isArray(task?.checklists) ? task.checklists : [];
+    return DEFAULT_INSPECTION_CHECKLIST_LABELS.map((label, idx) => {
+      const matched =
+        existing.find((c) => c.label === label) ??
+        (existing.length === DEFAULT_INSPECTION_CHECKLIST_LABELS.length ? existing[idx] : undefined);
+      return {
+        label,
+        is_verified: Boolean(matched?.is_verified),
+      };
+    });
+  };
+
   /** Buka modal lalu lengkapi dengan dokumen asli dari a3_task_documents. */
   const openTaskWithDocuments = (task: FieldTaskItem, open: (t: FieldTaskItem) => void) => {
     open(task);
@@ -1074,13 +1082,71 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       .then((json) => {
         const detail = json?.data;
         if (!detail) return;
-        const documents = Array.isArray(detail.documents) ? detail.documents : [];
+        const documents = Array.isArray(detail.documents)
+          ? detail.documents.filter((doc: { doc_type?: string }) => doc?.doc_type !== '4_photos')
+          : [];
         const photos = Array.isArray(detail.photos)
           ? detail.photos.map((photo: { photo_url?: string }) => photo.photo_url).filter((url: string | undefined): url is string => Boolean(url))
           : [];
-        open({ ...task, documents, result_photos: photos.length ? photos : task.result_photos });
+        const checklists = Array.isArray(detail.checklists) && detail.checklists.length > 0
+          ? getTaskChecklists({ ...task, checklists: detail.checklists })
+          : task.checklists;
+        open({
+          ...task,
+          documents,
+          checklists,
+          is_dangerous_goods:
+            typeof detail.is_dangerous_goods === 'boolean' ? detail.is_dangerous_goods : task.is_dangerous_goods,
+          special_handling:
+            typeof detail.special_handling === 'string' ? detail.special_handling : task.special_handling,
+          result_photos: photos.length ? photos : task.result_photos,
+        });
       })
       .catch(() => undefined);
+  };
+
+  const handleToggleChecklistItem = async (task: FieldTaskItem, label: string) => {
+    const previousChecklists = getTaskChecklists(task);
+    const nextChecklists = previousChecklists.map((item) =>
+      item.label === label ? { ...item, is_verified: !item.is_verified } : item
+    );
+
+    const applyChecklists = (items: { label: string; is_verified: boolean }[]) => {
+      setResultModalTask((prev) => (prev && prev.id === task.id ? { ...prev, checklists: items } : prev));
+      const updated = tasks.map((t) => (t.id === task.id ? { ...t, checklists: items } : t));
+      saveTasks(updated);
+    };
+
+    applyChecklists(nextChecklists);
+
+    const rawId = task.id.replace(/^tsk-/, '');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(rawId)) {
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/record-conversation/tasks', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          taskId: task.id,
+          action: 'checklist',
+          checklists: nextChecklists,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        applyChecklists(previousChecklists);
+        showToast(json?.error || 'Gagal menyimpan status checklist verifikasi.');
+        return;
+      }
+      if (Array.isArray(json.data?.checklists)) {
+        applyChecklists(json.data.checklists);
+      }
+    } catch {
+      applyChecklists(previousChecklists);
+      showToast('Gagal menyimpan status checklist verifikasi.');
+    }
   };
 
   const resultPhotoUrl = (index: number) => resultModalTask?.result_photos?.[index];
@@ -2198,7 +2264,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
           onClick={(e) => { if (e.target === e.currentTarget) setNotesModalTask(null); }}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in"
         >
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/90 w-full max-w-[540px] overflow-hidden flex flex-col p-6 sm:p-7 space-y-5 max-h-[92vh] overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/90 w-full max-w-[540px] overflow-x-hidden flex flex-col p-6 sm:p-7 space-y-5 max-h-[92vh] overflow-y-auto">
             {/* Modal Header */}
             <div className="flex items-start justify-between">
               <div>
@@ -2236,7 +2302,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 </span>
               </div>
 
-              <div className="p-3.5 bg-white border border-slate-200/80 rounded-xl text-xs sm:text-sm font-medium text-slate-800 italic leading-relaxed shadow-2xs">
+              <div className="p-3.5 bg-white border border-slate-200/80 rounded-xl text-xs sm:text-sm font-medium text-slate-800 italic leading-relaxed shadow-2xs whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-h-40 overflow-y-auto">
                 “{notesModalTask.issue_note || 'Selisih 2 koli kargo saat serah terima di area cargo MM2100.'}”
               </div>
 
@@ -2289,7 +2355,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
               </div>
 
               {/* History list */}
-              <div className="pl-3 border-l-2 border-blue-500 space-y-2 relative ml-1">
+              <div className="pl-3 border-l-2 border-blue-500 space-y-2 relative ml-1 min-w-0">
                 <div className="absolute -left-[5px] top-1.5 w-2 h-2 rounded-full bg-blue-500" />
                 <div className="flex items-center gap-2 text-xs flex-wrap">
                   <span className="font-bold text-slate-900">{notesModalTask.notes_author || activeUserName || 'Sales Executive'}</span>
@@ -2298,7 +2364,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                   </span>
                   <span className="text-slate-400">• {notesModalTask.notes_timestamp || currentWibDateTime || formatCurrentWibDateTime()}</span>
                 </div>
-                <div className="p-3.5 bg-[#f8fafd] border border-[#e2eaf5] rounded-xl text-xs text-slate-700 leading-relaxed shadow-2xs">
+                <div className="p-3.5 bg-[#f8fafd] border border-[#e2eaf5] rounded-xl text-xs text-slate-700 leading-relaxed shadow-2xs whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-h-40 overflow-y-auto">
                   “{notesModalTask.notes || 'Kendala operasional telah dicatat dan dalam penanganan.'}”
                 </div>
               </div>
@@ -2333,7 +2399,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 onKeyDown={(e) => handleKeyDownMaxWords(e, editingNoteText, MAX_FIELD_NOTE_WORDS, MAX_FIELD_NOTE_WORD_CHARS)}
                 onChange={(e) => handleMax50WordsChange(e.target.value, setEditingNoteText)}
                 placeholder={t('taskFieldAgent.notesPlaceholder', 'Type additional notes here if there are new updates...')}
-                className={`w-full bg-white border rounded-2xl p-3.5 sm:p-4 text-xs sm:text-sm text-slate-800 placeholder-slate-400 outline-none min-h-[90px] resize-none shadow-2xs leading-relaxed ${
+                className={`w-full bg-white border rounded-2xl p-3.5 sm:p-4 text-xs sm:text-sm text-slate-800 placeholder-slate-400 outline-none min-h-[90px] resize-none shadow-2xs leading-relaxed break-words [overflow-wrap:anywhere] ${
                   isNoteLimitReached(editingNoteText)
                     ? 'border-red-500 focus:border-red-600 focus:ring-1 focus:ring-red-500'
                     : 'border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100'
@@ -2652,7 +2718,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                   onChange={(e) => handleMax50WordsChange(e.target.value, setInstructionNote)}
                   rows={3}
                   placeholder="Please verify cargo packaging condition before loading..."
-                  className={`w-full bg-white border rounded-xl p-3 text-xs text-slate-800 placeholder-slate-400 outline-none resize-none leading-relaxed ${
+                  className={`w-full bg-white border rounded-xl p-3 text-xs text-slate-800 placeholder-slate-400 outline-none resize-none leading-relaxed break-words [overflow-wrap:anywhere] ${
                     isNoteLimitReached(instructionNote)
                       ? 'border-red-500 focus:border-red-600 focus:ring-1 focus:ring-red-500'
                       : 'border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-100'
@@ -2833,7 +2899,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                   onChange={(e) => handleMax50WordsChange(e.target.value, setReassignReason)}
                   rows={2}
                   placeholder="Previous agent is unavailable / on leave at Cikarang site..."
-                  className={`w-full bg-white border rounded-xl p-3 text-xs text-slate-800 placeholder-slate-400 outline-none resize-none leading-relaxed ${
+                  className={`w-full bg-white border rounded-xl p-3 text-xs text-slate-800 placeholder-slate-400 outline-none resize-none leading-relaxed break-words [overflow-wrap:anywhere] ${
                     isNoteLimitReached(reassignReason)
                       ? 'border-red-500 focus:border-red-600 focus:ring-1 focus:ring-red-500'
                       : 'border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-100'
@@ -2868,7 +2934,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                   onChange={(e) => handleMax50WordsChange(e.target.value, setReassignNotes)}
                   rows={2}
                   placeholder="Please continue cargo inspection from the previous agent..."
-                  className={`w-full bg-white border rounded-xl p-3 text-xs text-slate-800 placeholder-slate-400 outline-none resize-none leading-relaxed ${
+                  className={`w-full bg-white border rounded-xl p-3 text-xs text-slate-800 placeholder-slate-400 outline-none resize-none leading-relaxed break-words [overflow-wrap:anywhere] ${
                     isNoteLimitReached(reassignNotes)
                       ? 'border-red-500 focus:border-red-600 focus:ring-1 focus:ring-red-500'
                       : 'border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-100'
@@ -2926,7 +2992,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
             </div>
 
             {/* Scrollable Modal Content */}
-            <div className="overflow-y-auto space-y-5 pr-1 text-xs flex-1">
+            <div className="overflow-y-auto overflow-x-hidden space-y-5 pr-1 text-xs flex-1 min-w-0">
               {/* 1. CURRENT ISSUE STATUS Banner */}
               {issueModalTask.has_issue || issueModalTask.issue_status === 'Issue' ? (
                 <div className="bg-[#fff1f2] border border-[#fecdd3] rounded-2xl p-4 flex items-center justify-between shadow-2xs">
@@ -2949,7 +3015,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
               )}
 
               {/* 2. INITIAL ISSUE REPORT Card */}
-              <div className="bg-[#f8fafc] border border-[#e2e8f0] rounded-2xl p-4 sm:p-4.5 space-y-3">
+              <div className="bg-[#f8fafc] border border-[#e2e8f0] rounded-2xl p-4 sm:p-4.5 space-y-3 min-w-0">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                     {t('taskFieldAgent.initialIssueReport', 'INITIAL ISSUE REPORT')}
@@ -2962,7 +3028,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 </div>
 
                 {/* Report Text Quote Box */}
-                <div className="bg-white border border-slate-200/90 rounded-xl p-3.5 text-xs sm:text-sm text-slate-800 italic leading-relaxed shadow-2xs">
+                <div className="bg-white border border-slate-200/90 rounded-xl p-3.5 text-xs sm:text-sm text-slate-800 italic leading-relaxed shadow-2xs whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-h-40 overflow-y-auto">
                   {issueModalTask.has_issue || issueModalTask.issue_status === 'Issue'
                     ? `“${issueModalTask.issue_note || 'Selisih 2 koli kargo saat serah terima di area cargo MM2100.'}”`
                     : `“${t('taskFieldAgent.smoothFieldNote', 'Everything went smoothly in the field')}”`}
@@ -2971,35 +3037,35 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 {/* Bottom 2 Grid Info */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   {/* Job Number */}
-                  <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center justify-between shadow-2xs">
-                    <div>
+                  <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center justify-between gap-2 shadow-2xs min-w-0">
+                    <div className="min-w-0 flex-1">
                       <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">
                         {t('taskFieldAgent.companyBadge', 'COMPANY')}
                       </span>
-                      <span className="text-xs font-bold text-[#0d6efd] font-mono block mt-0.5">
+                      <span className="text-xs font-bold text-[#0d6efd] font-mono block mt-0.5 break-words [overflow-wrap:anywhere]">
                         {issueModalTask.customer_name}
                       </span>
                     </div>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#fff7ed] border border-[#fed7aa] text-[#c2410c] text-[10px] font-medium">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#fff7ed] border border-[#fed7aa] text-[#c2410c] text-[10px] font-medium shrink-0">
                       <Lock size={10} className="text-[#ea580c]" />
                       <span>{t('taskFieldAgent.lockedBadge', 'Locked')}</span>
                     </span>
                   </div>
 
                   {/* Field Agent & Waktu */}
-                  <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center justify-between shadow-2xs">
-                    <div>
+                  <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center justify-between gap-2 shadow-2xs min-w-0">
+                    <div className="min-w-0 flex-1">
                       <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">
                         {t('taskFieldAgent.fieldAgentTimeBadge', 'FIELD AGENT & TIME')}
                       </span>
-                      <span className="text-xs font-bold text-slate-900 block mt-0.5">
+                      <span className="text-xs font-bold text-slate-900 block mt-0.5 truncate">
                         {issueModalTask.field_agent_name || 'Maselinus'}
                       </span>
-                      <span className="text-[10px] text-slate-400 font-mono block">
+                      <span className="text-[10px] text-slate-400 font-mono block truncate">
                         {currentWibDateTime || formatCurrentWibDateTime()}
                       </span>
                     </div>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#fff7ed] border border-[#fed7aa] text-[#c2410c] text-[10px] font-medium self-start">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#fff7ed] border border-[#fed7aa] text-[#c2410c] text-[10px] font-medium self-start shrink-0">
                       <Lock size={10} className="text-[#ea580c]" />
                       <span>{t('taskFieldAgent.lockedBadge', 'Locked')}</span>
                     </span>
@@ -3008,7 +3074,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
               </div>
 
               {/* 3. NOTES & ESCALATION HISTORY Section */}
-              <div className="space-y-3 pt-1">
+              <div className="space-y-3 pt-1 min-w-0">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 uppercase tracking-wider">
                   <Clock size={14} className="text-slate-500" />
                   <span>{t('taskFieldAgent.notesHistoryHeading', 'NOTES & ESCALATION HISTORY')}</span>
@@ -3016,8 +3082,8 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
 
                 {/* Timeline History Item (Shown when task has notes) */}
                 {issueModalTask.notes && (
-                  <div className="relative pl-4 border-l-2 border-blue-500 space-y-1.5 py-0.5">
-                    <div className="flex items-center gap-2 text-xs">
+                  <div className="relative pl-4 border-l-2 border-blue-500 space-y-1.5 py-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="font-bold text-slate-900">{issueModalTask.notes_author || activeUserName || 'Sales Executive'}</span>
                       <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-600 text-[10px] font-semibold">
                         {issueModalTask.notes_role || 'Sales Executive'}
@@ -3026,19 +3092,19 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                         • {issueModalTask.notes_timestamp || currentWibDateTime || formatCurrentWibDateTime()}
                       </span>
                     </div>
-                    <div className="bg-[#f8fafc] border border-slate-200 rounded-xl p-3 text-xs text-slate-700 leading-relaxed shadow-2xs">
+                    <div className="bg-[#f8fafc] border border-slate-200 rounded-xl p-3 text-xs text-slate-700 leading-relaxed shadow-2xs whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-h-40 overflow-y-auto">
                       “{issueModalTask.notes}”
                     </div>
                   </div>
                 )}
 
                 {/* Add More Notes Box */}
-                <div className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between">
+                <div className="space-y-2 pt-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
                     <label className="text-[11px] font-bold text-slate-700 tracking-wider">
                       {t('taskFieldAgent.addMoreNotesLabel', '+ ADD MORE NOTES')} <span className="text-slate-400 font-normal">{t('taskFieldAgent.max50Words', '(max 50 words)')}</span>
                     </label>
-                    <div className="flex items-center gap-1 text-[11px] font-bold text-[#059669]">
+                    <div className="flex items-center gap-1 text-[11px] font-bold text-[#059669] shrink-0">
                       <Shield size={13} className="text-[#059669]" />
                       <span>{t('taskFieldAgent.encryptedRecord', 'Encrypted Record')}</span>
                     </div>
@@ -3051,7 +3117,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                     onKeyDown={(e) => handleKeyDownMaxWords(e, issueModalNoteText, MAX_FIELD_NOTE_WORDS, MAX_FIELD_NOTE_WORD_CHARS)}
                     onChange={(e) => handleMax50WordsChange(e.target.value, setIssueModalNoteText)}
                     placeholder={t('taskFieldAgent.notesPlaceholder', 'Type additional notes here if there are new updates...')}
-                    className={`w-full bg-white border rounded-xl p-3.5 text-xs text-slate-800 placeholder-slate-400 outline-none resize-none leading-relaxed shadow-2xs ${
+                    className={`w-full bg-white border rounded-xl p-3.5 text-xs text-slate-800 placeholder-slate-400 outline-none resize-none leading-relaxed shadow-2xs break-words [overflow-wrap:anywhere] ${
                       isNoteLimitReached(issueModalNoteText)
                         ? 'border-red-500 focus:border-red-600 focus:ring-1 focus:ring-red-500'
                         : 'border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-100'
@@ -3401,115 +3467,174 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 <h3 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
                   {t('taskFieldAgent.docAttachmentsHeading', 'DOCUMENT ATTACHMENTS')}
                 </h3>
-                <div className="space-y-1.5">
-                  {(resultModalTask.documents || []).length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-[10px] text-slate-400">
-                      {t('taskFieldAgent.noDocumentsUploaded', 'No documents uploaded by Field Agent yet.')}
-                    </div>
-                  ) : (
-                    (resultModalTask.documents || []).map((doc) => {
-                      const fileName = decodeURIComponent(doc.file_url.split('?')[0].split('/').pop() || 'document');
-                      const ext = fileName.split('.').pop()?.toUpperCase() || 'FILE';
-                      const typeLabel = doc.doc_type === 'main_doc'
-                        ? t('taskFieldAgent.primaryDoc', 'Primary Document')
-                        : doc.doc_type === 'support_doc'
-                          ? t('taskFieldAgent.supportingDoc', 'Supporting Document')
-                          : doc.doc_type === 'msds'
-                            ? t('taskFieldAgent.msdsDoc', 'MSDS / DG Declaration')
-                            : doc.doc_type;
-                      return (
-                        <div key={doc.id} className="flex items-center justify-between p-2.5 bg-white border border-[#e2eaf5] rounded-xl shadow-2xs">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-7 h-7 rounded-lg bg-rose-50 border border-rose-100 text-rose-500 flex items-center justify-center shrink-0">
-                              <FileText size={14} />
-                            </div>
-                            <div className="min-w-0">
-                              <span className="text-xs font-bold text-slate-800 block truncate">{typeLabel}</span>
-                              <span className="text-[10px] text-slate-400 block truncate">{fileName} • {ext}</span>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const link = document.createElement('a');
-                              link.href = `/api/record-conversation/download?url=${encodeURIComponent(doc.file_url)}&filename=${encodeURIComponent(fileName)}`;
-                              link.download = fileName;
-                              document.body.appendChild(link);
-                              link.click();
-                              document.body.removeChild(link);
-                              showToast(`Berkas ${fileName} berhasil diunduh`);
-                            }}
-                            className="p-1.5 text-slate-400 hover:text-[#2563eb] rounded-lg transition-colors cursor-pointer"
-                            title={t('taskFieldAgent.downloadDocTooltip', 'Download File')}
-                          >
-                            <Download size={14} />
-                          </button>
+                {(() => {
+                  const attachmentDocs = (resultModalTask.documents || []).filter((doc) => doc.doc_type !== '4_photos');
+                  return (
+                    <div className="space-y-1.5">
+                      {attachmentDocs.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-[10px] text-slate-400">
+                          {t('taskFieldAgent.noDocumentsUploaded', 'No documents uploaded by Field Agent yet.')}
                         </div>
-                      );
-                    })
-                  )}
+                      ) : (
+                        attachmentDocs.map((doc) => {
+                          const fileName = decodeURIComponent(doc.file_url.split('?')[0].split('/').pop() || 'document');
+                          const ext = fileName.split('.').pop()?.toUpperCase() || 'FILE';
+                          const typeLabel = doc.doc_type === 'main_doc'
+                            ? t('taskFieldAgent.primaryDoc', 'Primary Document')
+                            : doc.doc_type === 'support_doc'
+                              ? t('taskFieldAgent.supportingDoc', 'Supporting Document')
+                              : doc.doc_type === 'msds'
+                                ? t('taskFieldAgent.msdsDoc', 'MSDS / DG Declaration')
+                                : doc.doc_type;
+                          return (
+                            <div key={doc.id} className="flex items-center justify-between p-2.5 bg-white border border-[#e2eaf5] rounded-xl shadow-2xs">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div className="w-7 h-7 rounded-lg bg-rose-50 border border-rose-100 text-rose-500 flex items-center justify-center shrink-0">
+                                  <FileText size={14} />
+                                </div>
+                                <div className="min-w-0">
+                                  <span className="text-xs font-bold text-slate-800 block truncate">{typeLabel}</span>
+                                  <span className="text-[10px] text-slate-400 block truncate">{fileName} • {ext}</span>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const link = document.createElement('a');
+                                  link.href = `/api/record-conversation/download?url=${encodeURIComponent(doc.file_url)}&filename=${encodeURIComponent(fileName)}`;
+                                  link.download = fileName;
+                                  document.body.appendChild(link);
+                                  link.click();
+                                  document.body.removeChild(link);
+                                  showToast(`Berkas ${fileName} berhasil diunduh`);
+                                }}
+                                className="p-1.5 text-slate-400 hover:text-[#2563eb] rounded-lg transition-colors cursor-pointer"
+                                title={t('taskFieldAgent.downloadDocTooltip', 'Download File')}
+                              >
+                                <Download size={14} />
+                              </button>
+                            </div>
+                          );
+                        })
+                      )}
 
-                  {/* Pihak Penyerah & Pihak Penerima Box */}
-                  <div className="bg-[#f8fafd] border border-[#e2eaf5] rounded-xl p-2.5 grid grid-cols-2 gap-3 mt-1">
-                    <div>
-                      <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">
-                        {t('taskFieldAgent.handoverFromLabel', 'HANDOVER PARTY')}
-                      </span>
-                      <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5 mt-0.5">
-                        <User size={12} className="text-slate-500" />
-                        <span>Budi Santoso</span>
-                      </span>
+                      {/* Pihak Penyerah & Pihak Penerima Box */}
+                      <div className="bg-[#f8fafd] border border-[#e2eaf5] rounded-xl p-2.5 grid grid-cols-2 gap-3 mt-1">
+                        <div>
+                          <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">
+                            {t('taskFieldAgent.handoverFromLabel', 'HANDOVER PARTY')}
+                          </span>
+                          <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5 mt-0.5">
+                            <User size={12} className="text-slate-500" />
+                            <span>Budi Santoso</span>
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">
+                            {t('taskFieldAgent.handoverToLabel', 'RECEIVING PARTY')}
+                          </span>
+                          <span className="text-xs font-bold text-[#2563eb] flex items-center gap-1.5 mt-0.5">
+                            <User size={12} className="text-[#2563eb]" />
+                            <span>{resultModalTask.field_agent_name || 'Marsel'}</span>
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                    <div>
-                      <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">
-                        {t('taskFieldAgent.handoverToLabel', 'RECEIVING PARTY')}
-                      </span>
-                      <span className="text-xs font-bold text-[#2563eb] flex items-center gap-1.5 mt-0.5">
-                        <User size={12} className="text-[#2563eb]" />
-                        <span>{resultModalTask.field_agent_name || 'Marsel'}</span>
-                      </span>
-                    </div>
-                  </div>
-                </div>
+                  );
+                })()}
               </div>
 
               {/* 6. CHECKLIST CENTANG & STATUS MASALAH */}
               <div>
-                <div className="flex items-center gap-1.5 text-slate-800 text-[11px] font-bold uppercase tracking-wider mb-2">
-                  <CheckCircle size={13} className="text-[#2563eb]" />
-                  <span>{t('taskFieldAgent.checklistHeading', 'VERIFICATION CHECKLIST & ISSUE STATUS')}</span>
-                </div>
-                <div className="bg-white border border-[#e2eaf5] rounded-xl p-3 space-y-2">
-                  <div className="space-y-1.5">
-                    {DEFAULT_INSPECTION_CHECKLIST_LABELS.map((item, idx) => (
-                      <div key={idx} className="flex items-center justify-between text-xs">
-                        <span className="flex items-center gap-2 text-slate-700">
-                          <Check size={13} className="text-emerald-500 stroke-[2.5]" />
-                          <span>{item}</span>
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
-                          {t('taskFieldAgent.verifiedBadge', 'Verified')}
+                {(() => {
+                  const checklistItems = getTaskChecklists(resultModalTask);
+                  const verifiedCount = checklistItems.filter((c) => c.is_verified).length;
+                  return (
+                    <>
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <div className="flex items-center gap-1.5 text-slate-800 text-[11px] font-bold uppercase tracking-wider">
+                          <CheckCircle size={13} className="text-[#2563eb]" />
+                          <span>{t('taskFieldAgent.checklistHeading', 'VERIFICATION CHECKLIST & ISSUE STATUS')}</span>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                            verifiedCount === checklistItems.length
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                              : 'bg-amber-50 border-amber-200 text-amber-700'
+                          }`}
+                        >
+                          {verifiedCount}/{checklistItems.length} {t('taskFieldAgent.verifiedBadge', 'Verified')}
                         </span>
                       </div>
-                    ))}
-                  </div>
+                      <div className="bg-white border border-[#e2eaf5] rounded-xl p-3 space-y-2">
+                        <div className="space-y-1">
+                          {checklistItems.map((item) => (
+                            <button
+                              key={item.label}
+                              type="button"
+                              onClick={() => handleToggleChecklistItem(resultModalTask, item.label)}
+                              className="w-full flex items-center justify-between text-xs py-1 px-1.5 -mx-1.5 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer group text-left"
+                            >
+                              <span className="flex items-center gap-2.5 min-w-0">
+                                <span
+                                  className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                    item.is_verified
+                                      ? 'bg-emerald-500 border-emerald-500 text-white'
+                                      : 'bg-white border-slate-300 group-hover:border-blue-400'
+                                  }`}
+                                >
+                                  {item.is_verified && <Check size={11} className="stroke-[3]" />}
+                                </span>
+                                <span className={item.is_verified ? 'text-slate-800 font-medium' : 'text-slate-600'}>
+                                  {item.label}
+                                </span>
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded border text-[10px] font-bold shrink-0 ${
+                                  item.is_verified
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                    : 'bg-amber-50 border-amber-200 text-amber-700'
+                                }`}
+                              >
+                                {item.is_verified
+                                  ? t('taskFieldAgent.verifiedBadge', 'Verified')
+                                  : t('taskFieldAgent.pendingBadge', 'Pending')}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
 
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-slate-500 text-[11px]">{t('taskFieldAgent.dangerousGoodsLabel', 'Dangerous Goods:')}</span>
-                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold text-[10px]">
-                        NO
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-slate-500 text-[11px]">{t('taskFieldAgent.specialHandlingLabel', 'Special Handling:')}</span>
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#fffbeb] border border-[#fef3c7] text-[#b45309] text-[10px] font-bold">
-                        <RefreshCw size={10} className="text-[#b45309]" />
-                        <span>YES (Kooler / Priority Cargo)</span>
-                      </span>
-                    </div>
-                  </div>
-                </div>
+                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap text-xs">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-slate-500 text-[11px]">{t('taskFieldAgent.dangerousGoodsLabel', 'Dangerous Goods:')}</span>
+                            <span
+                              className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+                                resultModalTask.is_dangerous_goods
+                                  ? 'bg-red-50 border border-red-200 text-red-700'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {resultModalTask.is_dangerous_goods ? 'YES' : 'NO'}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-slate-500 text-[11px]">{t('taskFieldAgent.specialHandlingLabel', 'Special Handling:')}</span>
+                            {resultModalTask.special_handling?.trim() ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#fffbeb] border border-[#fef3c7] text-[#b45309] text-[10px] font-bold">
+                                <RefreshCw size={10} className="text-[#b45309]" />
+                                <span>YES ({resultModalTask.special_handling})</span>
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold text-[10px]">
+                                NO
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               {/* 7. FIELD ISSUES */}
@@ -3531,7 +3656,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                       </span>
                     </div>
                     <p className="text-[10px] font-bold text-red-600 mt-3">{t('taskFieldAgent.agentIssueNoteLabel', 'Agent Issue Note:')}</p>
-                    <p className="mt-1.5 rounded-md border border-red-200 bg-white/70 px-3 py-2 text-[11px] italic text-red-600 leading-relaxed">
+                    <p className="mt-1.5 rounded-md border border-red-200 bg-white/70 px-3 py-2 text-[11px] italic text-red-600 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-h-40 overflow-y-auto">
                       &ldquo;{resultModalTask.issue_note || t('taskFieldAgent.noAgentNoteDefault', 'No additional notes from field agent.')}&rdquo;
                     </p>
                   </div>
@@ -3764,7 +3889,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                       onKeyDown={(e) => handleKeyDownMaxWords(e, editNotes, MAX_FIELD_NOTE_WORDS, MAX_FIELD_NOTE_WORD_CHARS)}
                       onChange={(e) => handleMax50WordsChange(e.target.value, setEditNotes)}
                       placeholder="Tambahkan catatan revisi transaksi..."
-                      className={`w-full bg-white border rounded-lg px-2.5 py-1.5 text-xs text-slate-800 outline-none resize-none ${
+                      className={`w-full bg-white border rounded-lg px-2.5 py-1.5 text-xs text-slate-800 outline-none resize-none break-words [overflow-wrap:anywhere] ${
                         isNoteLimitReached(editNotes)
                           ? 'border-red-500 focus:border-red-600'
                           : 'border-slate-300 focus:border-blue-500'

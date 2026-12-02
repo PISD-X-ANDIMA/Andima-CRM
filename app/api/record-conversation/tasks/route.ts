@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getFieldAgentTasks, saveFieldTaskNote } from '@/backend/record_conversation/worksheetService';
+import { getFieldAgentTasks, saveFieldTaskNote, saveSalesChecklist } from '@/backend/record_conversation/worksheetService';
 import { validateFieldNoteText } from '@/backend/record_conversation/noteLimits';
 import { getCompanyScope } from '@/lib/services/access-scope';
 import { createAdminSupabaseClient, createServerSupabaseClient } from '@/lib/supabase/server';
@@ -73,7 +73,7 @@ export async function PATCH(request: NextRequest) {
     const body = await request.json();
     const taskId = typeof body.taskId === 'string' ? body.taskId.replace(/^tsk-/, '') : '';
     const action = body.action;
-    if (!taskId || !['approve', 'request', 'archive'].includes(action)) {
+    if (!taskId || !['approve', 'request', 'archive', 'checklist'].includes(action)) {
       return NextResponse.json({ success: false, error: 'taskId and a valid action are required.' }, { status: 400 });
     }
 
@@ -90,13 +90,15 @@ export async function PATCH(request: NextRequest) {
     if (!task) {
       return NextResponse.json({ success: false, error: 'Task not found.' }, { status: 404 });
     }
-    const normalizedStatus = String(task.status || '').trim().toLowerCase();
-    if (normalizedStatus !== 'completed' && normalizedStatus !== 'has issue' && normalizedStatus !== 'has_issue') {
-      return NextResponse.json({ success: false, error: 'Only submitted reports can be reviewed.' }, { status: 409 });
-    }
+    if (action !== 'checklist') {
+      const normalizedStatus = String(task.status || '').trim().toLowerCase();
+      if (normalizedStatus !== 'completed' && normalizedStatus !== 'has issue' && normalizedStatus !== 'has_issue') {
+        return NextResponse.json({ success: false, error: 'Only submitted reports can be reviewed.' }, { status: 409 });
+      }
 
-    if (action === 'approve' && normalizedStatus === 'completed' && task.review_status === 'Completed') {
-      return NextResponse.json({ success: false, error: 'This task is already completed and approved.' }, { status: 409 });
+      if (action === 'approve' && normalizedStatus === 'completed' && task.review_status === 'Completed') {
+        return NextResponse.json({ success: false, error: 'This task is already completed and approved.' }, { status: 409 });
+      }
     }
 
     if (!scope.isManager) {
@@ -108,6 +110,33 @@ export async function PATCH(request: NextRequest) {
       if (!job?.customer_id || !scope.companyIds.includes(job.customer_id)) {
         return NextResponse.json({ success: false, error: 'This report is outside your company scope.' }, { status: 403 });
       }
+    }
+
+    if (action === 'checklist') {
+      if (scope.isManager) {
+        return NextResponse.json({ success: false, error: 'Managers have read-only access.' }, { status: 403 });
+      }
+      if (!Array.isArray(body.checklists)) {
+        return NextResponse.json({ success: false, error: 'checklists array is required.' }, { status: 400 });
+      }
+      const saved = await saveSalesChecklist({
+        taskId,
+        checklists: body.checklists,
+        updatedBy: scope.userId || null,
+      });
+      if (!saved.success) {
+        return NextResponse.json(
+          { success: false, error: saved.error || 'Failed to save verification checklist.' },
+          { status: 500 }
+        );
+      }
+      return NextResponse.json({
+        success: true,
+        data: {
+          taskId,
+          checklists: saved.data,
+        },
+      });
     }
 
     const hasCustomNotes = typeof body.notes === 'string' && body.notes.trim().length > 0;

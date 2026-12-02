@@ -4,7 +4,7 @@ export const id: TranslationType = {
   // Navigation & Shell
   nav: {
     crm: "CRM",
-    dashboard: "Dasbor",
+    dashboard: "Beranda",
     companyList: "Daftar Perusahaan",
     meetingSchedule: "Jadwal Pertemuan",
     recordConversation: "Catatan Percakapan",
@@ -89,8 +89,8 @@ export const id: TranslationType = {
   },
   // Dashboard
   dashboard: {
-    title: "Dasbor Sales Executive",
-    managerTitle: "Dasbor Manager of Customer Success",
+    title: "Beranda Sales Executive",
+    managerTitle: "Beranda Manager of Customer Success",
     totalCustomer: "Total Pelanggan",
     activeCustomerPortfolio: "Portofolio pelanggan aktif",
     meetingThisWeek: "Pertemuan Minggu Ini",
@@ -237,7 +237,7 @@ export const id: TranslationType = {
   },
   // Mobile UI
   mobile: {
-    home: "Dasbor",
+    home: "Beranda",
     companies: "Perusahaan",
     schedule: "Jadwal",
     notes: "Notulensi",
@@ -247,7 +247,7 @@ export const id: TranslationType = {
   },
   // Manager
   manager: {
-    title: "Dasbor Manajer",
+    title: "Beranda Manajer",
     subtitle: "Ringkasan seluruh tim. Angka-angka ini selalu mencakup semua Sales Executive, terlepas dari filter yang dipilih.",
     totalSalesExec: "Total Sales Executive",
     activeUsers: "Pengguna aktif",

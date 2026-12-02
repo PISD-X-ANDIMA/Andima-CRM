@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { ManagerBackupBell } from "@/components/dashboard/ManagerBackupBell";
 import { HeaderNotificationBell } from "@/components/dashboard/HeaderNotificationBell";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { useLanguage } from "@/lib/i18n/LanguageContext";
 import { useSidebarToggle } from "@/components/dashboard/DashboardShell";
 
 export function DashboardHeader({
@@ -19,6 +20,7 @@ export function DashboardHeader({
   initialUsername?: string;
 }) {
   const pathname = usePathname();
+  const { t, language } = useLanguage();
   const { toggleSidebar } = useSidebarToggle();
   const [username, setUsername] = useState<string>(initialUsername || "");
   const [storedRole, setStoredRole] = useState<string>(userRole || "");
@@ -60,7 +62,10 @@ export function DashboardHeader({
   );
 
   // Role title for breadcrumbs (strictly "Manager of Customer Success" without typo)
-  const roleTitle = isActuallyManager ? "Manager of Customer Success" : "Sales Executive";
+  const crmLabel = t("nav.crm", "CRM");
+  const roleTitle = isActuallyManager
+    ? t("nav.managerCustomerSuccess", "Manager of Customer Success")
+    : t("nav.salesExecutive", "Sales Executive");
   const roleSubtitle = isActuallyManager ? "Manager" : "Sales";
   const displayName = username || (isActuallyManager ? "Kentson Thiodarent" : "Zefanya Christian Sutjahja");
   const initial = displayName.charAt(0).toUpperCase() || (isActuallyManager ? "K" : "Z");
@@ -68,7 +73,7 @@ export function DashboardHeader({
   const breadcrumbs = useMemo(() => {
     // 1. Root dashboard
     if (pathname === "/dashboard") {
-      return ["CRM", roleTitle];
+      return [crmLabel, roleTitle];
     }
 
     // 2. Dashboard role homepage
@@ -76,42 +81,55 @@ export function DashboardHeader({
       pathname === "/dashboard/manager-customer-success" ||
       pathname === "/dashboard/sales-executive"
     ) {
-      return ["CRM", roleTitle, "Dashboard"];
+      return [crmLabel, roleTitle, t("nav.dashboard", "Dashboard")];
     }
 
     // 3. Specific module pages
     if (pathname.includes("role-management")) {
-      return ["CRM", roleTitle, "Manage User Role"];
+      return [crmLabel, roleTitle, language === "id" ? "Kelola Peran Pengguna" : "Manage User Role"];
     }
     if (pathname.includes("company-list")) {
       const parts = pathname.split("/").filter(Boolean);
+      const companyListLabel = t("nav.companyList", "Company List");
       if (parts.length > 2 && parts[2] !== "") {
-        return ["CRM", roleTitle, "Company List", "Detail"];
+        return [crmLabel, roleTitle, companyListLabel, "Detail"];
       }
-      return ["CRM", roleTitle, "Company List"];
+      return [crmLabel, roleTitle, companyListLabel];
     }
     if (pathname.includes("meeting-schedule")) {
-      return ["CRM", roleTitle, "Meeting Schedule"];
+      return [crmLabel, roleTitle, t("nav.meetingSchedule", "Meeting Schedule")];
     }
     if (pathname.includes("record-conversation")) {
-      return ["CRM", roleTitle, "Record Conversation"];
+      return [crmLabel, roleTitle, t("nav.recordConversation", "Record Conversation")];
     }
     if (pathname.includes("task-of-field-agent")) {
-      return ["CRM", roleTitle, isActuallyManager ? "Task Of Field Agent" : "Task Field Agent"];
+      return [
+        crmLabel,
+        roleTitle,
+        isActuallyManager
+          ? t("nav.taskOfFieldAgent", "Task Of Field Agent")
+          : t("nav.monitoringTaskFieldAgent", "Monitoring Task of Field Agent"),
+      ];
     }
     if (pathname.includes("manage-field-agent-account")) {
-      return ["CRM", roleTitle, "Manage Account"];
+      return [crmLabel, roleTitle, t("nav.manageAccounts", "Manage Accounts")];
     }
     if (pathname.includes("field-agent-management") || pathname.includes("field-agent-access")) {
-      return ["CRM", roleTitle, isActuallyManager ? "Manage Account" : "Manage Field Agent Accounts"];
+      return [
+        crmLabel,
+        roleTitle,
+        isActuallyManager
+          ? t("nav.manageAccounts", "Manage Accounts")
+          : t("nav.fieldAgentManagement", "Manage Field Agent Accounts"),
+      ];
     }
     if (pathname.includes("need-backup")) {
-      return ["CRM", roleTitle, "Need Backup"];
+      return [crmLabel, roleTitle, language === "id" ? "Butuh Bantuan" : "Need Backup"];
     }
 
     // 4. Dynamic fallback based on segments
     const segments = pathname.split("/").filter(Boolean).slice(1);
-    if (!segments.length) return ["CRM", roleTitle];
+    if (!segments.length) return [crmLabel, roleTitle];
 
     const formatted = segments.map((seg) =>
       seg
@@ -120,8 +138,8 @@ export function DashboardHeader({
         .join(" ")
     );
 
-    return ["CRM", roleTitle, ...formatted];
-  }, [pathname, isActuallyManager, roleTitle]);
+    return [crmLabel, roleTitle, ...formatted];
+  }, [pathname, isActuallyManager, crmLabel, roleTitle, t, language]);
 
   return (
     <header className="sticky top-0 z-30 -mx-3 -mt-4 sm:-mx-6 sm:-mt-6 lg:-mx-10 lg:-mt-8 mb-6 sm:mb-8 flex min-h-[56px] w-[calc(100%+1.5rem)] sm:w-[calc(100%+3rem)] lg:w-[calc(100%+5rem)] items-center justify-between gap-2 sm:gap-3 border-b border-slate-200 bg-white px-3 sm:px-6 py-2 shadow-2xs">

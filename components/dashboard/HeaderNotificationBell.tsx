@@ -18,10 +18,35 @@ interface NotificationItem {
   tone: "danger" | "warning" | "info" | "success";
   isRead?: boolean;
   markRead?: boolean;
+  readKey?: string;
   conversationId?: string;
 }
 
 const POLL_INTERVAL_MS = 30_000;
+const SALES_READ_STORAGE_KEY = "andima_a2_sales_read_notif_ids";
+
+function loadSalesReadKeys(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(SALES_READ_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveSalesReadKey(readKey: string) {
+  if (typeof window === "undefined") return;
+  try {
+    const keys = loadSalesReadKeys();
+    keys.add(readKey);
+    window.localStorage.setItem(SALES_READ_STORAGE_KEY, JSON.stringify(Array.from(keys)));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function formatDate(value: string | null, lang: "EN" | "ID"): string {
   if (!value) return "-";
@@ -177,43 +202,39 @@ export function HeaderNotificationBell({
         return;
       }
 
-      // Sales Executive: Need Assistance alerts for their own companies.
+      // Sales Executive (A2): Need Assistance notifications ONLY after Manager responds.
       const res = await fetch("/api/record-conversation/alerts", { cache: "no-store" });
       const json = await res.json();
       if (res.ok && json?.success) {
         const rows = Array.isArray(json.items) ? json.items : [];
+        const respondedRows = rows.filter((a: any) =>
+          Boolean(a.responded_at || a.manager_notes || a.status === "Reviewed")
+        );
+        const readKeys = loadSalesReadKeys();
         setItems(
-          rows.map((a: any) => {
-            const responded = Boolean(
-              a.responded_at || a.manager_notes || a.status === "Reviewed"
-            );
+          respondedRows.map((a: any) => {
             const manager = a.manager_name || "Manager";
-            const summary = a.summary || "";
-            let subEn: string;
-            let subId: string;
-            if (responded && a.manager_notes) {
-              subEn = `${manager}: ${a.manager_notes}`;
-              subId = subEn;
-            } else if (responded) {
-              subEn = `${manager} has responded to your Need Assistance request.`;
-              subId = `${manager} telah merespons permintaan Need Assistance Anda.`;
-            } else {
-              subEn = `Waiting for manager response — ${summary}`;
-              subId = `Menunggu jawaban manajer — ${summary}`;
-            }
+            const readKey = `${a.id}:${a.responded_at || a.status || "reviewed"}`;
+            const subEn = a.manager_notes
+              ? `${manager}: ${a.manager_notes}`
+              : `${manager} has responded to your Need Assistance request.`;
+            const subId = a.manager_notes
+              ? `${manager}: ${a.manager_notes}`
+              : `${manager} telah merespons permintaan Need Assistance Anda.`;
             return {
               id: String(a.id),
               title: a.company_name || "Company",
               subtitleEn: subEn,
               subtitleId: subId,
-              status: a.status || "Pending",
-              date: a.alerted_at || a.conversation_created_at || null,
+              status: a.status || "Reviewed",
+              date: a.responded_at || a.alerted_at || a.conversation_created_at || null,
               href: a.conversation_id
                 ? `/dashboard/record-conversation?open_conv_id=${encodeURIComponent(a.conversation_id)}`
                 : "/dashboard/record-conversation",
-              tone: responded ? ("success" as const) : ("warning" as const),
-              isRead: Boolean(a.is_read),
+              tone: "success" as const,
+              isRead: Boolean(a.is_read) || readKeys.has(readKey),
               markRead: true,
+              readKey,
               conversationId: a.conversation_id,
             };
           })
@@ -232,7 +253,24 @@ export function HeaderNotificationBell({
   useEffect(() => {
     void load();
     const timer = setInterval(load, POLL_INTERVAL_MS);
-    return () => clearInterval(timer);
+    const onSalesNotifRead = (event: Event) => {
+      const convId = (event as CustomEvent<{ conversationId?: string }>).detail?.conversationId;
+      if (!convId) return;
+      setItems((prev) =>
+        prev.map((row) => {
+          if (row.markRead && row.conversationId === convId) {
+            saveSalesReadKey(row.readKey || row.id);
+            return { ...row, isRead: true };
+          }
+          return row;
+        })
+      );
+    };
+    window.addEventListener("sales-notif-read", onSalesNotifRead);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("sales-notif-read", onSalesNotifRead);
+    };
   }, [load]);
 
   useEffect(() => {
@@ -260,17 +298,11 @@ export function HeaderNotificationBell({
   const count = items.filter((item) => !item.isRead).length;
 
   const handleItemClick = (item: NotificationItem) => {
-    if (item.markRead && item.conversationId) {
-      // Optimistic: pindah ke bagian "sudah dibaca" dan badge turun seketika.
+    if (item.markRead) {
+      saveSalesReadKey(item.readKey || item.id);
       setItems((prev) =>
         prev.map((row) => (row.id === item.id ? { ...row, isRead: true } : row))
       );
-      void fetch("/api/record-conversation/alerts", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversationId: item.conversationId, is_read: true }),
-        keepalive: true,
-      }).catch(() => undefined);
     }
     setIsOpen(false);
   };

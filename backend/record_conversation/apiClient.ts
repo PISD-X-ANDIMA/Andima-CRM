@@ -186,9 +186,14 @@ export async function fetchApiWorksheetDetail(id: number): Promise<WorksheetItem
  */
 export async function uploadApiFile(
   file: File,
-  channelType?: string | null
-): Promise<{ success: boolean; data?: UploadedFileMetadata; error?: string }> {
+  channelType?: string | null,
+  signal?: AbortSignal
+): Promise<{ success: boolean; data?: UploadedFileMetadata; error?: string; aborted?: boolean }> {
   try {
+    if (signal?.aborted) {
+      return { success: false, aborted: true };
+    }
+
     const formData = new FormData();
     formData.append('file', file);
     if (channelType) {
@@ -198,7 +203,12 @@ export async function uploadApiFile(
     const res = await fetch(`${BASE_URL}/upload`, {
       method: 'POST',
       body: formData,
+      signal,
     });
+
+    if (signal?.aborted) {
+      return { success: false, aborted: true };
+    }
 
     let json: any = null;
     const contentType = res.headers.get('content-type') || '';
@@ -211,6 +221,9 @@ export async function uploadApiFile(
     }
 
     if (!res.ok || !json?.success) {
+      if (json?.aborted || res.status === 499) {
+        return { success: false, aborted: true };
+      }
       return {
         success: false,
         error: json?.error || `Gagal mengunggah berkas "${file.name}".`,
@@ -222,6 +235,9 @@ export async function uploadApiFile(
       data: json.data,
     };
   } catch (err: any) {
+    if (signal?.aborted || err?.name === 'AbortError') {
+      return { success: false, aborted: true };
+    }
     return {
       success: false,
       error: `Gagal mengunggah berkas "${file.name}": ${err?.message || 'Terjadi kesalahan koneksi.'}`,

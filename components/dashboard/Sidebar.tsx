@@ -10,8 +10,8 @@ import { useLanguage as useI18nLanguage } from "@/lib/i18n/LanguageContext";
 import { useLanguage } from "@/lib/useLanguage";
 
 const menuTranslationsId: Record<string, string> = {
-  "Dashboard": "Dasbor",
-  "Field Agent Dashboard": "Dasbor Field Agent",
+  "Dashboard": "Beranda",
+  "Field Agent Dashboard": "Beranda Field Agent",
   "My Tasks": "Tugas Saya",
   "Field Reports": "Laporan Lapangan",
   "Company List": "Daftar Perusahaan",
@@ -105,7 +105,7 @@ export function Sidebar({ onHide }: { onHide?: () => void } = {}) {
 
   const getMenuTitle = (href: string, fallbackName: string) => {
     if (href.includes("field-agent?tab=dashboard")) {
-      return lang === "ID" ? "Dasbor Field Agent" : "Field Agent Dashboard";
+      return lang === "ID" ? "Beranda Field Agent" : "Field Agent Dashboard";
     }
     if (
       href.includes("/sales-executive") ||

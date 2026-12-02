@@ -30,7 +30,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const result = await uploadConversationFile(file, channelType);
+    const result = await uploadConversationFile(file, channelType, request.signal);
+
+    if (result.aborted || request.signal.aborted) {
+      return NextResponse.json(
+        {
+          success: false,
+          aborted: true,
+          error: 'Upload cancelled by client.',
+        },
+        { status: 499 }
+      );
+    }
 
     if (!result.success) {
       return NextResponse.json(

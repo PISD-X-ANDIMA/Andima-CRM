@@ -47,14 +47,20 @@ export function validateFile(file: File, channelType?: string | null): { valid: 
  */
 export async function uploadConversationFile(
   file: File,
-  channelType?: string | null
+  channelType?: string | null,
+  signal?: AbortSignal
 ): Promise<{
   success: boolean;
   data?: UploadedFileMetadata;
   error?: string;
   statusCode?: number;
+  aborted?: boolean;
 }> {
   try {
+    if (signal?.aborted) {
+      return { success: false, aborted: true, error: 'Upload dibatalkan.', statusCode: 499 };
+    }
+
     const validation = validateFile(file, channelType);
     if (!validation.valid) {
       return { success: false, error: validation.error, statusCode: 400 };
@@ -68,6 +74,9 @@ export async function uploadConversationFile(
     const filePath = `conversations/${Date.now()}/${sanitizedFileName}`;
 
     const arrayBuffer = await file.arrayBuffer();
+    if (signal?.aborted) {
+      return { success: false, aborted: true, error: 'Upload dibatalkan.', statusCode: 499 };
+    }
     const buffer = Buffer.from(arrayBuffer);
 
     // Unggah ke Supabase Storage
@@ -77,6 +86,11 @@ export async function uploadConversationFile(
         contentType: file.type || 'application/octet-stream',
         upsert: false,
       });
+
+    if (signal?.aborted) {
+      await supabase.storage.from(BUCKET_NAME).remove([filePath]).catch(() => undefined);
+      return { success: false, aborted: true, error: 'Upload dibatalkan.', statusCode: 499 };
+    }
 
     if (uploadError) {
       return {
@@ -100,6 +114,9 @@ export async function uploadConversationFile(
       },
     };
   } catch (err: any) {
+    if (signal?.aborted || err?.name === 'AbortError') {
+      return { success: false, aborted: true, error: 'Upload dibatalkan.', statusCode: 499 };
+    }
     return {
       success: false,
       error: `Gagal mengunggah berkas "${file.name}": ${err?.message || 'Terjadi kesalahan pada storage.'}`,

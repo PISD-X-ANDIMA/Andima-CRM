@@ -10,6 +10,109 @@ import {
   NeedBackupTicket
 } from './types';
 
+export const DEFAULT_SALES_CHECKLIST_LABELS = [
+  'Quantity & weight match',
+  'Visual condition good',
+  'Safe for flight',
+  'Document conformity',
+  'Airline standard conformity',
+] as const;
+
+export interface SalesChecklistItem {
+  label: string;
+  is_verified: boolean;
+}
+
+export function normalizeSalesChecklist(raw?: unknown): SalesChecklistItem[] {
+  const inputList = Array.isArray(raw) ? raw : [];
+  return DEFAULT_SALES_CHECKLIST_LABELS.map((label, idx) => {
+    const matched = inputList.find(
+      (item: any) => item && typeof item.label === 'string' && item.label === label
+    ) ?? (inputList.length === DEFAULT_SALES_CHECKLIST_LABELS.length ? inputList[idx] : undefined);
+    return {
+      label,
+      is_verified: Boolean((matched as any)?.is_verified),
+    };
+  });
+}
+
+let ensureSalesChecklistTablePromise: Promise<boolean> | null = null;
+
+async function ensureSalesChecklistTable(): Promise<boolean> {
+  if (!ensureSalesChecklistTablePromise) {
+    ensureSalesChecklistTablePromise = prisma
+      .$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS public.a2_task_checklists (
+          task_id TEXT PRIMARY KEY,
+          items JSONB NOT NULL DEFAULT '[]'::jsonb,
+          updated_by TEXT,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+      `)
+      .then(() => true)
+      .catch((err) => {
+        ensureSalesChecklistTablePromise = null;
+        console.warn('Unable to ensure a2_task_checklists table:', err);
+        return false;
+      });
+  }
+  return ensureSalesChecklistTablePromise;
+}
+
+export async function getSalesChecklistsMap(taskIds: string[]): Promise<Map<string, SalesChecklistItem[]>> {
+  const map = new Map<string, SalesChecklistItem[]>();
+  if (taskIds.length === 0) return map;
+  try {
+    const ok = await ensureSalesChecklistTable();
+    if (!ok) return map;
+    const rows = await prisma.$queryRawUnsafe<Array<{ task_id: string; items: unknown }>>(
+      'SELECT task_id, items FROM public.a2_task_checklists WHERE task_id = ANY($1::text[])',
+      taskIds
+    );
+    for (const row of rows || []) {
+      map.set(String(row.task_id), normalizeSalesChecklist(row.items));
+    }
+  } catch (err) {
+    console.warn('Unable to load a2_task_checklists:', err);
+  }
+  return map;
+}
+
+export async function saveSalesChecklist(payload: {
+  taskId: string;
+  checklists: unknown;
+  updatedBy?: string | null;
+}): Promise<{ success: boolean; data?: SalesChecklistItem[]; error?: string }> {
+  try {
+    const cleanId = payload.taskId.replace(/^tsk-/, '').trim();
+    if (!cleanId) {
+      return { success: false, error: 'Task ID tidak valid.' };
+    }
+    const ok = await ensureSalesChecklistTable();
+    if (!ok) {
+      return { success: false, error: 'Tabel checklist verifikasi belum tersedia.' };
+    }
+    const normalized = normalizeSalesChecklist(payload.checklists);
+    await prisma.$executeRawUnsafe(
+      `
+        INSERT INTO public.a2_task_checklists (task_id, items, updated_by, updated_at)
+        VALUES ($1, $2::jsonb, $3, now())
+        ON CONFLICT (task_id) DO UPDATE
+        SET items = EXCLUDED.items,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = now()
+      `,
+      cleanId,
+      JSON.stringify(normalized),
+      payload.updatedBy || null
+    );
+    return { success: true, data: normalized };
+  } catch (err: any) {
+    console.error('Failed to save sales checklist:', err);
+    return { success: false, error: err?.message || 'Gagal menyimpan checklist verifikasi.' };
+  }
+}
+
 /**
  * Mengambil daftar penugasan lapangan dari a3_tasks + corp_jobs + a1_customers
  * secara bertahap (server-side pagination).
@@ -78,9 +181,9 @@ export async function getWorksheets(options?: {
   const custIds = (jobsRes.data || []).map((j: any) => j.customer_id).filter(Boolean);
   const custs = custIds.length > 0
     ? await prisma.a1_customers.findMany({
-        where: { id: { in: custIds } },
-        select: { id: true, company_name: true, created_by_name: true },
-      })
+      where: { id: { in: custIds } },
+      select: { id: true, company_name: true, created_by_name: true },
+    })
     : [];
   const custMap = new Map<string, any>((custs || []).map((c) => [c.id, c]));
 
@@ -133,12 +236,13 @@ export async function getWorksheetDetail(worksheetId: number | string, visibleCo
   const t = await prisma.a3_tasks.findUnique({ where: { id: String(worksheetId) } });
   if (!t) return null;
 
-  const [jobRes, agent, docs, handover, latestNote] = await Promise.all([
+  const [jobRes, agent, docs, handover, latestNote, checklistMap] = await Promise.all([
     t.job_id ? (supabase as any).from('corp_jobs').select('id, job_number, customer_id, origin, destination, job_type').eq('id', t.job_id).maybeSingle() : Promise.resolve({ data: null }),
     t.field_agent_id ? prisma.b2_register.findUnique({ where: { id: t.field_agent_id }, select: { full_name: true } }) : Promise.resolve(null),
     prisma.a3_task_documents.findMany({ where: { task_id: t.id } }),
     prisma.a3_task_handovers.findFirst({ where: { task_id: t.id } }),
     prisma.a2_field_task_notes.findFirst({ where: { task_id: t.id }, orderBy: { created_at: 'desc' } }),
+    getSalesChecklistsMap([t.id]),
   ]);
 
   const job = jobRes.data;
@@ -162,9 +266,23 @@ export async function getWorksheetDetail(worksheetId: number | string, visibleCo
   const agentName = String(agent?.full_name || 'Field Agent');
   const initials = agentName.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase() || 'FA';
 
+  const jobNumber = job?.job_number || '';
+  const jobVerification = jobNumber
+    ? await prisma.job_verifications
+        .findFirst({
+          where: { job_number: jobNumber },
+          orderBy: { created_at: 'desc' },
+          select: { dangerous_goods: true, special_handling: true },
+        })
+        .catch(() => null)
+    : null;
+  const specialHandlingText = Array.isArray(jobVerification?.special_handling)
+    ? jobVerification.special_handling.filter(Boolean).join(', ')
+    : '';
+
   return {
     worksheet_id: t.id,
-    job_no: job?.job_number || `#JOB-${t.id}`,
+    job_no: jobNumber || `#JOB-${t.id}`,
     customer_id: job?.customer_id || '',
     company_name: companyName,
     field_agent_name: agentName,
@@ -174,6 +292,8 @@ export async function getWorksheetDetail(worksheetId: number | string, visibleCo
     status_kendala: t.issue_description || 'Normal',
     has_issue: Boolean(t.issue_description) || t.status === 'Has Issue' || t.status === 'has_issue',
     issue_note: t.issue_description || undefined,
+    is_dangerous_goods: Boolean(jobVerification?.dangerous_goods),
+    special_handling: specialHandlingText,
     physical_items: handover ? [
       { id: 'pi-1', worksheet_id: t.id, item_label: 'Gross Weight', item_value: String(handover.actual_weight_kg || 0), item_unit: 'Kg', sort_order: 1 },
       { id: 'pi-2', worksheet_id: t.id, item_label: 'Cargo Pieces', item_value: String(handover.total_koli || 0), item_unit: 'Koli', sort_order: 2 }
@@ -189,8 +309,8 @@ export async function getWorksheetDetail(worksheetId: number | string, visibleCo
       is_verified: true,
       sort_order: idx + 1
     })),
-    documents: docs || [],
-    checklists: [],
+    documents: (docs || []).filter((d: any) => d.doc_type !== '4_photos'),
+    checklists: checklistMap.get(t.id) || normalizeSalesChecklist([]),
     notes: latestNote?.notes || undefined,
     created_at: t.created_at,
     updated_at: t.updated_at,
@@ -227,7 +347,7 @@ export async function getFieldAgentTasks(
     const jobIds = tasks.map((t) => t.job_id).filter(Boolean);
     const agentIds = tasks.map((t) => t.field_agent_id).filter((id): id is string => Boolean(id));
 
-    const [jobsRes, users, handovers, docs, notes] = await Promise.all([
+    const [jobsRes, users, handovers, docs, notes, checklistMap] = await Promise.all([
       jobIds.length > 0 ? db.from('corp_jobs').select('id, job_number, customer_id, origin, destination, job_type').in('id', jobIds) : Promise.resolve({ data: [] }),
       agentIds.length > 0
         ? prisma.b2_register.findMany({ where: { id: { in: agentIds } }, select: { id: true, full_name: true } })
@@ -236,10 +356,11 @@ export async function getFieldAgentTasks(
       prisma.a3_task_documents.findMany({ where: { task_id: { in: taskIds } } }),
       taskIds.length > 0
         ? prisma.a2_field_task_notes.findMany({
-            where: { task_id: { in: taskIds } },
-            orderBy: { created_at: 'desc' },
-          })
+          where: { task_id: { in: taskIds } },
+          orderBy: { created_at: 'desc' },
+        })
         : Promise.resolve([]),
+      getSalesChecklistsMap(taskIds),
     ]);
 
     const jobMap = new Map<string, any>((jobsRes.data || []).map((j: any) => [j.id, j]));
@@ -255,19 +376,50 @@ export async function getFieldAgentTasks(
 
     const latestNoteMap = new Map<string, any>();
     (notes || []).forEach((n) => {
+      const noteText = typeof n.notes === 'string' ? n.notes.trim() : '';
+      if (!noteText || noteText.startsWith('Handover location:') || noteText.startsWith('GPS Penerimaan:')) {
+        return;
+      }
       if (!latestNoteMap.has(n.task_id)) {
         latestNoteMap.set(n.task_id, n);
       }
     });
 
     const custIds = (jobsRes.data || []).map((j: any) => j.customer_id).filter(Boolean);
-    const custs = custIds.length > 0
-      ? await prisma.a1_customers.findMany({
-          where: { id: { in: custIds } },
-          select: { id: true, company_name: true, created_by_name: true },
-        })
-      : [];
+    const jobNumbers: string[] = Array.from(
+      new Set<string>(
+        (jobsRes.data || [])
+          .map((j: any) => (typeof j.job_number === 'string' ? j.job_number : ''))
+          .filter(Boolean)
+      )
+    );
+    const [custs, verifications] = await Promise.all([
+      custIds.length > 0
+        ? prisma.a1_customers.findMany({
+            where: { id: { in: custIds } },
+            select: { id: true, company_name: true, created_by_name: true },
+          })
+        : Promise.resolve([]),
+      jobNumbers.length > 0
+        ? prisma.job_verifications
+            .findMany({
+              where: { job_number: { in: jobNumbers } },
+              orderBy: { created_at: 'desc' },
+              select: { job_number: true, dangerous_goods: true, special_handling: true },
+            })
+            .catch(() => [])
+        : Promise.resolve([]),
+    ]);
     const custMap = new Map<string, any>((custs || []).map((c) => [c.id, c]));
+    const verificationMap = new Map<string, { dangerous_goods: boolean; special_handling: string[] }>();
+    for (const v of verifications || []) {
+      if (!verificationMap.has(v.job_number)) {
+        verificationMap.set(v.job_number, {
+          dangerous_goods: Boolean(v.dangerous_goods),
+          special_handling: Array.isArray(v.special_handling) ? v.special_handling.filter(Boolean) : [],
+        });
+      }
+    }
 
     const allowedCompanyIds = Array.isArray(visibleCompanyIds) ? new Set(visibleCompanyIds) : null;
 
@@ -284,6 +436,7 @@ export async function getFieldAgentTasks(
         const handover = handoverMap.get(t.id);
         const docs = docsByTask.get(t.id) || [];
         const latestNote = latestNoteMap.get(t.id);
+        const verif = job?.job_number ? verificationMap.get(job.job_number) : undefined;
         const isCompletedTask = t.status === 'Completed' || t.review_status === 'Completed';
         const isIssue = !isCompletedTask && (Boolean(t.issue_description) || t.status === 'Has Issue' || t.status === 'has_issue');
 
@@ -307,6 +460,8 @@ export async function getFieldAgentTasks(
           issue_note: t.issue_description || undefined,
           gross_weight: handover?.actual_weight_kg ? `${handover.actual_weight_kg} Kg` : '0 Kg',
           cargo_pieces: handover?.total_koli ? `${handover.total_koli} Koli` : '0 Koli',
+          is_dangerous_goods: Boolean(verif?.dangerous_goods),
+          special_handling: verif?.special_handling?.join(', ') || '',
           handover_location: job?.destination || 'Area Operasional Kargo',
           handover_datetime: handover?.handover_time || t.completed_at || t.created_at,
           photo_count: photoDocs.length,
@@ -317,6 +472,7 @@ export async function getFieldAgentTasks(
             size: fileTypeFromName(fileNameFromUrl(d.file_url || '', ''), 'file').toUpperCase(),
             url: d.file_url,
           })),
+          checklists: checklistMap.get(t.id) || normalizeSalesChecklist([]),
           notes: latestNote?.notes || undefined,
           notes_timestamp: toIsoString(latestNote?.created_at) || undefined,
           notes_author: latestNote?.sales_id ? userMap.get(latestNote.sales_id) || 'Sales Executive' : 'Sales Executive',

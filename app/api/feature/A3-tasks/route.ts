@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
+  getSalesChecklistsMap,
+  normalizeSalesChecklist,
+} from "@/backend/record_conversation/worksheetService";
+import {
   A3HttpError,
   a3ErrorResponse,
   getA3WriteClient,
@@ -337,9 +341,16 @@ export async function GET(request: NextRequest) {
           .maybeSingle();
         await assertJobBelongsToSupervisor(db, agentId, taskJob);
       }
-      const [{ job, handover, docs, agentName }, taskNotes] = await Promise.all([
+      const [{ job, handover, docs, agentName }, taskNotes, salesChecklistMap, verificationRow] = await Promise.all([
         loadTaskBundle(db, task),
         loadMergedTaskNotes([task.id]),
+        getSalesChecklistsMap([task.id]),
+        prisma.job_verifications
+          .findFirst({
+            where: { job_number: jobNumber },
+            orderBy: { created_at: "desc" },
+          })
+          .catch(() => null),
       ]);
       const handoverLocationNote = (taskNotes || []).find((n) =>
         typeof n.notes === "string" && n.notes.startsWith("Handover location:"),
@@ -398,6 +409,19 @@ export async function GET(request: NextRequest) {
               }]
             : [],
           notes: replyNotes,
+          verification: verificationRow
+            ? {
+                id: verificationRow.id,
+                job_number: verificationRow.job_number,
+                document_verification: verificationRow.document_verification,
+                package_condition: verificationRow.package_condition,
+                airline_standard: verificationRow.airline_standard,
+                dangerous_goods: verificationRow.dangerous_goods,
+                special_handling: verificationRow.special_handling,
+                created_at: verificationRow.created_at.toISOString(),
+              }
+            : null,
+          sales_checklists: salesChecklistMap.get(task.id) || normalizeSalesChecklist([]),
           history: [],
         },
       });

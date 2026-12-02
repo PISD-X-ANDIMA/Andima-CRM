@@ -127,7 +127,7 @@ export default function FieldAgentDashboard({
       {/* Title Header (Proporsional dengan A1 Sales Executive Dashboard) */}
       <section>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-          {isId ? "Dasbor Field Agent" : "Field Agent Dashboard"}
+          {isId ? "Beranda Field Agent" : "Field Agent Dashboard"}
         </h1>
         <p className="mt-0.5 text-xs sm:text-sm font-normal text-slate-500">
           {isId
