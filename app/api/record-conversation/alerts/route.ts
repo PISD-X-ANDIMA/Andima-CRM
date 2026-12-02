@@ -2,8 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getCurrentUserScope } from '@/lib/auth/roles';
 import { getCompanyScope } from '@/lib/services/access-scope';
-import { prisma } from '@/lib/prisma';
-import { toDateString, toIsoString } from '@/lib/prisma-helpers';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,33 +42,36 @@ interface PositionRow {
 }
 
 async function resolveEmployeeInfo(
-  _supabase: any,
+  supabase: any,
   user: { id: string; email?: string | null },
   fallbackName?: string | null
 ): Promise<{ id: string | null; name: string; role: string }> {
   let row: EmployeeRow | null = null;
   if (user.email) {
-    const data = await prisma.b2_register.findFirst({
-      where: { email: { equals: user.email.trim(), mode: 'insensitive' } },
-      select: { id: true, full_name: true, position_id: true },
-    });
-    if (data?.id) row = data;
+    const { data } = await supabase
+      .from('b2_register')
+      .select('id, full_name, position_id')
+      .ilike('email', user.email.trim())
+      .maybeSingle();
+    if (data?.id) row = data as EmployeeRow;
   }
 
   if (!row) {
-    const data = await prisma.b2_register.findUnique({
-      where: { id: user.id },
-      select: { id: true, full_name: true, position_id: true },
-    });
-    if (data?.id) row = data;
+    const { data } = await supabase
+      .from('b2_register')
+      .select('id, full_name, position_id')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (data?.id) row = data as EmployeeRow;
   }
 
   let role = 'Manager of Customer Success';
   if (row?.position_id) {
-    const pos = await prisma.d3_positions.findUnique({
-      where: { id: row.position_id },
-      select: { title: true },
-    });
+    const { data: pos } = await supabase
+      .from('d3_positions')
+      .select('title')
+      .eq('id', row.position_id)
+      .maybeSingle();
     if (pos?.title) role = String(pos.title).trim();
   }
 
@@ -105,38 +106,38 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: true, role: 'sales', count: 0, items: [] });
     }
 
-    const convRows = await prisma.a2_record_conversations.findMany({
-      where: { need_assist: true, customer_id: { in: companyIds } },
-      select: { id: true, customer_id: true, created_by: true, conversation_date: true, created_at: true, summary: true },
-      orderBy: { created_at: 'desc' },
-      take: 50,
-    });
+    const { data: convData, error: convError } = await supabase
+      .from('a2_record_conversations')
+      .select('id, customer_id, created_by, conversation_date, created_at, summary')
+      .eq('need_assist', true)
+      .in('customer_id', companyIds)
+      .order('created_at', { ascending: false })
+      .limit(50);
 
-    const conversations: ConversationRow[] = convRows.map((c) => ({
-      id: c.id,
-      customer_id: c.customer_id,
-      created_by: c.created_by,
-      conversation_date: toDateString(c.conversation_date),
-      created_at: toIsoString(c.created_at),
-      summary: c.summary,
-    }));
+    if (convError) {
+      return NextResponse.json({ success: false, error: convError.message }, { status: 500 });
+    }
+
+    const conversations = (convData || []) as ConversationRow[];
     if (conversations.length === 0) {
       return NextResponse.json({ success: true, role: 'sales', count: 0, items: [] });
     }
 
     const convIds = conversations.map((c) => c.id);
-    const alertDataRows = await prisma.a2_conversation_alerts.findMany({
-      where: { conversation_id: { in: convIds } },
-      select: { id: true, conversation_id: true, manager_id: true, status: true, alerted_at: true },
-    });
+    let { data: alertRows, error: alertErr } = await supabase
+      .from('a2_conversation_alerts')
+      .select('id, conversation_id, manager_id, status, alerted_at, manager_notes, responded_at')
+      .in('conversation_id', convIds);
 
-    const alerts: AlertRow[] = alertDataRows.map((a) => ({
-      id: a.id,
-      conversation_id: a.conversation_id,
-      manager_id: a.manager_id,
-      status: a.status,
-      alerted_at: toIsoString(a.alerted_at),
-    }));
+    if (alertErr) {
+      const fallback = await supabase
+        .from('a2_conversation_alerts')
+        .select('id, conversation_id, manager_id, status, alerted_at')
+        .in('conversation_id', convIds);
+      alertRows = fallback.data as any;
+    }
+
+    const alerts = (alertRows || []) as AlertRow[];
     const alertByConv = new Map(alerts.map((a) => [a.conversation_id, a]));
     const custIds = Array.from(new Set(conversations.map((c) => c.customer_id).filter((id): id is string => Boolean(id))));
     const empIds = Array.from(
@@ -146,24 +147,24 @@ export async function GET(request: NextRequest) {
       ])
     );
 
-    const [compRows, empRows] = await Promise.all([
+    const [compRes, empRes] = await Promise.all([
       custIds.length > 0
-        ? prisma.a1_customers.findMany({ where: { id: { in: custIds } }, select: { id: true, company_name: true } })
-        : Promise.resolve([] as CompanyRow[]),
+        ? supabase.from('a1_customers').select('id, company_name').in('id', custIds)
+        : Promise.resolve({ data: [] as CompanyRow[] }),
       empIds.length > 0
-        ? prisma.b2_register.findMany({ where: { id: { in: empIds } }, select: { id: true, full_name: true, position_id: true } })
-        : Promise.resolve([] as EmployeeRow[]),
+        ? supabase.from('b2_register').select('id, full_name, position_id').in('id', empIds)
+        : Promise.resolve({ data: [] as EmployeeRow[] }),
     ]);
 
-    const emps = empRows;
+    const emps = (empRes.data || []) as EmployeeRow[];
     const posIds = Array.from(new Set(emps.map((e) => e.position_id).filter((id): id is string => Boolean(id))));
-    const posRows =
+    const posRes =
       posIds.length > 0
-        ? await prisma.d3_positions.findMany({ where: { id: { in: posIds } }, select: { id: true, title: true } })
-        : [];
+        ? await supabase.from('d3_positions').select('id, title').in('id', posIds)
+        : { data: [] as PositionRow[] };
 
-    const posMap = new Map(posRows.map((p) => [p.id, p.title || '']));
-    const compMap = new Map(compRows.map((r) => [r.id, r.company_name]));
+    const posMap = new Map(((posRes.data || []) as PositionRow[]).map((p) => [p.id, p.title || '']));
+    const compMap = new Map(((compRes.data || []) as CompanyRow[]).map((r) => [r.id, r.company_name]));
     const empMap = new Map(
       emps.map((r) => [
         r.id,
@@ -202,11 +203,27 @@ export async function GET(request: NextRequest) {
 
   const includeAll = new URL(request.url).searchParams.get('status') === 'all';
 
-  const alertDataRows = await prisma.a2_conversation_alerts.findMany({
-    where: includeAll ? undefined : { status: { in: ['Pending', 'In Progress'] } },
-    select: { id: true, conversation_id: true, manager_id: true, status: true, alerted_at: true },
-    orderBy: { alerted_at: 'desc' },
-  });
+  let alertQuery = supabase
+    .from('a2_conversation_alerts')
+    .select('id, conversation_id, manager_id, status, is_read, alerted_at, manager_notes, responded_at')
+    .order('alerted_at', { ascending: false });
+  if (!includeAll) alertQuery = alertQuery.in('status', ['Pending', 'In Progress']);
+
+  let { data: alertData, error: alertError } = await alertQuery;
+  // Fallback when migration 202612010001 has not been applied yet.
+  if (alertError) {
+    let fallbackQuery = supabase
+      .from('a2_conversation_alerts')
+      .select('id, conversation_id, manager_id, status, alerted_at')
+      .order('alerted_at', { ascending: false });
+    if (!includeAll) fallbackQuery = fallbackQuery.in('status', ['Pending', 'In Progress']);
+    const fallbackRes = await fallbackQuery;
+    alertData = fallbackRes.data as any;
+    alertError = fallbackRes.error;
+  }
+  if (alertError) {
+    return NextResponse.json({ success: false, error: alertError.message }, { status: 500 });
+  }
 
   const currentManager = await resolveEmployeeInfo(
     supabase,
@@ -214,32 +231,22 @@ export async function GET(request: NextRequest) {
     scope.name
   );
 
-  const alerts: AlertRow[] = alertDataRows.map((a) => ({
-    id: a.id,
-    conversation_id: a.conversation_id,
-    manager_id: a.manager_id,
-    status: a.status,
-    alerted_at: toIsoString(a.alerted_at),
-  }));
+  const alerts = (alertData || []) as AlertRow[];
   if (alerts.length === 0) {
     return NextResponse.json({ success: true, count: 0, items: [], currentManager });
   }
 
   const conversationIds = Array.from(new Set(alerts.map((alert) => alert.conversation_id)));
 
-  const conversationDataRows = await prisma.a2_record_conversations.findMany({
-    where: { id: { in: conversationIds } },
-    select: { id: true, customer_id: true, created_by: true, conversation_date: true, created_at: true, summary: true },
-  });
+  const { data: conversationData, error: conversationError } = await supabase
+    .from('a2_record_conversations')
+    .select('id, customer_id, created_by, conversation_date, created_at, summary')
+    .in('id', conversationIds);
+  if (conversationError) {
+    return NextResponse.json({ success: false, error: conversationError.message }, { status: 500 });
+  }
 
-  const conversations: ConversationRow[] = conversationDataRows.map((row) => ({
-    id: row.id,
-    customer_id: row.customer_id,
-    created_by: row.created_by,
-    conversation_date: toDateString(row.conversation_date),
-    created_at: toIsoString(row.created_at),
-    summary: row.summary,
-  }));
+  const conversations = (conversationData || []) as ConversationRow[];
   const conversationMap = new Map(conversations.map((row) => [row.id, row]));
   const customerIds = Array.from(new Set(conversations.map((row) => row.customer_id).filter((id): id is string => Boolean(id))));
   const employeeIds = Array.from(
@@ -249,23 +256,24 @@ export async function GET(request: NextRequest) {
     ])
   );
 
-  const [companyRows, employees] = await Promise.all([
+  const [companyRes, employeeRes] = await Promise.all([
     customerIds.length > 0
-      ? prisma.a1_customers.findMany({ where: { id: { in: customerIds } }, select: { id: true, company_name: true } })
-      : Promise.resolve([] as CompanyRow[]),
+      ? supabase.from('a1_customers').select('id, company_name').in('id', customerIds)
+      : Promise.resolve({ data: [] as CompanyRow[] }),
     employeeIds.length > 0
-      ? prisma.b2_register.findMany({ where: { id: { in: employeeIds } }, select: { id: true, full_name: true, position_id: true } })
-      : Promise.resolve([] as EmployeeRow[]),
+      ? supabase.from('b2_register').select('id, full_name, position_id').in('id', employeeIds)
+      : Promise.resolve({ data: [] as EmployeeRow[] }),
   ]);
 
+  const employees = (employeeRes.data || []) as EmployeeRow[];
   const positionIds = Array.from(new Set(employees.map((e) => e.position_id).filter((id): id is string => Boolean(id))));
-  const positionRows =
+  const positionRes =
     positionIds.length > 0
-      ? await prisma.d3_positions.findMany({ where: { id: { in: positionIds } }, select: { id: true, title: true } })
-      : [];
+      ? await supabase.from('d3_positions').select('id, title').in('id', positionIds)
+      : { data: [] as PositionRow[] };
 
-  const positionMap = new Map(positionRows.map((p) => [p.id, p.title || '']));
-  const companyMap = new Map(companyRows.map((row) => [row.id, row.company_name]));
+  const positionMap = new Map(((positionRes.data || []) as PositionRow[]).map((p) => [p.id, p.title || '']));
+  const companyMap = new Map(((companyRes.data || []) as CompanyRow[]).map((row) => [row.id, row.company_name]));
   const employeeMap = new Map(
     employees.map((row) => [
       row.id,
@@ -341,7 +349,15 @@ export async function PATCH(request: NextRequest) {
 
   // Mark notification as read only (without changing Pending -> Reviewed).
   if (body.is_read !== undefined && body.status === undefined && body.manager_notes === undefined) {
-    return NextResponse.json({ success: true, fallback: true });
+    let readQuery = supabase.from('a2_conversation_alerts').update({ is_read: Boolean(body.is_read) });
+    readQuery = body.conversationId
+      ? readQuery.eq('conversation_id', body.conversationId)
+      : readQuery.eq('id', body.id as string);
+    const { data, error } = await readQuery.select('id, conversation_id, status, is_read').maybeSingle();
+    if (error) {
+      return NextResponse.json({ success: true, fallback: true });
+    }
+    return NextResponse.json({ success: true, data });
   }
 
   const allowedStatuses = ['Pending', 'In Progress', 'Reviewed'];
@@ -365,25 +381,45 @@ export async function PATCH(request: NextRequest) {
     }
   }
   const targetStatus = body.status || 'Reviewed';
-
-  const whereClause = body.conversationId
-    ? { conversation_id: body.conversationId }
-    : { id: body.id as string };
-
-  const existingAlert = await prisma.a2_conversation_alerts.findUnique({
-    where: whereClause,
-    select: { id: true },
-  });
-
-  if (!existingAlert) {
-    return NextResponse.json({ success: false, error: 'Alert not found' }, { status: 404 });
+  const updateFields: Record<string, any> = {
+    status: targetStatus,
+    manager_id: managerId,
+  };
+  if (trimmedNote !== undefined) {
+    updateFields.manager_notes = trimmedNote;
+    updateFields.is_read = true;
+  }
+  if (targetStatus !== 'Pending' || trimmedNote) {
+    updateFields.responded_at = new Date().toISOString();
   }
 
-  const data = await prisma.a2_conversation_alerts.update({
-    where: whereClause,
-    data: { status: targetStatus, manager_id: managerId },
-    select: { id: true, conversation_id: true, status: true, manager_id: true },
-  });
+  let query = supabase.from('a2_conversation_alerts').update(updateFields);
+  query = body.conversationId
+    ? query.eq('conversation_id', body.conversationId)
+    : query.eq('id', body.id as string);
+
+  let { data, error } = await query
+    .select('id, conversation_id, status, manager_id, manager_notes, responded_at')
+    .maybeSingle();
+
+  if (error && trimmedNote === undefined) {
+    let fallbackQuery = supabase
+      .from('a2_conversation_alerts')
+      .update({ status: targetStatus, manager_id: managerId });
+    fallbackQuery = body.conversationId
+      ? fallbackQuery.eq('conversation_id', body.conversationId)
+      : fallbackQuery.eq('id', body.id as string);
+    const fallbackRes = await fallbackQuery.select('id, conversation_id, status').maybeSingle();
+    data = fallbackRes.data as any;
+    error = fallbackRes.error;
+  }
+
+  if (error) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+  if (!data) {
+    return NextResponse.json({ success: false, error: 'Alert not found' }, { status: 404 });
+  }
 
   return NextResponse.json({
     success: true,

@@ -4,10 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Menu } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
-import { HeaderNotificationBell } from "@/components/dashboard/HeaderNotificationBell";
+import { ManagerBackupBell } from "@/components/dashboard/ManagerBackupBell";
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { useSidebarToggle } from "@/components/dashboard/DashboardShell";
-import { useLanguage } from "@/lib/useLanguage";
-import { useLanguage as useI18nLanguage } from "@/lib/i18n/LanguageContext";
 
 export function DashboardHeader({
   isManager = false,
@@ -20,9 +19,7 @@ export function DashboardHeader({
 }) {
   const pathname = usePathname();
   const { toggleSidebar } = useSidebarToggle();
-  const { lang, setLang } = useLanguage();
-  const { setLanguage: setI18nLanguage } = useI18nLanguage();
-  const [username, setUsername] = useState<string>(initialUsername?.trim() || "");
+  const [username, setUsername] = useState<string>(initialUsername || "");
   const [storedRole, setStoredRole] = useState<string>(userRole || "");
 
   useEffect(() => {
@@ -53,37 +50,17 @@ export function DashboardHeader({
     return () => { active = false; };
   }, []);
 
-  // Determine if the current active role is manager or field agent
-  const isActuallyFieldAgent = Boolean(
-    userRole === "field_agent" ||
-    pathname.includes("/dashboard/field-agent") ||
-    storedRole === "field_agent"
-  );
+  // Determine if the current active role is manager
   const isActuallyManager = Boolean(
-    !isActuallyFieldAgent && (
-      isManager ||
-      pathname.includes("manager-customer-success") ||
-      storedRole === "manager_customer_success" ||
-      storedRole === "manager"
-    )
+    isManager ||
+    pathname.includes("manager-customer-success") ||
+    storedRole === "manager_customer_success" ||
+    storedRole === "manager"
   );
 
   // Role title for breadcrumbs (strictly "Manager of Customer Success" without typo)
-  const roleTitle = isActuallyFieldAgent
-    ? "Field Agent"
-    : isActuallyManager
-      ? "Manager of Customer Success"
-      : "Sales Executive";
-  const roleSubtitle = isActuallyFieldAgent
-    ? "Field Agent"
-    : isActuallyManager
-      ? "Manager"
-      : "Sales Exc";
-  const resolvedRole = isActuallyFieldAgent
-    ? "field_agent"
-    : isActuallyManager
-      ? "manager_customer_success"
-      : userRole || "sales_executive";
+  const roleTitle = isActuallyManager ? "Manager of Customer Success" : "Sales Executive";
+  const roleSubtitle = isActuallyManager ? "Manager" : "Sales";
   const displayName = username || (isActuallyManager ? "Kentson Thiodarent" : "Zefanya Christian Sutjahja");
   const initial = displayName.charAt(0).toUpperCase() || (isActuallyManager ? "K" : "Z");
 
@@ -158,7 +135,9 @@ export function DashboardHeader({
           <Menu className="h-[18px] w-[18px] text-white" strokeWidth={2.2} />
         </button>
 
-        <span className="hidden md:inline-block" />
+        <span className="hidden md:inline font-bold text-slate-900 text-[15px] tracking-tight whitespace-nowrap">
+          ANDIMA CRM
+        </span>
 
         <span className="hidden md:inline text-slate-300 font-light select-none text-sm mx-1" aria-hidden="true">
           |
@@ -184,57 +163,35 @@ export function DashboardHeader({
           })}
         </nav>
       </div>
+
       {/* Right: Language Switcher + Divider + Bell + Divider + User Profile */}
-      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-        <div
-          role="group"
-          aria-label="Language selector"
-          className="inline-flex items-center rounded-full bg-slate-100 p-0.5"
-        >
-          {(["EN", "ID"] as const).map((code) => {
-            const active = lang === code;
-            return (
-              <button
-                key={code}
-                type="button"
-                onClick={() => {
-                  setLang(code);
-                  setI18nLanguage(code.toLowerCase() as "en" | "id");
-                }}
-                aria-pressed={active}
-                className={`cursor-pointer rounded-full px-3 py-1 text-xs transition-all ${
-                  active
-                    ? "bg-white font-bold text-[#1458E4] shadow-sm"
-                    : "font-medium text-slate-500 hover:text-slate-700"
-                }`}
-              >
-                {code}
-              </button>
-            );
-          })}
-        </div>
+      <div className="flex shrink-0 items-center gap-2 sm:gap-3.5">
+        {/* Language Switcher */}
+        <LanguageSwitcher />
 
-        <span aria-hidden="true" className="hidden sm:block h-5 w-px bg-[#DCE7FE]" />
+        {/* Notification Bell (Manager of Customer Success & Sales Executive) */}
+        <div className="hidden sm:block h-5 w-px bg-slate-200" aria-hidden="true" />
+        <ManagerBackupBell />
 
-        <HeaderNotificationBell isManager={isActuallyManager} userRole={resolvedRole} />
+        {/* Vertical divider */}
+        <div className="hidden sm:block h-5 w-px bg-slate-200" aria-hidden="true" />
 
-        <span aria-hidden="true" className="hidden sm:block h-5 w-px bg-[#DCE7FE]" />
-
-        <div className="flex items-center gap-2 sm:gap-2.5" aria-label={`Signed in as ${displayName}`}>
-          <span
+        {/* User Profile */}
+        <div className="flex items-center gap-2 sm:gap-2.5">
+          <div
             aria-hidden="true"
             title={`${displayName} (${roleSubtitle})`}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-emerald-200 bg-emerald-50 text-xs font-bold text-emerald-700"
+            className="flex size-[34px] shrink-0 items-center justify-center rounded-full bg-[#1565d8] text-[13px] font-bold text-white shadow-xs"
           >
             {initial}
-          </span>
-          <div className="hidden min-w-0 leading-tight sm:block">
-            <p className="max-w-[180px] truncate text-[13px] font-semibold text-slate-900">
+          </div>
+          <div className="hidden sm:flex flex-col text-left leading-tight">
+            <span className="max-w-[180px] truncate text-[13px] font-semibold text-slate-900 leading-tight">
               {displayName}
-            </p>
-            <p className="max-w-[180px] truncate text-[11px] font-medium text-slate-500">
+            </span>
+            <span className="text-[11px] font-normal text-slate-400">
               {roleSubtitle}
-            </p>
+            </span>
           </div>
         </div>
       </div>
