@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getFieldAgentTasks, saveFieldTaskNote } from '@/backend/record_conversation/worksheetService';
+import { validateFieldNoteText } from '@/backend/record_conversation/noteLimits';
 import { getCompanyScope } from '@/lib/services/access-scope';
 import { createAdminSupabaseClient, createServerSupabaseClient } from '@/lib/supabase/server';
 import { getA3WriteClient, getFieldAgentIdsForSales } from '@/lib/a3';
@@ -106,6 +107,14 @@ export async function PATCH(request: NextRequest) {
         .maybeSingle();
       if (!job?.customer_id || !scope.companyIds.includes(job.customer_id)) {
         return NextResponse.json({ success: false, error: 'This report is outside your company scope.' }, { status: 403 });
+      }
+    }
+
+    const hasCustomNotes = typeof body.notes === 'string' && body.notes.trim().length > 0;
+    if (hasCustomNotes) {
+      const noteError = validateFieldNoteText(body.notes);
+      if (noteError) {
+        return NextResponse.json({ success: false, error: noteError }, { status: 400 });
       }
     }
 

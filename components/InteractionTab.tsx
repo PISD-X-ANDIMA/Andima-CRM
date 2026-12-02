@@ -19,7 +19,7 @@ import {
   updateApiConversation,
   uploadApiFile,
 } from '../backend/record_conversation/apiClient';
-import { fileNameFromUrl } from '../backend/record_conversation/attachmentUtils';
+import { fileNameFromUrl, fileTypeFromName } from '../backend/record_conversation/attachmentUtils';
 import type {
   CompanyItem,
   RecordConversationItem,
@@ -632,12 +632,11 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
           const attachments: EvidenceAttachmentItem[] = (c.document_urls && c.document_urls.length > 0)
             ? c.document_urls.map((url, uIdx) => {
               const fileName = fileNameFromUrl(url, `Attachment_${uIdx + 1}`);
-              const isImg = /\.(png|jpe?g|webp|gif|svg)$/i.test(fileName);
               return {
                 id: `att-db-${c.id}-${uIdx}`,
                 name: fileName,
                 size: 'Dokumen',
-                type: isImg ? 'image' : 'pdf',
+                type: fileTypeFromName(fileName, 'file'),
                 url
               };
             })
@@ -916,11 +915,16 @@ Exported on: ${new Date().toLocaleString('id-ID')}
             title: 'Evidence Attachments',
             detailHeader: 'Type / Size',
             rows: attachments.length > 0
-              ? attachments.map((att, idx) => ({
-                  no: String(idx + 1),
-                  item: att.name,
-                  detail: `${String(att.type || 'FILE').toUpperCase()} - ${att.size || '-'}`,
-                }))
+              ? attachments.map((att, idx) => {
+                  const resolvedType = (
+                    att.type && att.type !== 'file' ? att.type : fileTypeFromName(att.name, 'file')
+                  ).toUpperCase();
+                  return {
+                    no: String(idx + 1),
+                    item: att.name,
+                    detail: `${resolvedType} - ${att.size || '-'}`,
+                  };
+                })
               : [{ no: '-', item: 'No file attachments', detail: '-' }],
           },
         ],
@@ -1102,12 +1106,11 @@ Exported on: ${new Date().toLocaleString('id-ID')}
     } else if (item.document_urls && item.document_urls.length > 0) {
       const mappedDocs: EvidenceAttachmentItem[] = item.document_urls.map((url, idx) => {
         const fileName = fileNameFromUrl(url, `Attachment_${idx + 1}`);
-        const isImage = /\.(png|jpe?g|webp|gif|svg)$/i.test(fileName);
         return {
           id: `att-doc-${idx}-${Date.now()}`,
           name: fileName,
           size: 'Dokumen',
-          type: isImage ? 'image' : 'pdf',
+          type: fileTypeFromName(fileName, 'file'),
           url
         };
       });

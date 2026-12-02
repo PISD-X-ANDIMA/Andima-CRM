@@ -12,6 +12,15 @@ import { useEscapeKey } from '@/lib/hooks/useEscapeKey';
 import { FigmaPagination } from '@/components/ui/FigmaPagination';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import { downloadWorksheetPdf } from '@/lib/pdfWorksheetTemplate';
+import {
+  MAX_FIELD_NOTE_CHARS,
+  MAX_FIELD_NOTE_WORD_CHARS,
+  MAX_FIELD_NOTE_WORDS,
+  countNoteWords,
+  findOverlongNoteWord,
+  sanitizeFieldNoteText,
+  validateFieldNoteText,
+} from '@/backend/record_conversation/noteLimits';
 
 // ==========================================
 // TYPES & INTERFACES
@@ -747,9 +756,14 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
 
     let notes: string | undefined;
     if (action === 'request') {
-      const input = window.prompt('Catatan kekurangan dokumentasi untuk field agent:');
+      const input = window.prompt('Catatan kekurangan dokumentasi untuk field agent (maks. 50 kata, 25 karakter/kata):');
       if (input === null) return;
       notes = input.trim() || 'Dokumentasi belum lengkap. Mohon dilengkapi.';
+      const noteError = validateFieldNoteText(notes);
+      if (noteError) {
+        showToast(noteError);
+        return;
+      }
     }
     setReviewSaving(true);
     try {
@@ -826,10 +840,32 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
     return clean.replace(/-/g, '/');
   };
 
-  const countWords = (text: string): number => {
-    const trimmed = text.trim();
-    if (!trimmed) return 0;
-    return trimmed.split(/\s+/).filter(Boolean).length;
+  const countWords = countNoteWords;
+
+  const isActiveWordAtCharLimit = (text: string): boolean => {
+    if (!text) return false;
+    if (findOverlongNoteWord(text, MAX_FIELD_NOTE_WORD_CHARS)) return true;
+    if (text.endsWith(' ') || text.endsWith('\n') || text.endsWith('\t')) return false;
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    const lastWord = words[words.length - 1] || '';
+    return lastWord.length >= MAX_FIELD_NOTE_WORD_CHARS;
+  };
+
+  const isNoteLimitReached = (text: string): boolean =>
+    countWords(text) >= MAX_FIELD_NOTE_WORDS || isActiveWordAtCharLimit(text);
+
+  const getNoteLimitMessage = (text: string): string | null => {
+    if (countWords(text) >= MAX_FIELD_NOTE_WORDS) {
+      return t('taskFieldAgent.maxWordsReached', 'Reached maximum limit of 50 words. Cannot add more words.');
+    }
+    if (isActiveWordAtCharLimit(text)) {
+      return t(
+        'recordConversation.summaryMaxWordCharsError',
+        `A single word has reached the ${MAX_FIELD_NOTE_WORD_CHARS}-character limit. Press space to continue to a new word.`,
+        { maxChars: MAX_FIELD_NOTE_WORD_CHARS }
+      );
+    }
+    return null;
   };
 
   const formatCurrentWibDateTime = (): string => {
@@ -871,27 +907,30 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
     value: string,
     setter: (val: string) => void
   ) => {
-    const trimmed = value.trim();
+    const sanitized = sanitizeFieldNoteText(
+      value,
+      MAX_FIELD_NOTE_WORDS,
+      MAX_FIELD_NOTE_WORD_CHARS,
+      MAX_FIELD_NOTE_CHARS
+    );
+    const trimmed = sanitized.trim();
     if (!trimmed) {
-      setter(value);
+      setter(sanitized);
       return;
     }
     const words = trimmed.split(/\s+/).filter(Boolean);
-    if (words.length > 50) {
-      const truncated = words.slice(0, 50).join(' ');
-      setter(truncated);
-    } else if (words.length === 50 && (value.endsWith(' ') || value.endsWith('\n') || value.endsWith('\t'))) {
-      const clamped = words.join(' ');
-      setter(clamped);
-    } else {
-      setter(value);
+    if (words.length >= MAX_FIELD_NOTE_WORDS && (sanitized.endsWith(' ') || sanitized.endsWith('\n') || sanitized.endsWith('\t'))) {
+      setter(words.slice(0, MAX_FIELD_NOTE_WORDS).join(' '));
+      return;
     }
+    setter(sanitized);
   };
 
   const handleKeyDownMaxWords = (
     e: React.KeyboardEvent<HTMLTextAreaElement>,
     currentVal: string,
-    maxWords: number = 50
+    maxWords: number = MAX_FIELD_NOTE_WORDS,
+    maxWordChars: number = MAX_FIELD_NOTE_WORD_CHARS
   ) => {
     if (
       e.key === 'Backspace' ||
@@ -900,6 +939,8 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       e.key === 'Tab' ||
       e.key === 'Home' ||
       e.key === 'End' ||
+      e.key === 'PageUp' ||
+      e.key === 'PageDown' ||
       e.ctrlKey ||
       e.metaKey ||
       e.altKey
@@ -907,29 +948,46 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       return;
     }
 
+    const target = e.currentTarget;
+    const selectionStart = target.selectionStart ?? currentVal.length;
+    const selectionEnd = target.selectionEnd ?? currentVal.length;
+    const selectedLen = selectionEnd - selectionStart;
+
     const trimmed = currentVal.trim();
     const words = trimmed ? trimmed.split(/\s+/).filter(Boolean) : [];
 
-    if (words.length >= maxWords) {
-      if (e.key === ' ' || e.key === 'Enter') {
+    if (e.key === ' ' || e.key === 'Enter') {
+      if (words.length >= maxWords && selectionStart >= currentVal.trimEnd().length) {
+        e.preventDefault();
+      }
+      return;
+    }
+
+    if (e.key.length === 1) {
+      if (currentVal.length - selectedLen + 1 > MAX_FIELD_NOTE_CHARS) {
         e.preventDefault();
         return;
       }
 
-      const target = e.currentTarget;
-      const selectionStart = target.selectionStart;
-      const selectionEnd = target.selectionEnd;
+      let wordStart = selectionStart;
+      while (wordStart > 0 && !/\s/.test(currentVal[wordStart - 1])) {
+        wordStart--;
+      }
+      let wordEnd = selectionEnd;
+      while (wordEnd < currentVal.length && !/\s/.test(currentVal[wordEnd])) {
+        wordEnd++;
+      }
 
-      if (selectionStart !== null && selectionEnd !== null && selectionStart !== selectionEnd) {
+      const currentWord = currentVal.slice(wordStart, wordEnd);
+      const projectedWordLen = currentWord.length - selectedLen + 1;
+      if (projectedWordLen > maxWordChars) {
+        e.preventDefault();
         return;
       }
 
-      if (selectionStart !== null && selectionStart > 0) {
-        const charBefore = currentVal.charAt(selectionStart - 1);
-        if (/\s/.test(charBefore)) {
-          e.preventDefault();
-          return;
-        }
+      const isStartingNewWord = currentWord.length === 0 || currentWord.length - selectedLen === 0;
+      if (words.length >= maxWords && isStartingNewWord) {
+        e.preventDefault();
       }
     }
   };
@@ -1030,8 +1088,9 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
   const handleSaveTaskNote = async () => {
     if (!notesModalTask) return;
     const updatedNote = editingNoteText.trim();
-    if (countWords(updatedNote) > 50) {
-      showToast('Catatan melebihi batas maksimal 50 kata. Harap ringkas catatan Anda.');
+    const noteError = validateFieldNoteText(updatedNote);
+    if (noteError) {
+      showToast(noteError);
       return;
     }
     const updatedAgent = assignedAgentName.trim() || notesModalTask.field_agent_name;
@@ -1097,8 +1156,9 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
   const handleSaveIssueModalNotes = async () => {
     if (!issueModalTask) return;
     const updatedNote = issueModalNoteText.trim();
-    if (countWords(updatedNote) > 50) {
-      showToast('Catatan melebihi batas maksimal 50 kata. Harap ringkas catatan Anda.');
+    const noteError = validateFieldNoteText(updatedNote);
+    if (noteError) {
+      showToast(noteError);
       return;
     }
     const currentTimestamp = formatCurrentWibDateTime();
@@ -1220,7 +1280,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           taskId: backupModalTask.id,
-          notes: `Need Backup (${backupCategory}): ${note}`.split(/\s+/).slice(0, 50).join(' '),
+          notes: sanitizeFieldNoteText(`Need Backup (${backupCategory}): ${note}`),
         }),
       }).catch((err) => {
         console.error('Failed to sync Need Backup note to A3:', err);
@@ -1512,6 +1572,13 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
   // Save Edited Transaction Information (UC-CRM-A2-004 A-4 / TC10)
   const handleSaveEditTransaction = () => {
     if (!detailModalTask) return;
+    if (editNotes.trim()) {
+      const noteError = validateFieldNoteText(editNotes);
+      if (noteError) {
+        showToast(noteError);
+        return;
+      }
+    }
     const updatedTask: FieldTaskItem = {
       ...detailModalTask,
       handover_location: editLocation.trim() || detailModalTask.handover_location,
@@ -1588,6 +1655,14 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
     if (!activeUserName || activeUserName === 'Unknown' || activeUserName.trim() === '') {
       setAssignError('Aktivitas assignment tidak dapat dicatat karena data pengguna tidak tersedia.');
       return;
+    }
+
+    if (instructionNote.trim()) {
+      const noteError = validateFieldNoteText(instructionNote);
+      if (noteError) {
+        setAssignError(noteError);
+        return;
+      }
     }
 
     const agentToAssign = selectedAgent.trim();
@@ -1670,6 +1745,20 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
 
   const handleConfirmReassign = () => {
     if (!reassignModalTask) return;
+    if (reassignReason.trim()) {
+      const reasonError = validateFieldNoteText(reassignReason);
+      if (reasonError) {
+        showToast(reasonError);
+        return;
+      }
+    }
+    if (reassignNotes.trim()) {
+      const notesError = validateFieldNoteText(reassignNotes);
+      if (notesError) {
+        showToast(notesError);
+        return;
+      }
+    }
     const targetAgent = reassignAgent.trim() || 'Marsel';
     const updated = tasks.map(t => {
       if (t.id === reassignModalTask.id) {
@@ -2223,8 +2312,12 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                   <span className="text-slate-400 font-normal">{t('taskFieldAgent.optionalLabel', '(optional)')}</span>
                 </label>
                 <div className="flex items-center gap-3">
-                  <span className={`text-xs font-semibold ${countWords(editingNoteText) >= 50 ? 'text-red-500 font-bold' : 'text-slate-400'}`}>
-                    {countWords(editingNoteText)}/50 {t('taskFieldAgent.wordsUnit', 'words')}
+                  <span className={`text-xs font-semibold ${isNoteLimitReached(editingNoteText) ? 'text-red-500 font-bold' : 'text-slate-400'}`}>
+                    {t('recordConversation.wordLimitInfo', '{count} / {maxWords} words · max {maxChars} chars/word', {
+                      count: countWords(editingNoteText),
+                      maxWords: MAX_FIELD_NOTE_WORDS,
+                      maxChars: MAX_FIELD_NOTE_WORD_CHARS,
+                    })}
                   </span>
                   <div className="flex items-center gap-1 text-xs font-bold text-[#059669]">
                     <CheckCircle size={14} className="text-[#059669]" />
@@ -2236,19 +2329,20 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
               <textarea
                 rows={3}
                 value={editingNoteText}
-                onKeyDown={(e) => handleKeyDownMaxWords(e, editingNoteText, 50)}
+                maxLength={MAX_FIELD_NOTE_CHARS}
+                onKeyDown={(e) => handleKeyDownMaxWords(e, editingNoteText, MAX_FIELD_NOTE_WORDS, MAX_FIELD_NOTE_WORD_CHARS)}
                 onChange={(e) => handleMax50WordsChange(e.target.value, setEditingNoteText)}
                 placeholder={t('taskFieldAgent.notesPlaceholder', 'Type additional notes here if there are new updates...')}
                 className={`w-full bg-white border rounded-2xl p-3.5 sm:p-4 text-xs sm:text-sm text-slate-800 placeholder-slate-400 outline-none min-h-[90px] resize-none shadow-2xs leading-relaxed ${
-                  countWords(editingNoteText) >= 50
+                  isNoteLimitReached(editingNoteText)
                     ? 'border-red-500 focus:border-red-600 focus:ring-1 focus:ring-red-500'
                     : 'border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100'
                 }`}
               />
-              {countWords(editingNoteText) >= 50 && (
+              {getNoteLimitMessage(editingNoteText) && (
                 <p className="mt-1 text-xs text-red-600 font-semibold flex items-center gap-1">
                   <AlertTriangle size={13} className="shrink-0 text-red-500" />
-                  <span>{t('taskFieldAgent.maxWordsReached', 'Reached maximum limit of 50 words. Cannot add more words.')}</span>
+                  <span>{getNoteLimitMessage(editingNoteText)}</span>
                 </p>
               )}
               <p className="text-xs text-slate-400 font-normal">
@@ -2543,26 +2637,31 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                   <label className="text-[11px] font-bold text-slate-700 tracking-wider block">
                     INSTRUCTION NOTES FOR AGENT (OPTIONAL)
                   </label>
-                  <span className={`text-xs font-semibold ${countWords(instructionNote) >= 50 ? 'text-red-500 font-bold' : 'text-slate-400'}`}>
-                    {countWords(instructionNote)}/50 kata
+                  <span className={`text-xs font-semibold ${isNoteLimitReached(instructionNote) ? 'text-red-500 font-bold' : 'text-slate-400'}`}>
+                    {t('recordConversation.wordLimitInfo', '{count} / {maxWords} words · max {maxChars} chars/word', {
+                      count: countWords(instructionNote),
+                      maxWords: MAX_FIELD_NOTE_WORDS,
+                      maxChars: MAX_FIELD_NOTE_WORD_CHARS,
+                    })}
                   </span>
                 </div>
                 <textarea
                   value={instructionNote}
-                  onKeyDown={(e) => handleKeyDownMaxWords(e, instructionNote, 50)}
+                  maxLength={MAX_FIELD_NOTE_CHARS}
+                  onKeyDown={(e) => handleKeyDownMaxWords(e, instructionNote, MAX_FIELD_NOTE_WORDS, MAX_FIELD_NOTE_WORD_CHARS)}
                   onChange={(e) => handleMax50WordsChange(e.target.value, setInstructionNote)}
                   rows={3}
                   placeholder="Please verify cargo packaging condition before loading..."
                   className={`w-full bg-white border rounded-xl p-3 text-xs text-slate-800 placeholder-slate-400 outline-none resize-none leading-relaxed ${
-                    countWords(instructionNote) >= 50
+                    isNoteLimitReached(instructionNote)
                       ? 'border-red-500 focus:border-red-600 focus:ring-1 focus:ring-red-500'
                       : 'border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-100'
                   }`}
                 />
-                {countWords(instructionNote) >= 50 && (
+                {getNoteLimitMessage(instructionNote) && (
                   <p className="mt-1 text-[11px] text-red-600 font-semibold flex items-center gap-1">
                     <AlertTriangle size={12} className="shrink-0 text-red-500" />
-                    <span>Telah mencapai batas maksimal 50 kata. Tidak dapat menambahkan kata lagi.</span>
+                    <span>{getNoteLimitMessage(instructionNote)}</span>
                   </p>
                 )}
                 <p className="text-[10px] text-slate-400 mt-1">
@@ -2719,26 +2818,31 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                   <label className="text-[11px] font-bold text-slate-700 tracking-wider">
                     REASSIGNMENT REASON <span className="text-red-500">*</span>
                   </label>
-                  <span className={`text-xs font-semibold ${countWords(reassignReason) >= 50 ? 'text-red-500 font-bold' : 'text-slate-400'}`}>
-                    {countWords(reassignReason)}/50 kata
+                  <span className={`text-xs font-semibold ${isNoteLimitReached(reassignReason) ? 'text-red-500 font-bold' : 'text-slate-400'}`}>
+                    {t('recordConversation.wordLimitInfo', '{count} / {maxWords} words · max {maxChars} chars/word', {
+                      count: countWords(reassignReason),
+                      maxWords: MAX_FIELD_NOTE_WORDS,
+                      maxChars: MAX_FIELD_NOTE_WORD_CHARS,
+                    })}
                   </span>
                 </div>
                 <textarea
                   value={reassignReason}
-                  onKeyDown={(e) => handleKeyDownMaxWords(e, reassignReason, 50)}
+                  maxLength={MAX_FIELD_NOTE_CHARS}
+                  onKeyDown={(e) => handleKeyDownMaxWords(e, reassignReason, MAX_FIELD_NOTE_WORDS, MAX_FIELD_NOTE_WORD_CHARS)}
                   onChange={(e) => handleMax50WordsChange(e.target.value, setReassignReason)}
                   rows={2}
                   placeholder="Previous agent is unavailable / on leave at Cikarang site..."
                   className={`w-full bg-white border rounded-xl p-3 text-xs text-slate-800 placeholder-slate-400 outline-none resize-none leading-relaxed ${
-                    countWords(reassignReason) >= 50
+                    isNoteLimitReached(reassignReason)
                       ? 'border-red-500 focus:border-red-600 focus:ring-1 focus:ring-red-500'
                       : 'border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-100'
                   }`}
                 />
-                {countWords(reassignReason) >= 50 && (
+                {getNoteLimitMessage(reassignReason) && (
                   <p className="mt-1 text-[11px] text-red-600 font-semibold flex items-center gap-1">
                     <AlertTriangle size={12} className="shrink-0 text-red-500" />
-                    <span>Telah mencapai batas maksimal 50 kata. Tidak dapat menambahkan kata lagi.</span>
+                    <span>{getNoteLimitMessage(reassignReason)}</span>
                   </p>
                 )}
               </div>
@@ -2749,26 +2853,31 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                   <label className="text-[11px] font-bold text-slate-700 tracking-wider">
                     ADDITIONAL INSTRUCTION NOTES (OPTIONAL)
                   </label>
-                  <span className={`text-xs font-semibold ${countWords(reassignNotes) >= 50 ? 'text-red-500 font-bold' : 'text-slate-400'}`}>
-                    {countWords(reassignNotes)}/50 kata
+                  <span className={`text-xs font-semibold ${isNoteLimitReached(reassignNotes) ? 'text-red-500 font-bold' : 'text-slate-400'}`}>
+                    {t('recordConversation.wordLimitInfo', '{count} / {maxWords} words · max {maxChars} chars/word', {
+                      count: countWords(reassignNotes),
+                      maxWords: MAX_FIELD_NOTE_WORDS,
+                      maxChars: MAX_FIELD_NOTE_WORD_CHARS,
+                    })}
                   </span>
                 </div>
                 <textarea
                   value={reassignNotes}
-                  onKeyDown={(e) => handleKeyDownMaxWords(e, reassignNotes, 50)}
+                  maxLength={MAX_FIELD_NOTE_CHARS}
+                  onKeyDown={(e) => handleKeyDownMaxWords(e, reassignNotes, MAX_FIELD_NOTE_WORDS, MAX_FIELD_NOTE_WORD_CHARS)}
                   onChange={(e) => handleMax50WordsChange(e.target.value, setReassignNotes)}
                   rows={2}
                   placeholder="Please continue cargo inspection from the previous agent..."
                   className={`w-full bg-white border rounded-xl p-3 text-xs text-slate-800 placeholder-slate-400 outline-none resize-none leading-relaxed ${
-                    countWords(reassignNotes) >= 50
+                    isNoteLimitReached(reassignNotes)
                       ? 'border-red-500 focus:border-red-600 focus:ring-1 focus:ring-red-500'
                       : 'border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-100'
                   }`}
                 />
-                {countWords(reassignNotes) >= 50 && (
+                {getNoteLimitMessage(reassignNotes) && (
                   <p className="mt-1 text-[11px] text-red-600 font-semibold flex items-center gap-1">
                     <AlertTriangle size={12} className="shrink-0 text-red-500" />
-                    <span>Telah mencapai batas maksimal 50 kata. Tidak dapat menambahkan kata lagi.</span>
+                    <span>{getNoteLimitMessage(reassignNotes)}</span>
                   </p>
                 )}
               </div>
@@ -2938,11 +3047,12 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                   <textarea
                     rows={3}
                     value={issueModalNoteText}
-                    onKeyDown={(e) => handleKeyDownMaxWords(e, issueModalNoteText, 50)}
+                    maxLength={MAX_FIELD_NOTE_CHARS}
+                    onKeyDown={(e) => handleKeyDownMaxWords(e, issueModalNoteText, MAX_FIELD_NOTE_WORDS, MAX_FIELD_NOTE_WORD_CHARS)}
                     onChange={(e) => handleMax50WordsChange(e.target.value, setIssueModalNoteText)}
                     placeholder={t('taskFieldAgent.notesPlaceholder', 'Type additional notes here if there are new updates...')}
                     className={`w-full bg-white border rounded-xl p-3.5 text-xs text-slate-800 placeholder-slate-400 outline-none resize-none leading-relaxed shadow-2xs ${
-                      countWords(issueModalNoteText) >= 50
+                      isNoteLimitReached(issueModalNoteText)
                         ? 'border-red-500 focus:border-red-600 focus:ring-1 focus:ring-red-500'
                         : 'border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-100'
                     }`}
@@ -2950,14 +3060,18 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
 
                   <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-slate-400">
                     <span>{t('taskFieldAgent.notesPublishHint', 'These notes will immediately appear in the A3 Field Agent mobile job list & are saved in the audit trail.')}</span>
-                    <span className={countWords(issueModalNoteText) >= 50 ? 'text-red-500 font-bold shrink-0 ml-2' : 'text-slate-400 shrink-0 ml-2'}>
-                      {countWords(issueModalNoteText)}/50 {t('taskFieldAgent.wordsUnit', 'words')}
+                    <span className={isNoteLimitReached(issueModalNoteText) ? 'text-red-500 font-bold shrink-0 ml-2' : 'text-slate-400 shrink-0 ml-2'}>
+                      {t('recordConversation.wordLimitInfo', '{count} / {maxWords} words · max {maxChars} chars/word', {
+                        count: countWords(issueModalNoteText),
+                        maxWords: MAX_FIELD_NOTE_WORDS,
+                        maxChars: MAX_FIELD_NOTE_WORD_CHARS,
+                      })}
                     </span>
                   </div>
-                  {countWords(issueModalNoteText) >= 50 && (
+                  {getNoteLimitMessage(issueModalNoteText) && (
                     <p className="mt-1 text-[11px] text-red-600 font-semibold flex items-center gap-1">
                       <AlertTriangle size={12} className="shrink-0 text-red-500" />
-                      <span>{t('taskFieldAgent.maxWordsReached', 'Reached maximum limit of 50 words. Cannot add more words.')}</span>
+                      <span>{getNoteLimitMessage(issueModalNoteText)}</span>
                     </p>
                   )}
                 </div>
@@ -3635,26 +3749,31 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-[10px] font-bold text-slate-600 block">Operational Notes</label>
-                      <span className={`text-[10px] font-semibold ${countWords(editNotes) >= 50 ? 'text-red-500 font-bold' : 'text-slate-400'}`}>
-                        {countWords(editNotes)}/50 kata
+                      <span className={`text-[10px] font-semibold ${isNoteLimitReached(editNotes) ? 'text-red-500 font-bold' : 'text-slate-400'}`}>
+                        {t('recordConversation.wordLimitInfo', '{count} / {maxWords} words · max {maxChars} chars/word', {
+                          count: countWords(editNotes),
+                          maxWords: MAX_FIELD_NOTE_WORDS,
+                          maxChars: MAX_FIELD_NOTE_WORD_CHARS,
+                        })}
                       </span>
                     </div>
                     <textarea
                       rows={2}
                       value={editNotes}
-                      onKeyDown={(e) => handleKeyDownMaxWords(e, editNotes, 50)}
+                      maxLength={MAX_FIELD_NOTE_CHARS}
+                      onKeyDown={(e) => handleKeyDownMaxWords(e, editNotes, MAX_FIELD_NOTE_WORDS, MAX_FIELD_NOTE_WORD_CHARS)}
                       onChange={(e) => handleMax50WordsChange(e.target.value, setEditNotes)}
                       placeholder="Tambahkan catatan revisi transaksi..."
                       className={`w-full bg-white border rounded-lg px-2.5 py-1.5 text-xs text-slate-800 outline-none resize-none ${
-                        countWords(editNotes) >= 50
+                        isNoteLimitReached(editNotes)
                           ? 'border-red-500 focus:border-red-600'
                           : 'border-slate-300 focus:border-blue-500'
                       }`}
                     />
-                    {countWords(editNotes) >= 50 && (
+                    {getNoteLimitMessage(editNotes) && (
                       <p className="mt-1 text-[10px] text-red-600 font-semibold flex items-center gap-1">
                         <AlertTriangle size={11} className="shrink-0 text-red-500" />
-                        <span>Telah mencapai batas maksimal 50 kata. Tidak dapat menambahkan kata lagi.</span>
+                        <span>{getNoteLimitMessage(editNotes)}</span>
                       </p>
                     )}
                   </div>

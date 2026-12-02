@@ -48,3 +48,19 @@ export function fileNameFromUrl(url: string, fallback: string): string {
     return raw.replace(/^\d{10,}_/, '');
   }
 }
+
+/**
+ * Extracts a lowercase file extension (e.g. `docx`, `xlsx`, `png`, `pdf`) from a filename or URL.
+ */
+export function fileTypeFromName(fileName: string, fallback = 'file'): string {
+  const clean = (fileName || '').split('?')[0].split('#')[0].trim();
+  const lastSegment = clean.split('/').pop() || clean;
+  const dotIdx = lastSegment.lastIndexOf('.');
+  if (dotIdx > 0 && dotIdx < lastSegment.length - 1) {
+    const ext = lastSegment.slice(dotIdx + 1).trim().toLowerCase();
+    if (/^[a-z0-9]{1,10}$/.test(ext)) {
+      return ext;
+    }
+  }
+  return fallback;
+}

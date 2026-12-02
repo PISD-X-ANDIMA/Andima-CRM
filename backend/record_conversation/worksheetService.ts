@@ -1,6 +1,8 @@
 import { supabase } from './supabaseClient';
 import { prisma } from '@/lib/prisma';
 import { toIsoString } from '@/lib/prisma-helpers';
+import { fileNameFromUrl, fileTypeFromName } from './attachmentUtils';
+import { validateFieldNoteText } from './noteLimits';
 import {
   WorksheetItem,
   PaginatedResult,
@@ -310,7 +312,11 @@ export async function getFieldAgentTasks(
           photo_count: photoDocs.length,
           doc_count: regularDocs.length,
           result_photos: photoDocs.map((p: any) => p.file_url),
-          result_docs: regularDocs.map((d: any) => ({ name: d.doc_type, size: 'PDF', url: d.file_url })),
+          result_docs: regularDocs.map((d: any) => ({
+            name: d.doc_type,
+            size: fileTypeFromName(fileNameFromUrl(d.file_url || '', ''), 'file').toUpperCase(),
+            url: d.file_url,
+          })),
           notes: latestNote?.notes || undefined,
           notes_timestamp: toIsoString(latestNote?.created_at) || undefined,
           notes_author: latestNote?.sales_id ? userMap.get(latestNote.sales_id) || 'Sales Executive' : 'Sales Executive',
@@ -327,8 +333,8 @@ export async function getFieldAgentTasks(
 }
 
 /**
- * Menyimpan catatan pelengkap dari Sales Executive ke tabel a2_field_task_notes di Supabase.
- * Batasan: Maksimal 50 kata tanpa mengubah laporan fisik inspeksi kargo lapangan.
+ * Menyimpan catatan pelengkap dari Sales Executive ke tabel a2_field_task_notes.
+ * Batasan: Maksimal 50 kata, maksimal 25 karakter per kata, dan maksimal 1300 karakter.
  */
 export async function saveFieldTaskNote(payload: {
   taskId: string;
@@ -339,15 +345,11 @@ export async function saveFieldTaskNote(payload: {
   try {
     const cleanId = payload.taskId.replace(/^tsk-/, '');
     const trimmed = payload.notes.trim();
-    if (!trimmed) {
-      return { success: false, error: 'Catatan tidak boleh kosong.' };
-    }
-
-    const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
-    if (wordCount > 50) {
+    const validationError = validateFieldNoteText(trimmed);
+    if (validationError) {
       return {
         success: false,
-        error: `Catatan melebihi batas maksimal 50 kata (${wordCount}/50 kata). Harap ringkas catatan Anda.`,
+        error: validationError,
       };
     }
 
