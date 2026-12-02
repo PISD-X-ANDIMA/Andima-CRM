@@ -18,10 +18,12 @@ export async function GET(request: NextRequest) {
   let endDate = params.get("end_date") || "";
 
   if (!startDate && !endDate) {
-    const now = new Date();
+    const jakartaToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+    const [y, m, d] = jakartaToday.split("-").map(Number);
+    const now = new Date(Date.UTC(y, m - 1, d));
     const day = now.getUTCDay();
     const diffToMonday = day === 0 ? -6 : 1 - day;
-    const monday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + diffToMonday));
+    const monday = new Date(Date.UTC(y, m - 1, d + diffToMonday));
     const sunday = new Date(Date.UTC(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate() + 6));
     startDate = monday.toISOString().slice(0, 10);
     endDate = sunday.toISOString().slice(0, 10);

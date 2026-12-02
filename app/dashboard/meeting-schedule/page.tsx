@@ -987,7 +987,7 @@ export default function MeetingSchedulePage() {
             <div className="space-y-4">
               {availableCustomers.length === 0 && (
                 <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 border border-amber-200">
-                  No assigned companies found. Please add a company in Company List first before scheduling meetings.
+                  {t("meetingSchedule.noAssignedCompanies", "No assigned customers found. Please add a customer in Customer List first before scheduling meetings.")}
                 </div>
               )}
               <MeetingField label={t("dashboard.company", "Company")} required error={fieldErrors.companyId}>
@@ -1034,13 +1034,16 @@ export default function MeetingSchedulePage() {
                 </select>
               </MeetingField>
               <MeetingField label={t("meetingSchedule.agendaTopic", "Agenda / Topic")} required error={fieldErrors.agenda}>
-                <input
-                  maxLength={200}
-                  value={form.agenda}
-                  onChange={(event) => updateForm("agenda", event.target.value)}
-                  placeholder={t("meetingSchedule.enterAgenda", "Enter agenda (e.g. Follow Up, Meeting, Discussion)")}
-                  className={`${inputClass} ${fieldErrors.agenda ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
-                />
+                <div>
+                  <input
+                    maxLength={100}
+                    value={form.agenda}
+                    onChange={(event) => updateForm("agenda", event.target.value)}
+                    placeholder={t("meetingSchedule.enterAgenda", "Enter agenda (e.g. Follow Up, Meeting, Discussion)")}
+                    className={`${inputClass} ${fieldErrors.agenda ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
+                  />
+                  <p className="mt-1 text-right text-xs text-slate-400">{form.agenda.length}/100</p>
+                </div>
               </MeetingField>
               <MeetingField label={t("meetingSchedule.picName", "PIC Name")} required>
                 <input
@@ -1076,24 +1079,30 @@ export default function MeetingSchedulePage() {
               </MeetingField>
               {form.meetingType === "offline" ? (
                 <MeetingField label={t("meetingSchedule.location", "Location")} required error={fieldErrors.location}>
-                  <input
-                    maxLength={150}
-                    value={form.location}
-                    onChange={(event) => updateForm("location", event.target.value)}
-                    placeholder={t("meetingSchedule.enterLocation", "Enter location")}
-                    className={`${inputClass} ${fieldErrors.location ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
-                  />
+                  <div>
+                    <input
+                      maxLength={100}
+                      value={form.location}
+                      onChange={(event) => updateForm("location", event.target.value)}
+                      placeholder={t("meetingSchedule.enterLocation", "Enter location")}
+                      className={`${inputClass} ${fieldErrors.location ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
+                    />
+                    <p className="mt-1 text-right text-xs text-slate-400">{form.location.length}/100</p>
+                  </div>
                 </MeetingField>
               ) : (
                 <MeetingField label={t("meetingSchedule.meetingLink", "Meeting Link")} required error={fieldErrors.meetingLink}>
-                  <input
-                    type="url"
-                    maxLength={300}
-                    value={form.meetingLink}
-                    onChange={(event) => updateForm("meetingLink", event.target.value)}
-                    placeholder="https://"
-                    className={`${inputClass} ${fieldErrors.meetingLink ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
-                  />
+                  <div>
+                    <input
+                      type="url"
+                      maxLength={150}
+                      value={form.meetingLink}
+                      onChange={(event) => updateForm("meetingLink", event.target.value)}
+                      placeholder="https://"
+                      className={`${inputClass} ${fieldErrors.meetingLink ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
+                    />
+                    <p className="mt-1 text-right text-xs text-slate-400">{form.meetingLink.length}/150</p>
+                  </div>
                 </MeetingField>
               )}
               <MeetingField label={t("meetingSchedule.frequency", "Frequency")} required>
@@ -1115,14 +1124,14 @@ export default function MeetingSchedulePage() {
               <MeetingField label={t("meetingSchedule.notes", "Notes")}>
                 <div>
                   <textarea
-                    maxLength={500}
+                    maxLength={250}
                     rows={3}
                     value={form.notes}
                     onChange={(event) => updateForm("notes", event.target.value)}
                     placeholder={t("meetingSchedule.notesPlaceholder", "Enter notes (optional)")}
                     className={`${inputClass} resize-y`}
                   />
-                  <p className="mt-1 text-right text-xs text-slate-400">{form.notes.length}/500</p>
+                  <p className="mt-1 text-right text-xs text-slate-400">{form.notes.length}/250</p>
                 </div>
               </MeetingField>
             </div>
@@ -1216,13 +1225,16 @@ export default function MeetingSchedulePage() {
                   </select>
                 </MeetingField>
                 <MeetingField label={t("meetingSchedule.agendaTopic", "Agenda / Topic")} required error={fieldErrors.agenda}>
-                  <input
-                    maxLength={200}
-                    value={form.agenda}
-                    onChange={(event) => updateForm("agenda", event.target.value)}
-                    placeholder={t("meetingSchedule.enterAgenda", "Enter agenda")}
-                    className={`${inputClass} ${fieldErrors.agenda ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
-                  />
+                  <div>
+                    <input
+                      maxLength={100}
+                      value={form.agenda}
+                      onChange={(event) => updateForm("agenda", event.target.value)}
+                      placeholder={t("meetingSchedule.enterAgenda", "Enter agenda")}
+                      className={`${inputClass} ${fieldErrors.agenda ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
+                    />
+                    <p className="mt-1 text-right text-xs text-slate-400">{form.agenda.length}/100</p>
+                  </div>
                 </MeetingField>
                 <MeetingField label={t("meetingSchedule.picName", "PIC Name")} required>
                   <input
@@ -1256,22 +1268,28 @@ export default function MeetingSchedulePage() {
                 </MeetingField>
                 {form.meetingType === "offline" ? (
                   <MeetingField label={t("meetingSchedule.location", "Location")} required error={fieldErrors.location}>
-                    <input
-                      maxLength={150}
-                      value={form.location}
-                      onChange={(event) => updateForm("location", event.target.value)}
-                      className={`${inputClass} ${fieldErrors.location ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
-                    />
+                    <div>
+                      <input
+                        maxLength={100}
+                        value={form.location}
+                        onChange={(event) => updateForm("location", event.target.value)}
+                        className={`${inputClass} ${fieldErrors.location ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
+                      />
+                      <p className="mt-1 text-right text-xs text-slate-400">{form.location.length}/100</p>
+                    </div>
                   </MeetingField>
                 ) : (
                   <MeetingField label={t("meetingSchedule.meetingLink", "Meeting Link")} required error={fieldErrors.meetingLink}>
-                    <input
-                      type="url"
-                      maxLength={300}
-                      value={form.meetingLink}
-                      onChange={(event) => updateForm("meetingLink", event.target.value)}
-                      className={`${inputClass} ${fieldErrors.meetingLink ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
-                    />
+                    <div>
+                      <input
+                        type="url"
+                        maxLength={150}
+                        value={form.meetingLink}
+                        onChange={(event) => updateForm("meetingLink", event.target.value)}
+                        className={`${inputClass} ${fieldErrors.meetingLink ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
+                      />
+                      <p className="mt-1 text-right text-xs text-slate-400">{form.meetingLink.length}/150</p>
+                    </div>
                   </MeetingField>
                 )}
                 <MeetingField label={t("meetingSchedule.frequency", "Frequency")} required>
@@ -1293,14 +1311,14 @@ export default function MeetingSchedulePage() {
                 <MeetingField label={t("meetingSchedule.notes", "Notes")}>
                   <div>
                     <textarea
-                      maxLength={500}
+                      maxLength={250}
                       rows={3}
                       value={form.notes}
                       onChange={(event) => updateForm("notes", event.target.value)}
                       placeholder={t("meetingSchedule.notesPlaceholder", "Enter notes (optional)")}
                       className={`${inputClass} resize-y`}
                     />
-                    <p className="mt-1 text-right text-xs text-slate-400">{form.notes.length}/500</p>
+                    <p className="mt-1 text-right text-xs text-slate-400">{form.notes.length}/250</p>
                   </div>
                 </MeetingField>
               </div>
@@ -1344,45 +1362,45 @@ export default function MeetingSchedulePage() {
 
               <div className="space-y-5 px-6 py-6 overflow-y-auto flex-1">
                 <div className="grid grid-cols-[minmax(130px,0.75fr)_minmax(0,1.25fr)] gap-x-4 gap-y-5 text-sm">
-                  <DetailRow label="Company" value={selectedMeeting.customer.companyName} />
+                  <DetailRow label={t("dashboard.company", "Company")} value={selectedMeeting.customer.companyName} />
                   <DetailRow
-                    label="Date & Time"
+                    label={t("meetingSchedule.dateTime", "Date & Time")}
                     value={`${
                       selectedMeeting.meeting.scheduleType === "one_day" && selectedMeeting.meeting.meetingDate
                         ? selectedMeeting.meeting.meetingDate
                         : selectedMeeting.meeting.meetingDay || selectedDateKey
                     }, ${selectedMeeting.meeting.startTime?.slice(0, 5)} - ${selectedMeeting.meeting.endTime?.slice(0, 5)}`}
                   />
-                  <DetailRow label="Agenda / Topic" value={selectedMeeting.meeting.agenda || "Not provided"} />
+                  <DetailRow label={t("meetingSchedule.agendaTopic", "Agenda / Topic")} value={selectedMeeting.meeting.agenda || t("meetingSchedule.notProvided", "Not provided")} />
                   <DetailRow
-                    label="PIC"
-                    value={selectedMeeting.meeting.picName || selectedMeeting.customer.primaryPic?.fullName || "Not provided"}
+                    label={t("meetingSchedule.picName", "PIC Name")}
+                    value={selectedMeeting.meeting.picName || selectedMeeting.customer.primaryPic?.fullName || t("meetingSchedule.notProvided", "Not provided")}
                   />
                   <DetailRow
-                    label="PIC Phone Number"
-                    value={selectedMeeting.customer.primaryPic?.phoneNumber || "Not provided"}
+                    label={t("meetingSchedule.picPhoneNumber", "PIC Phone Number")}
+                    value={selectedMeeting.customer.primaryPic?.phoneNumber || t("meetingSchedule.notProvided", "Not provided")}
                   />
                   <DetailRow
-                    label="Andima Representative"
-                    value={selectedMeeting.meeting.representativeName || "Not provided"}
+                    label={t("meetingSchedule.andimaRepresentative", "Andima Representative")}
+                    value={selectedMeeting.meeting.representativeName || t("meetingSchedule.notProvided", "Not provided")}
                   />
                   <DetailRow
-                    label="Meeting Type"
-                    value={selectedMeeting.meeting.meetingType === "online" ? "Online (Link)" : "Offline (Location)"}
+                    label={t("meetingSchedule.meetingType", "Meeting Type")}
+                    value={selectedMeeting.meeting.meetingType === "online" ? t("meetingSchedule.onlineLabel", "Online (Link)") : t("meetingSchedule.offlineLabel", "Offline (Location)")}
                   />
                   <DetailRow
-                    label={selectedMeeting.meeting.meetingType === "online" ? "Meeting Link" : "Location"}
+                    label={selectedMeeting.meeting.meetingType === "online" ? t("meetingSchedule.meetingLink", "Meeting Link") : t("meetingSchedule.location", "Location")}
                     value={
                       selectedMeeting.meeting.meetingType === "online"
-                        ? selectedMeeting.meeting.meetingLink || "Not provided"
-                        : selectedMeeting.meeting.location || selectedMeeting.customer.address || "Not provided"
+                        ? selectedMeeting.meeting.meetingLink || t("meetingSchedule.notProvided", "Not provided")
+                        : selectedMeeting.meeting.location || selectedMeeting.customer.address || t("meetingSchedule.notProvided", "Not provided")
                     }
                   />
-                  <dt className="text-slate-500">Status</dt>
+                  <dt className="text-slate-500">{t("common.status", "Status")}</dt>
                   <dd>
                     {selectedMeeting.meeting.status === "completed" ? (
                       <span className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-700">
-                        Completed
+                        {t("common.completed", "Completed")}
                       </span>
                     ) : (
                       <select
@@ -1407,10 +1425,10 @@ export default function MeetingSchedulePage() {
                     )}
                   </dd>
                   <DetailRow
-                    label="Frequency"
-                    value={selectedMeeting.meeting.scheduleType === "weekly" ? "Weekly" : "One-time"}
+                    label={t("meetingSchedule.frequency", "Frequency")}
+                    value={selectedMeeting.meeting.scheduleType === "weekly" ? t("meetingSchedule.weekly", "Weekly") : t("meetingSchedule.oneTime", "One-time")}
                   />
-                  <DetailRow label="Notes" value={selectedMeeting.meeting.notes || "No notes"} />
+                  <DetailRow label={t("meetingSchedule.notes", "Notes")} value={selectedMeeting.meeting.notes || t("meetingSchedule.noNotes", "No notes")} />
                 </div>
 
                 {selectedMeeting.meeting.status === "completed" && (
@@ -1542,10 +1560,15 @@ export default function MeetingSchedulePage() {
             <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
               <div>
                 <h2 className="text-xl font-bold text-slate-900">
-                  Meetings at {String(multiMeetingSlot.hour).padStart(2, "0")}:00 ({multiMeetingSlot.date})
+                  {t("meetingSchedule.meetingsAtTime", "Meetings at {time} ({date})", {
+                    time: `${String(multiMeetingSlot.hour).padStart(2, "0")}:00`,
+                    date: multiMeetingSlot.date,
+                  })}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  {multiMeetingSlot.meetings.length} scheduled meetings in this time slot
+                  {t("meetingSchedule.scheduledInSlot", "{count} scheduled meetings in this time slot", {
+                    count: String(multiMeetingSlot.meetings.length),
+                  })}
                 </p>
               </div>
               <button

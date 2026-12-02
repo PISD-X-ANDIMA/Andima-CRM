@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 const salesExecutiveMenu = [
   { label: "Dashboard", href: "/dashboard/sales-executive" },
-  { label: "Company List", href: "/dashboard/company-list" },
+  { label: "Customer List", href: "/dashboard/company-list" },
   { label: "Meeting Schedule", href: "/dashboard/meeting-schedule" },
   { label: "Record Conversation", href: "/dashboard/record-conversation" },
   { label: "Monitoring Task of Field Agent", href: "/dashboard/task-of-field-agent" },
@@ -16,7 +16,7 @@ const salesExecutiveMenu = [
 
 const managerCustomerSuccessMenu = [
   { label: "Dashboard", href: "/dashboard/manager-customer-success" },
-  { label: "Company List", href: "/dashboard/company-list" },
+  { label: "Customer List", href: "/dashboard/company-list" },
   { label: "Meeting Schedule", href: "/dashboard/meeting-schedule" },
   { label: "Record Conversation", href: "/dashboard/record-conversation" },
   { label: "Manage Accounts", href: "/dashboard/field-agent-management" },

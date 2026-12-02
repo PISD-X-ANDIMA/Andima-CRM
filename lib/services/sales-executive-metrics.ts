@@ -33,6 +33,21 @@ const EMPTY_METRICS: SalesExecutiveMetrics = {
 };
 const DAY_NUMBERS: Record<string, number> = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6 };
 
+function getJakartaNow(): Date {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).formatToParts(new Date());
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value || "0");
+  return new Date(get("year"), get("month") - 1, get("day"), get("hour") % 24, get("minute"), get("second"));
+}
+
 function nextOccurrence(meeting: any, now: Date): Date | null {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   let occurrence: Date | null = null;
@@ -93,13 +108,13 @@ export async function getSalesExecutiveMetrics(executiveId?: string): Promise<Sa
       status: "scheduled",
       ...(restrictedIds
         ? { customer_id: { in: restrictedIds } }
-        : executiveId && userCompanyIds.length > 0
-          ? { customer_id: { in: userCompanyIds } }
+        : executiveId
+          ? { customer_id: { in: userCompanyIds.length > 0 ? userCompanyIds : ["00000000-0000-0000-0000-000000000000"] } }
           : {}),
     };
 
-    const now = new Date();
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const now = getJakartaNow();
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
     const tasksPromise = prisma.a3_tasks.count().then((count) => ({ count, error: null }));
 

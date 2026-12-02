@@ -90,7 +90,7 @@ export function DashboardHeader({
     }
     if (pathname.includes("company-list")) {
       const parts = pathname.split("/").filter(Boolean);
-      const companyListLabel = t("nav.companyList", "Company List");
+      const companyListLabel = t("nav.companyList", "Customer List");
       if (parts.length > 2 && parts[2] !== "") {
         return [crmLabel, roleTitle, companyListLabel, "Detail"];
       }

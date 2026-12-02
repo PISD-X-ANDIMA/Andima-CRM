@@ -52,6 +52,7 @@ export function SalesExecutiveDashboard({ initialCustomers, metrics, initialData
   const { t } = useLanguage();
   const initialTransactions = initialCustomers.slice(0, 5);
   const [customers, setCustomers] = useState(initialTransactions);
+  const [liveMetrics, setLiveMetrics] = useState<SalesExecutiveMetrics>(metrics);
   const [weeklyMeetings, setWeeklyMeetings] = useState<WeeklyMeeting[]>([]);
   const [scheduleLoading, setScheduleLoading] = useState(true);
   const [scheduleLoadError, setScheduleLoadError] = useState("");
@@ -86,9 +87,26 @@ export function SalesExecutiveDashboard({ initialCustomers, metrics, initialData
       const weekEnd = new Date(weekStart);
       weekEnd.setDate(weekEnd.getDate() + 6);
       const params = new URLSearchParams({ start_date: localDateValue(weekStart), end_date: localDateValue(weekEnd) });
-      const response = await fetch(`/api/v1/dashboard/weekly-schedule?${params}`, { cache: "no-store" });
+      const [response, statsRes] = await Promise.all([
+        fetch(`/api/v1/dashboard/weekly-schedule?${params}`, { cache: "no-store" }),
+        fetch("/api/v1/dashboard/stats", { cache: "no-store" }).catch(() => null),
+      ]);
       const result: ApiResponse<{ company_id: string; company_name: string; date: string; start_time: string; end_time: string }[]> = await response.json();
       if (!response.ok || !result.success) throw new Error(result.success ? "Could not refresh the meeting schedule." : result.message);
+      if (statsRes && statsRes.ok) {
+        const statsJson = await statsRes.json().catch(() => null);
+        if (statsJson?.success && statsJson.data) {
+          setLiveMetrics((prev) => ({
+            ...prev,
+            totalCustomers: statsJson.data.total_customers ?? prev.totalCustomers,
+            upcomingMeetings: statsJson.data.upcoming_meetings ?? prev.upcomingMeetings,
+            tasks: statsJson.data.task_count ?? prev.tasks,
+            customerPercentage: statsJson.data.customer_percentage ?? prev.customerPercentage,
+            meetingPercentage: statsJson.data.meeting_percentage ?? prev.meetingPercentage,
+            taskPercentage: statsJson.data.task_percentage ?? prev.taskPercentage,
+          }));
+        }
+      }
       const now = new Date();
       const items = result.data.map((item) => {
         const date = dateFromDatabase(item.date);
@@ -212,9 +230,9 @@ export function SalesExecutiveDashboard({ initialCustomers, metrics, initialData
   const firstRow = total === 0 ? 0 : (page - 1) * 5 + 1;
   const lastRow = Math.min(page * 5, total);
   const unavailableMetrics = [
-    metrics.totalCustomers === null ? "Total Customer" : null,
-    metrics.upcomingMeetings === null ? "Upcoming Meeting" : null,
-    metrics.tasks === null ? "Task" : null,
+    liveMetrics.totalCustomers === null ? "Total Customer" : null,
+    liveMetrics.upcomingMeetings === null ? "Upcoming Meeting" : null,
+    liveMetrics.tasks === null ? "Task" : null,
   ].filter((label): label is string => label !== null);
 
   return (
@@ -224,9 +242,9 @@ export function SalesExecutiveDashboard({ initialCustomers, metrics, initialData
 
       <section aria-label="Key performance indicators" className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {[
-          { label: t("dashboard.totalCustomer", "Total Customer"), value: metrics.totalCustomers, percentage: metrics.customerPercentage, hint: t("dashboard.activeCustomerPortfolio", "Company records"), icon: UsersRound, color: "bg-blue-50 text-blue-600" },
-          { label: t("dashboard.upcomingMeeting", "Upcoming Meeting"), value: metrics.upcomingMeetings, percentage: metrics.meetingPercentage, hint: t("dashboard.scheduledEngagements", "Scheduled meetings"), icon: CalendarDays, color: "bg-rose-50 text-rose-600" },
-          { label: t("dashboard.tasks", "Task"), value: metrics.tasks, percentage: metrics.taskPercentage, hint: t("dashboard.fieldAgentWorksheets", "Worksheet rows"), icon: BriefcaseBusiness, color: "bg-sky-50 text-sky-600" },
+          { label: t("dashboard.totalCustomer", "Total Customer"), value: liveMetrics.totalCustomers, percentage: liveMetrics.customerPercentage, hint: t("dashboard.activeCustomerPortfolio", "Company records"), icon: UsersRound, color: "bg-blue-50 text-blue-600" },
+          { label: t("dashboard.upcomingMeeting", "Upcoming Meeting"), value: liveMetrics.upcomingMeetings, percentage: liveMetrics.meetingPercentage, hint: t("dashboard.scheduledEngagements", "Scheduled meetings"), icon: CalendarDays, color: "bg-rose-50 text-rose-600" },
+          { label: t("dashboard.tasks", "Task"), value: liveMetrics.tasks, percentage: liveMetrics.taskPercentage, hint: t("dashboard.fieldAgentWorksheets", "Worksheet rows"), icon: BriefcaseBusiness, color: "bg-sky-50 text-sky-600" },
         ].map(({ label, value, percentage, hint, icon: Icon, color }) => (
           <article key={label} className="flex min-w-0 flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-4 shadow-xs transition-colors">
             <div className="flex items-center justify-between">

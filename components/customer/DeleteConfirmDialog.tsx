@@ -52,7 +52,7 @@ export function DeleteConfirmDialog({
               <p className="text-sm text-slate-500 mt-1.5 leading-relaxed">
                 {t(
                   "companyList.deleteConfirmMessage",
-                  "You are about to delete {company} from the company list. Its record will be archived, and existing history will be retained."
+                  "You are about to delete {company} from the customer list. Its record will be archived, and existing history will be retained."
                 ).replace("{company}", companyName)}
               </p>
             </div>

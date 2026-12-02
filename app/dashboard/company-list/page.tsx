@@ -161,13 +161,13 @@ export default function CompanyListPage() {
       if (exportFormat === "pdf") {
         const headers = ["Company Name", "Address", "PIC", "PIC Number", "Meeting Schedule"];
         const values = rows.map((row) => [row.Company, row.Address, row.PIC, row["PIC Number"], row["Meeting Schedule"]]);
-        printTableAsPdf("Company List", "Company records and meeting schedules", headers, values, pdfWindow);
+        printTableAsPdf("Customer List", "Customer records and meeting schedules", headers, values, pdfWindow);
         setExportOpen(false);
         return;
       }
       const headers = ["Company Name", "Address", "PIC", "PIC Number", "Meeting Schedule"];
       const values = rows.map((row) => [row.Company, row.Address, row.PIC, row["PIC Number"], row["Meeting Schedule"]]);
-      downloadXlsx("company-list.xlsx", "Company List", headers, values, [34, 42, 24, 22, 40]);
+      downloadXlsx("customer-list.xlsx", "Customer List", headers, values, [34, 42, 24, 22, 40]);
       setExportOpen(false);
     } catch (cause) {
       pdfWindow?.close();
@@ -199,7 +199,7 @@ export default function CompanyListPage() {
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-                {t("companyList.title", "Company List")}
+                {t("companyList.title", "Customer List")}
               </h1>
               <p className="mt-1 text-xs sm:text-sm text-slate-500">
                 {isManager
@@ -300,7 +300,7 @@ export default function CompanyListPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !isExporting) setExportOpen(false); }}>
           <section role="dialog" aria-modal="true" aria-labelledby="company-export-title" className="w-full max-w-5xl rounded-xl bg-white px-6 py-8 shadow-2xl sm:px-11 sm:py-10">
             <h2 id="company-export-title" className="text-3xl font-bold tracking-tight text-black sm:text-4xl">
-              {t("companyList.exportModalTitle", "Export Company List")}
+              {t("companyList.exportModalTitle", "Export Customer List")}
             </h2>
             <p className="mt-1 text-base text-[#747474] sm:text-xl">
               {t("companyList.exportModalSubtitle", "Select a file format and optional company creation date range")}

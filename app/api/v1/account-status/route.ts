@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Account activation list sourced from the CRM spreadsheet roster and Supabase Auth (`auth.users`).
- * Manager sees sales executives + field agents; sales executives see field agents only.
+ * Manager sees sales executives only; sales executives see field agents only.
  */
 async function resolveScope() {
   const supabase = await createServerSupabaseClient();
@@ -31,7 +31,7 @@ async function resolveScope() {
     return { error: NextResponse.json({ success: false, error: 'Your account is currently inactive.' }, { status: 403 }) };
   }
 
-  if (scope.isManager) return { supabase, scope, manageableRoles: ['sales_executive', 'field_agent'] as const };
+  if (scope.isManager) return { supabase, scope, manageableRoles: ['sales_executive'] as const };
   if (scope.role === 'sales_executive') return { supabase, scope, manageableRoles: ['field_agent'] as const };
 
   return { error: NextResponse.json({ success: false, error: 'Access denied.' }, { status: 403 }) };

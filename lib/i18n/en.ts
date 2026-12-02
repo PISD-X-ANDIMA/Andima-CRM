@@ -3,7 +3,7 @@ export const en = {
   nav: {
     crm: "CRM",
     dashboard: "Dashboard",
-    companyList: "Company List",
+    companyList: "Customer List",
     meetingSchedule: "Meeting Schedule",
     recordConversation: "Record Conversation",
     taskOfFieldAgent: "Monitoring Task of Field Agent",
@@ -156,7 +156,7 @@ export const en = {
   },
   // Company List
   companyList: {
-    title: "Company List",
+    title: "Customer List",
     subtitle: "Manage customer accounts, meetings, and field agent tasks.",
     addCompany: "Add Company",
     editCompany: "Edit Company",
@@ -174,10 +174,10 @@ export const en = {
     exportExcel: "Export Excel",
     exportPdf: "Export PDF",
     exporting: "Exporting...",
-    exportModalTitle: "Export Company List",
-    exportModalSubtitle: "Select a file format and optional company creation date range",
+    exportModalTitle: "Export Customer List",
+    exportModalSubtitle: "Select a file format and optional customer creation date range",
     managerSubtitle: "Customers handled by each Sales Executive. Read only for Manager.",
-    deleteConfirmMessage: "You are about to delete {company} from the company list. Its record will be archived, and existing history will be retained.",
+    deleteConfirmMessage: "You are about to delete {company} from the customer list. Its record will be archived, and existing history will be retained.",
   },
   // Meeting Schedule
   meetingSchedule: {
@@ -232,6 +232,25 @@ export const en = {
     deleteConfirmText: "Delete the meeting for {company}? This action cannot be undone.",
     readOnlyNotice: "This completed meeting is read-only.",
     cannotCompleteFuture: "Meetings that have not occurred yet cannot be marked as completed.",
+    date: "Date",
+    dateTime: "Date & Time",
+    enterAgenda: "Enter agenda (e.g. Follow Up, Meeting, Discussion)",
+    picName: "PIC Name",
+    picPhoneNumber: "PIC Phone Number",
+    selectCompanyFirst: "Select a customer first",
+    representativePlaceholder: "Representative name",
+    offlineLabel: "Offline (Location)",
+    onlineLabel: "Online (Link)",
+    enterLocation: "Enter location",
+    oneTimeLabel: "One-time",
+    weeklyLabel: "Weekly (repeats until canceled)",
+    notes: "Notes",
+    notesPlaceholder: "Enter notes (optional)",
+    noAssignedCompanies: "No assigned customers found. Please add a customer in Customer List first before scheduling meetings.",
+    notProvided: "Not provided",
+    noNotes: "No notes",
+    meetingsAtTime: "Meetings at {time} ({date})",
+    scheduledInSlot: "{count} scheduled meetings in this time slot",
   },
   // Mobile UI
   mobile: {
@@ -246,7 +265,7 @@ export const en = {
   // Manager
   manager: {
     title: "Manager Dashboard",
-    subtitle: "Overview of the whole team. These numbers always cover all Sales Executives, regardless of the selection made in Company List.",
+    subtitle: "Overview of the whole team. These numbers always cover all Sales Executives, regardless of the selection made in Customer List.",
     totalSalesExec: "Total Sales Executive",
     activeUsers: "Active users",
     totalCustomer: "Total Customer",
@@ -522,7 +541,7 @@ export const en = {
   fieldAgentMgmt: {
     managerTitle: "Sales & Field Agent Accounts",
     salesTitle: "Field Agent Accounts",
-    managerSubtitle: "Activate or deactivate Sales Executive and Field Agent accounts.",
+    managerSubtitle: "Activate or deactivate Sales Executive accounts.",
     salesSubtitle: "Activate or deactivate Field Agent accounts.",
     searchPlaceholder: "Search name or email...",
     colName: "Name",
@@ -544,7 +563,7 @@ export const en = {
     title: "Manage Field Agent Accounts",
     managerTitle: "Manage Sales & Field Agent Accounts",
     subtitle: "Manage and organize field worker account credentials for the A3 application.",
-    managerSubtitle: "Manage and organize sales & field worker account credentials.",
+    managerSubtitle: "Manage and organize Sales Executive account credentials.",
     searchPlaceholder: "Agent ID, Email, or Field Agent",
     status: "Status",
     statusAll: "Status (All)",

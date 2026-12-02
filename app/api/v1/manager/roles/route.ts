@@ -176,7 +176,7 @@ export async function POST(request: NextRequest) {
       return createErrorResponse("VALIDATION_001", "user_id and crm_role are required.", undefined, 400);
     }
 
-    const allowedRoles = ["manager_customer_success", "sales_executive", "field_agent"];
+    const allowedRoles = ["manager_customer_success", "sales_executive"];
     if (!allowedRoles.includes(crm_role)) {
       return createErrorResponse("VALIDATION_002", "Invalid role specified.", undefined, 400);
     }

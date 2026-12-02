@@ -14,7 +14,8 @@ const menuTranslationsId: Record<string, string> = {
   "Field Agent Dashboard": "Beranda Field Agent",
   "My Tasks": "Tugas Saya",
   "Field Reports": "Laporan Lapangan",
-  "Company List": "Daftar Perusahaan",
+  "Company List": "Daftar Pelanggan",
+  "Customer List": "Daftar Pelanggan",
   "Meeting Schedule": "Jadwal Rapat",
   "Record Conversation": "Catat Percakapan",
   "Task of Field Agent": "Tugas Field Agent",
@@ -29,7 +30,7 @@ interface SubMenuItem {
 
 const defaultSalesExecutiveMenus: SubMenuItem[] = [
   { name: "Dashboard", href: "/dashboard/sales-executive" },
-  { name: "Company List", href: "/dashboard/company-list" },
+  { name: "Customer List", href: "/dashboard/company-list" },
   { name: "Meeting Schedule", href: "/dashboard/meeting-schedule" },
   { name: "Record Conversation", href: "/dashboard/record-conversation" },
   { name: "Monitoring Task of Field Agent", href: "/dashboard/task-of-field-agent" },
@@ -44,7 +45,7 @@ const defaultFieldAgentMenus: SubMenuItem[] = [
 
 const defaultManagerMenus: SubMenuItem[] = [
   { name: "Dashboard", href: "/dashboard/manager-customer-success" },
-  { name: "Company List", href: "/dashboard/company-list" },
+  { name: "Customer List", href: "/dashboard/company-list" },
   { name: "Meeting Schedule", href: "/dashboard/meeting-schedule" },
   { name: "Record Conversation", href: "/dashboard/record-conversation" },
   { name: "Manage Accounts", href: "/dashboard/field-agent-management" },
@@ -113,7 +114,7 @@ export function Sidebar({ onHide }: { onHide?: () => void } = {}) {
     ) {
       return t("nav.dashboard", "Dashboard");
     }
-    if (href.includes("/company-list")) return t("nav.companyList", "Company List");
+    if (href.includes("/company-list")) return t("nav.companyList", "Customer List");
     if (href.includes("/meeting-schedule")) return t("nav.meetingSchedule", "Meeting Schedule");
     if (href.includes("/record-conversation")) return t("nav.recordConversation", "Record Conversation");
     if (href.includes("/task-of-field-agent")) return t("nav.monitoringTaskFieldAgent", "Monitoring Task of Field Agent");

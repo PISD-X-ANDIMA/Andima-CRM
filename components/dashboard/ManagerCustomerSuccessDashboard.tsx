@@ -125,7 +125,7 @@ export function ManagerCustomerSuccessDashboard() {
           {t("manager.title", "Manager Dashboard")}
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          {t("manager.subtitle", "Overview of the whole team. These numbers always cover all Sales Executives, regardless of the selection made in Company List.")}
+          {t("manager.subtitle", "Overview of the whole team. These numbers always cover all Sales Executives, regardless of the selection made in Customer List.")}
         </p>
       </div>
 
