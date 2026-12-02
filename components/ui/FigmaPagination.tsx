@@ -170,7 +170,7 @@ export function FigmaPagination({
       {/* Right: Page navigation capsule with ellipsis & jump input */}
       <nav
         ref={navRef}
-        className="relative flex max-w-full flex-wrap items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-1 shadow-2xs"
+        className="relative flex max-w-full flex-wrap items-center justify-center gap-0.5 sm:gap-1 rounded-full border border-slate-200 bg-white px-1.5 sm:px-2 py-1 shadow-2xs"
         aria-label="Page navigation"
       >
         <button

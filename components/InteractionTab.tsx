@@ -150,6 +150,18 @@ function isWhatsAppTxtFile(file: { name?: string; file_name?: string; type?: str
   return ext === 'txt' && validType;
 }
 
+function formatTimeWib(value?: string | null): string {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'Asia/Jakarta',
+  });
+}
+
 function formatDateDisplay(dateStr?: string | null): string {
   if (!dateStr) return '';
   if (/^\d{2}\/\d{2}\/\d{4}$/.test(dateStr)) return dateStr;
@@ -398,7 +410,7 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
   const [isUploadingFile, setIsUploadingFile] = useState(false);
   const [isSubmittingNew, setIsSubmittingNew] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
-  const [saveSuccessNotif, setSaveSuccessNotif] = useState(false);
+  const [successToast, setSuccessToast] = useState<{ title: string; subtitle: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [createFormError, setCreateFormError] = useState<string | null>(null);
 
@@ -567,15 +579,22 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
     };
   }, []);
 
+  const handleCloseManagerFeedbackModal = () => {
+    setIsManagerFeedbackModalOpen(false);
+    if (selectedConversation) {
+      setIsDetailModalOpen(true);
+    }
+  };
+
   // Auto-dismiss save success notification after 4 seconds
   useEffect(() => {
-    if (saveSuccessNotif) {
+    if (successToast) {
       const timer = setTimeout(() => {
-        setSaveSuccessNotif(false);
+        setSuccessToast(null);
       }, 4000);
       return () => clearTimeout(timer);
     }
-  }, [saveSuccessNotif]);
+  }, [successToast]);
 
   // Auto-dismiss error toast after 5 seconds
   useEffect(() => {
@@ -587,7 +606,7 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
 
   useEscapeKey(handleCloseCreateModal, isCreateModalOpen);
   useEscapeKey(() => setIsDetailModalOpen(false), isDetailModalOpen);
-  useEscapeKey(() => setIsManagerFeedbackModalOpen(false), isManagerFeedbackModalOpen);
+  useEscapeKey(handleCloseManagerFeedbackModal, isManagerFeedbackModalOpen);
 
   // Lightbox Preview Modal
   const [previewModal, setPreviewModal] = useState<{
@@ -681,6 +700,7 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
             company: c.company_name || '-',
             source: c.channel_type === 'WhatsApp' ? 'WhatsApp' : 'Meeting',
             date: formatDateDisplay(c.conversation_date),
+            time: formatTimeWib(c.created_at) ? `${formatTimeWib(c.created_at)} WIB` : undefined,
             pic: c.sales_pic_name || 'Sales Executive',
             pic_role: c.sales_pic_role,
             summary: c.summary || '',
@@ -959,9 +979,15 @@ Exported on: ${new Date().toLocaleString('id-ID')}
         roleName: item.pic_role || activeUserRole || 'Sales Executive',
         createdBy: item.pic || activeUserName || '-',
       });
+      setIsDetailModalOpen(false);
+      setSuccessToast({
+        title: t('recordConversation.toastPdfExportedTitle', 'Summary PDF Downloaded'),
+        subtitle: t('recordConversation.toastPdfExportedSubtitle', '{fileName} has been exported', { fileName }),
+      });
     } catch (err) {
       console.error('Download summary PDF error:', err);
       handleExportTextSummary(item);
+      setIsDetailModalOpen(false);
     }
   };
 
@@ -1439,7 +1465,10 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       setJobNumberInput('');
       setLinkedMeetingId(null);
       setIsCreateModalOpen(false);
-      setSaveSuccessNotif(true);
+      setSuccessToast({
+        title: t('recordConversation.toastSavedTitle', 'Record Conversation Saved'),
+        subtitle: t('recordConversation.toastSavedSubtitle', 'Conversation data has been updated in the database'),
+      });
     } catch (err: any) {
       console.error('Error creating conversation:', err);
       setCreateFormError(`Gagal menyimpan percakapan ke database: ${err?.message || err}`);
@@ -1466,7 +1495,10 @@ Exported on: ${new Date().toLocaleString('id-ID')}
         setDetailSuccessMsg('Perubahan berhasil disimpan ke database');
         await loadData();
         setIsEditDetailMode(false);
-        setSaveSuccessNotif(true);
+        setSuccessToast({
+          title: t('recordConversation.toastSavedTitle', 'Record Conversation Saved'),
+          subtitle: t('recordConversation.toastSavedSubtitle', 'Conversation data has been updated in the database'),
+        });
       } else {
         setActionError(`Gagal memperbarui percakapan: ${res.error}`);
       }
@@ -1493,7 +1525,10 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       if (res.success) {
         await loadData();
         setIsDetailModalOpen(false);
-        setSaveSuccessNotif(true);
+        setSuccessToast({
+          title: t('recordConversation.toastSavedTitle', 'Record Conversation Saved'),
+          subtitle: t('recordConversation.toastSavedSubtitle', 'Conversation data has been updated in the database'),
+        });
       } else {
         setActionError(`Gagal menyelesaikan need backup: ${res.error}`);
       }
@@ -1556,10 +1591,10 @@ Exported on: ${new Date().toLocaleString('id-ID')}
 
   return (
     <div className="w-full pb-10">
-      {/* Save Record Success Notification Toast */}
-      {saveSuccessNotif && (
+      {/* Save Record / Export PDF Success Notification Toast */}
+      {successToast && (
         <div
-          onClick={() => setSaveSuccessNotif(false)}
+          onClick={() => setSuccessToast(null)}
           className="fixed top-6 right-6 z-[100] bg-[#f2fef8] text-[#047857] text-xs font-semibold px-4 py-3 rounded-xl shadow-lg flex items-center gap-3 animate-in slide-in-from-top-3 duration-200 cursor-pointer select-none border border-[#a7f3d0]"
           title={t('recordConversation.clickToClose', 'Click to close')}
         >
@@ -1568,17 +1603,17 @@ Exported on: ${new Date().toLocaleString('id-ID')}
           </div>
           <div className="flex flex-col">
             <span className="font-bold text-[#064e3b] text-xs">
-              {t('recordConversation.toastSavedTitle', 'Record Conversation Saved')}
+              {successToast.title}
             </span>
             <span className="text-[11px] text-[#047857] font-normal">
-              {t('recordConversation.toastSavedSubtitle', 'Conversation data has been updated in the database')}
+              {successToast.subtitle}
             </span>
           </div>
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              setSaveSuccessNotif(false);
+              setSuccessToast(null);
             }}
             className="ml-2 text-[#047857]/60 hover:text-[#064e3b] p-1 transition-colors"
           >
@@ -1642,24 +1677,24 @@ Exported on: ${new Date().toLocaleString('id-ID')}
         </div>
 
         {/* Filters + Action Row */}
-        <div className="flex flex-wrap items-center justify-between gap-2 w-full md:w-auto md:flex-nowrap">
-          <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 w-full md:w-auto md:flex-nowrap">
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
             {/* Channel Type Dropdown */}
-            <div className="relative shrink-0" ref={channelDropdownRef}>
+            <div className="relative min-w-0 sm:shrink-0" ref={channelDropdownRef}>
               <button
                 type="button"
                 onClick={() => {
                   setIsChannelDropdownOpen(!isChannelDropdownOpen);
                   setIsDateDropdownOpen(false);
                 }}
-                className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
+                className="h-10 w-full sm:w-auto justify-between bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
               >
-                <span>
+                <span className="truncate">
                   {channelFilter === 'All Channel'
                     ? t('recordConversation.channelTypeLabel', 'Channel Type')
                     : `${t('recordConversation.channelCol', 'Channel')}: ${channelFilter}`}
                 </span>
-                <ChevronDown size={14} className={`text-slate-400 transition-transform ${isChannelDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
+                <ChevronDown size={14} className={`text-slate-400 shrink-0 transition-transform ${isChannelDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
               </button>
 
               {isChannelDropdownOpen && (
@@ -1685,16 +1720,16 @@ Exported on: ${new Date().toLocaleString('id-ID')}
             </div>
 
             {/* Period Dropdown */}
-            <div className="relative shrink-0" ref={dateDropdownRef}>
+            <div className="relative min-w-0 sm:shrink-0" ref={dateDropdownRef}>
               <button
                 type="button"
                 onClick={() => {
                   setIsDateDropdownOpen(!isDateDropdownOpen);
                   setIsChannelDropdownOpen(false);
                 }}
-                className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
+                className="h-10 w-full sm:w-auto justify-between bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
               >
-                <span>
+                <span className="truncate">
                   {dateFilter === 'All Dates'
                     ? t('recordConversation.allPeriods', 'All Periods')
                     : dateFilter === 'Today'
@@ -1705,7 +1740,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                           ? t('recordConversation.thisMonth', 'This Month')
                           : dateFilter}
                 </span>
-                <ChevronDown size={14} className={`text-slate-400 transition-transform ${isDateDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
+                <ChevronDown size={14} className={`text-slate-400 shrink-0 transition-transform ${isDateDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
               </button>
 
               {isDateDropdownOpen && (
@@ -1740,11 +1775,10 @@ Exported on: ${new Date().toLocaleString('id-ID')}
           <button
             type="button"
             onClick={handleOpenCreateModal}
-            className="crm-btn h-10 rounded-xl bg-[#1565d8] px-3 sm:px-4 text-xs text-white hover:bg-[#1257bd] shrink-0 ml-auto md:ml-0"
+            className="crm-btn h-10 w-full sm:w-auto justify-center rounded-xl bg-[#1565d8] px-3 sm:px-4 text-xs text-white hover:bg-[#1257bd] shrink-0"
           >
             <Plus className="h-4 w-4" />
-            <span className="hidden sm:inline">{t('recordConversation.addButton', 'Record Conversation')}</span>
-            <span className="sm:hidden">Record</span>
+            <span>{t('recordConversation.addButton', 'Record Conversation')}</span>
           </button>
         </div>
       </div>
@@ -1855,7 +1889,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
         </div>
 
         {/* 4. DYNAMIC PAGINATION FOOTER */}
-        <div className="py-3 px-6 bg-white border-t border-slate-100 rounded-b-2xl">
+        <div className="py-3 px-3 sm:px-6 bg-white border-t border-slate-100 rounded-b-2xl">
           <FigmaPagination
             total={filteredRows.length}
             page={validCurrentPage}
@@ -1875,8 +1909,8 @@ Exported on: ${new Date().toLocaleString('id-ID')}
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in">
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/90 w-full max-w-[520px] overflow-hidden flex flex-col max-h-[92vh]">
             {/* Header: Title & Subtitle */}
-            <div className="px-7 pt-6 pb-4 border-b border-slate-200/90 bg-white shrink-0">
-              <h3 className="text-xl font-bold text-[#0f172a] tracking-tight">
+            <div className="px-4 sm:px-7 pt-5 sm:pt-6 pb-4 border-b border-slate-200/90 bg-white shrink-0">
+              <h3 className="text-lg sm:text-xl font-bold text-[#0f172a] tracking-tight">
                 {t('recordConversation.detailTitle', 'Detail Conversation')}
               </h3>
               <p className="text-xs font-semibold text-slate-500 mt-1">
@@ -1885,7 +1919,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
             </div>
 
             {/* Body */}
-            <div className="px-7 py-5 overflow-y-auto space-y-5 flex-1 text-xs">
+            <div className="px-4 sm:px-7 py-5 overflow-y-auto space-y-5 flex-1 text-xs">
               {detailSuccessMsg && (
                 <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs rounded-xl font-semibold">
                   {detailSuccessMsg}
@@ -1919,7 +1953,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
 
                 <div className="border-t border-slate-200 my-3" />
 
-                <div className="grid grid-cols-2 gap-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-xs">
                   <div>
                     <span className="text-xs text-slate-400 font-normal block">
                       {t('recordConversation.createdByLabel', 'Created by:')}
@@ -1938,6 +1972,11 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                     </span>
                     <span className="font-bold text-slate-800 text-xs block mt-0.5">
                       {formatDateDisplay(selectedConversation.date) || '03/03/2026'}
+                      {(selectedConversation.time || formatTimeWib(selectedConversation.created_at)) && (
+                        <span className="font-semibold text-slate-500">
+                          {`, ${selectedConversation.time || `${formatTimeWib(selectedConversation.created_at)} WIB`}`}
+                        </span>
+                      )}
                     </span>
                   </div>
                 </div>
@@ -2100,9 +2139,9 @@ Exported on: ${new Date().toLocaleString('id-ID')}
             </div>
 
             {/* Footer Actions */}
-            <div className="px-7 py-4 bg-white border-t border-slate-100 shrink-0">
+            <div className="px-4 sm:px-7 py-4 bg-white border-t border-slate-100 shrink-0">
               {isManager && selectedConversation.need_assistance && selectedConversation.alert_status !== 'Reviewed' ? (
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5">
                   <button
                     type="button"
                     onClick={handleResolveBackup}
@@ -2119,7 +2158,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                   <button
                     type="button"
                     onClick={() => handleDownloadSummaryPdf(selectedConversation)}
-                    className="flex flex-1 items-center justify-center gap-1.5 py-3 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#2563eb] text-xs font-bold transition-colors cursor-pointer shadow-xs"
+                    className="flex flex-1 items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#2563eb] text-xs font-bold transition-colors cursor-pointer"
                   >
                     <Download size={14} className="shrink-0" />
                     <span className="truncate">{t('recordConversation.exportPdfBtn', 'Export PDF')}</span>
@@ -2127,17 +2166,17 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                   <button
                     type="button"
                     onClick={() => setIsDetailModalOpen(false)}
-                    className="flex-1 py-3 px-3 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-bold transition-colors cursor-pointer text-center shadow-xs"
+                    className="flex-1 py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer text-center"
                   >
                     {t('common.close', 'Close')}
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="flex flex-col-reverse sm:grid sm:grid-cols-2 gap-2.5 sm:gap-3">
                   <button
                     type="button"
                     onClick={() => handleDownloadSummaryPdf(selectedConversation)}
-                    className="w-full py-3 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#2563eb] text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-2"
+                    className="w-full py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#2563eb] text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
                   >
                     <Download size={14} className="shrink-0" />
                     <span>{t('recordConversation.exportPdfBtn', 'Export PDF')}</span>
@@ -2145,7 +2184,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                   <button
                     type="button"
                     onClick={() => setIsDetailModalOpen(false)}
-                    className="w-full py-3 px-4 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs text-center"
+                    className="w-full py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer text-center"
                   >
                     {t('common.close', 'Close')}
                   </button>
@@ -2159,7 +2198,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       {/* MODAL: MANAGER RESPONSE & FEEDBACK (Exact Match to User Screenshot) */}
       {isManagerFeedbackModalOpen && selectedConversation && (
         <div
-          onClick={(e) => { if (e.target === e.currentTarget) setIsManagerFeedbackModalOpen(false); }}
+          onClick={(e) => { if (e.target === e.currentTarget) handleCloseManagerFeedbackModal(); }}
           className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in"
         >
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/90 w-full max-w-[480px] overflow-hidden flex flex-col animate-in zoom-in-95 duration-150">
@@ -2171,7 +2210,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
             </div>
 
             {/* Content */}
-            <div className="p-6 space-y-5">
+            <div className="p-4 sm:p-6 space-y-5 overflow-y-auto">
               {/* Card 1: Topic Issue & Metadata */}
               <div className="bg-[#f8fafc] border border-slate-200/90 rounded-2xl p-4 space-y-3">
                 <div>
@@ -2185,7 +2224,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
 
                 <div className="border-t border-slate-200/80 my-2.5" />
 
-                <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div>
                     <span className="text-slate-400 text-xs block font-normal">
                       {t('recordConversation.customerLabel', 'Customer')}
@@ -2200,6 +2239,11 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                     </span>
                     <span className="font-bold text-[#0f172a] text-xs block mt-0.5">
                       {formatDateDisplay(selectedConversation.date) || '03/03/2026'}
+                      {(selectedConversation.time || formatTimeWib(selectedConversation.created_at)) && (
+                        <span className="font-semibold text-slate-500">
+                          {`, ${selectedConversation.time || `${formatTimeWib(selectedConversation.created_at)} WIB`}`}
+                        </span>
+                      )}
                     </span>
                   </div>
                 </div>
@@ -2276,8 +2320,8 @@ Exported on: ${new Date().toLocaleString('id-ID')}
             <div className="p-4 bg-white border-t border-slate-100">
               <button
                 type="button"
-                onClick={() => setIsManagerFeedbackModalOpen(false)}
-                className="w-full py-3 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-2xs text-center"
+                onClick={handleCloseManagerFeedbackModal}
+                className="w-full py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer text-center"
               >
                 {t('common.close', 'Close')}
               </button>
@@ -2291,8 +2335,8 @@ Exported on: ${new Date().toLocaleString('id-ID')}
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in">
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/90 w-full max-w-[540px] overflow-hidden flex flex-col max-h-[94vh]">
             {/* Header with Title & Subtitle */}
-            <div className="px-7 pt-6 pb-4 border-b border-slate-200/90 bg-white shrink-0">
-              <h3 className="text-xl font-bold text-[#0f172a] tracking-tight">
+            <div className="px-4 sm:px-7 pt-5 sm:pt-6 pb-4 border-b border-slate-200/90 bg-white shrink-0">
+              <h3 className="text-lg sm:text-xl font-bold text-[#0f172a] tracking-tight">
                 {t('recordConversation.modalCreateTitle', 'Record Conversation')}
               </h3>
               <p className="text-xs text-slate-500 font-normal mt-1">
@@ -2301,7 +2345,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
             </div>
 
             {/* Form Body */}
-            <form onSubmit={handleSubmitNewConversation} className="px-7 py-5 overflow-y-auto space-y-4 flex-1 text-xs">
+            <form onSubmit={handleSubmitNewConversation} className="px-4 sm:px-7 py-5 overflow-y-auto space-y-4 flex-1 text-xs">
               {/* Validation Error Alert */}
               {createFormError && (
                 <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-600 flex items-start gap-2.5 animate-in fade-in slide-in-from-top-1">
@@ -2374,8 +2418,8 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                 <label className="block text-xs font-bold text-slate-800 mb-1.5">
                   {t('recordConversation.createdByFieldLabel', 'Created by')}
                 </label>
-                <div className="w-full bg-slate-100/80 border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between text-xs font-semibold text-slate-700">
-                  <span className="truncate">
+                <div className="w-full bg-slate-100/80 border border-slate-200 rounded-xl px-3.5 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-700">
+                  <span className="truncate min-w-0 flex-1">
                     {activeUserName}
                     {activeUserRole && activeUserName.toLowerCase() !== activeUserRole.toLowerCase()
                       ? ` (${activeUserRole})`
@@ -2447,7 +2491,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                 <label className="block text-xs font-bold text-slate-800 mb-1.5">
                   {t('recordConversation.channelTypeField', 'Channel Type')}<span className="text-red-500">*</span>
                 </label>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
                   <div
                     onClick={() => handleChannelSelectionChange('WhatsApp')}
                     className={`rounded-xl py-3 px-4 flex items-center justify-between cursor-pointer transition-all ${channelSelection === 'WhatsApp'
@@ -2522,7 +2566,11 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                             const timeRange = meeting.startTime
                               ? `${meeting.startTime.slice(0, 5)}${meeting.endTime ? `-${meeting.endTime.slice(0, 5)}` : ''}`
                               : '';
-                            const isSelectedChip = currentRecordDateIso === dateIso && (linkedMeetingId === meeting.id || matchedMeetingsOnSelectedDate.some((m) => m.id === meeting.id));
+                            const isSelectedChip =
+                              currentRecordDateIso === dateIso &&
+                              (linkedMeetingId
+                                ? linkedMeetingId === meeting.id
+                                : matchedMeetingsOnSelectedDate.length === 1 && matchedMeetingsOnSelectedDate[0].id === meeting.id);
                             return (
                               <button
                                 key={`${meeting.id}-${dateIso}`}
@@ -2533,12 +2581,13 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                                   setDateError(null);
                                   setCreateFormError(null);
                                 }}
-                                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${isSelectedChip
-                                  ? 'border-blue-600 bg-blue-50 text-blue-700'
-                                  : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${isSelectedChip
+                                  ? 'border-[#2563eb] bg-[#2563eb] text-white shadow-xs'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-slate-50'
                                   }`}
                               >
-                                {displayDate}{timeRange ? ` · ${timeRange}` : ''}
+                                {isSelectedChip && <Check size={12} className="shrink-0 stroke-[2.5]" />}
+                                <span>{displayDate}{timeRange ? ` · ${timeRange}` : ''}</span>
                               </button>
                             );
                           })}
@@ -2559,7 +2608,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
 
               {/* Text Summary * (Lecturer Rules 1 & 2) */}
               <div>
-                <div className="flex items-center justify-between mb-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
                   <label className="block text-xs font-bold text-slate-800">
                     {t('recordConversation.textSummaryLabel', 'Text Summary')}<span className="text-red-500">*</span>
                   </label>
@@ -2619,7 +2668,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
 
               {/* File (Opsional) (Lecturer Rules 3 & 4) */}
               <div>
-                <div className="flex items-center justify-between mb-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
                   <label className="block text-xs font-bold text-slate-800">
                     {t('recordConversation.attachmentFieldLabel', 'Attachment File (Optional)')}
                     {newUploadedFiles.length > 0 && (
@@ -2772,7 +2821,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
               </div>
 
               {/* Footer */}
-              <div className="pt-4 -mx-7 -mb-5 px-7 py-4 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="pt-4 -mx-4 sm:-mx-7 -mb-5 px-4 sm:px-7 py-4 bg-white border-t border-slate-200 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                   <span className="w-2 h-2 rounded-full bg-[#10b981] inline-block shrink-0" />
                   <span className="text-xs text-slate-400 font-medium leading-tight">
@@ -2780,18 +2829,18 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2.5 shrink-0">
+                <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto shrink-0">
                   <button
                     type="button"
                     onClick={handleCloseCreateModal}
-                    className="h-10 min-w-[136px] px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer bg-white whitespace-nowrap inline-flex items-center justify-center shrink-0"
+                    className="h-10 w-full sm:w-auto sm:min-w-[136px] px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer bg-white whitespace-nowrap inline-flex items-center justify-center shrink-0"
                   >
                     {t('common.cancel', 'Cancel')}
                   </button>
                   <button
                     type="submit"
                     disabled={isSubmittingNew || isUploadingFile || isMeetingSubmitBlocked}
-                    className="h-10 min-w-[136px] px-4 rounded-xl bg-[#3b6ff5] hover:bg-[#2b5ce5] text-white text-xs font-bold shadow-md transition-colors cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-60 disabled:cursor-not-allowed"
+                    className="h-10 w-full sm:w-auto sm:min-w-[136px] px-4 rounded-xl bg-[#3b6ff5] hover:bg-[#2b5ce5] text-white text-xs font-bold shadow-md transition-colors cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-60 disabled:cursor-not-allowed"
                   >
                     {isSubmittingNew ? <Loader2 size={14} className="animate-spin shrink-0" /> : null}
                     <span>{t('recordConversation.saveRecordBtn', 'Save Record')}</span>
@@ -2824,7 +2873,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                 title={previewModal.title}
               />
             </div>
-            <div className="px-5 py-3 border-t border-slate-200 flex items-center justify-between bg-slate-50">
+            <div className="px-4 sm:px-5 py-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
               <button
                 type="button"
                 onClick={() => handleDownloadAttachment(previewModal.url, previewModal.title)}
@@ -2836,7 +2885,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
               <button
                 type="button"
                 onClick={() => setPreviewModal(null)}
-                className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
               >
                 {t('common.close', 'Close')}
               </button>

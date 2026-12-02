@@ -151,7 +151,7 @@ export default function NeedBackupPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1360px] space-y-6 pb-12">
+    <div className="w-full space-y-6 pb-12">
       <div>
         <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
           Need Backup Monitoring
@@ -326,11 +326,11 @@ export default function NeedBackupPage() {
               </div>
             </div>
 
-            <div className="mt-6 flex justify-end gap-2 border-t border-slate-100 pt-4">
+            <div className="mt-6 flex flex-col-reverse sm:flex-row justify-end gap-2 border-t border-slate-100 pt-4">
               <button
                 type="button"
                 onClick={() => setSelectedTicket(null)}
-                className="rounded-lg border border-slate-200 px-6 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="cursor-pointer rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50"
               >
                 Close
               </button>

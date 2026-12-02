@@ -66,6 +66,18 @@ function formatDateSlash(dateStr?: string | null): string {
   return parsed.toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
+function formatTimeWib(value?: string | null): string {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "-";
+  return date.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "Asia/Jakarta",
+  });
+}
+
 function formatRespondedAt(value?: string | null): string {
   if (!value) return "-";
   const date = new Date(value);
@@ -229,7 +241,7 @@ export default function RecordConversationPage() {
               salesRole: c.sales_pic_role || alertInfo?.sales_role || "Sales Executive",
               source: (c.channel_type || "WhatsApp") as "WhatsApp" | "Meeting" | "Phone" | "Email",
               date: c.conversation_date || (c.created_at ? String(c.created_at).slice(0, 10) : "-"),
-              time: c.created_at ? String(c.created_at).slice(11, 16) : "-",
+              time: formatTimeWib(c.created_at),
               summary: c.summary || "-",
               attachments,
               needAssistance,
@@ -405,14 +417,14 @@ export default function RecordConversationPage() {
 
           <ManagerGlobalFilterBar />
 
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="relative">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3 sm:gap-4">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+              <div className="relative min-w-0">
                 <select
                   aria-label={t("manager.allChannels", "All Channels")}
                   value={channelFilter}
                   onChange={(e) => setChannelFilter(e.target.value)}
-                  className="h-10 appearance-none rounded-xl border border-slate-200 bg-white px-4 pr-9 text-sm font-medium text-slate-700 shadow-2xs hover:border-slate-300 focus:border-blue-500 focus:outline-hidden"
+                  className="h-10 w-full sm:w-auto appearance-none rounded-xl border border-slate-200 bg-white px-3 sm:px-4 pr-8 sm:pr-9 text-sm font-medium text-slate-700 shadow-2xs hover:border-slate-300 focus:border-blue-500 focus:outline-hidden"
                 >
                   <option value="All">{t("manager.allChannels", "All Channels")}</option>
                   <option value="WhatsApp">WhatsApp</option>
@@ -420,23 +432,23 @@ export default function RecordConversationPage() {
                   <option value="Phone">Phone</option>
                   <option value="Email">Email</option>
                 </select>
-                <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <ChevronDown className="pointer-events-none absolute right-2.5 sm:right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               </div>
-              <div className="relative">
+              <div className="relative min-w-0">
                 <select
                   aria-label={t("manager.allRecords", "All Records")}
                   value={backupFilter}
                   onChange={(e) => setBackupFilter(e.target.value as "all" | "need")}
-                  className="h-10 appearance-none rounded-xl border border-slate-200 bg-white px-4 pr-9 text-sm font-medium text-slate-700 shadow-2xs hover:border-slate-300 focus:border-blue-500 focus:outline-hidden"
+                  className="h-10 w-full sm:w-auto appearance-none rounded-xl border border-slate-200 bg-white px-3 sm:px-4 pr-8 sm:pr-9 text-sm font-medium text-slate-700 shadow-2xs hover:border-slate-300 focus:border-blue-500 focus:outline-hidden"
                 >
                   <option value="all">{t("manager.allRecords", "All Records")}</option>
                   <option value="need">Need Assistance</option>
                 </select>
-                <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <ChevronDown className="pointer-events-none absolute right-2.5 sm:right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               </div>
             </div>
 
-            <div className="relative w-full flex-1 min-w-[220px]">
+            <div className="relative w-full sm:flex-1 min-w-0 sm:min-w-[220px]">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
@@ -552,7 +564,7 @@ export default function RecordConversationPage() {
             </div>
 
             {/* Scrollable Body */}
-            <div className="space-y-4 overflow-y-auto px-6 py-5 text-sm">
+            <div className="space-y-4 overflow-y-auto px-4 sm:px-6 py-5 text-sm">
               {/* Info Card (Read-only) */}
               <div className="space-y-3 rounded-2xl border border-slate-200/90 bg-[#f8fafc] p-4">
                 <div className="flex items-start justify-between gap-3">
@@ -576,7 +588,7 @@ export default function RecordConversationPage() {
 
                 <div className="border-t border-slate-200/80" />
 
-                <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div>
                     <span className="block text-slate-400">Created by:</span>
                     <span className="mt-0.5 block font-bold text-[#0f172a]">
@@ -590,6 +602,11 @@ export default function RecordConversationPage() {
                     <span className="block text-slate-400">Date of Conversation:</span>
                     <span className="mt-0.5 block font-bold text-[#0f172a]">
                       {formatDateSlash(selectedRecord.date)}
+                      {selectedRecord.time && selectedRecord.time !== "-" && (
+                        <span className="font-semibold text-slate-500">
+                          {`, ${selectedRecord.time} WIB`}
+                        </span>
+                      )}
                     </span>
                   </div>
                 </div>
@@ -737,7 +754,7 @@ export default function RecordConversationPage() {
             </div>
 
             {/* Footer */}
-            <div className="flex items-center justify-end gap-3 border-t border-slate-100 bg-white px-6 py-4">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 sm:gap-3 border-t border-slate-100 bg-white px-4 sm:px-6 py-4">
               {selectedRecord.needAssistance && !isResponded ? (
                 <>
                   <button
@@ -762,7 +779,7 @@ export default function RecordConversationPage() {
                 <button
                   type="button"
                   onClick={() => setSelectedRecord(null)}
-                  className="w-full cursor-pointer rounded-xl bg-[#2563eb] px-5 py-2.5 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-blue-700"
+                  className="w-full cursor-pointer rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50"
                 >
                   {t("common.close", "Close")}
                 </button>

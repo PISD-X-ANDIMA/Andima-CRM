@@ -562,7 +562,7 @@ export default function FieldAgentTab({ initialSub = 'worksheets', onSubChange }
   };
 
   return (
-    <div className="max-w-[1100px] mx-auto w-full pb-20">
+    <div className="w-full pb-20">
       <div className="mb-6">
         <h1 className="text-xl font-extrabold text-slate-900">FIELD AGENT</h1>
         <p className="text-xs text-slate-500 mt-0.5">Tasks & Worksheets · Eskalasi Tugas Lapangan</p>

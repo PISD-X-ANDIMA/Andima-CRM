@@ -762,7 +762,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       notes = input.trim() || 'Dokumentasi belum lengkap. Mohon dilengkapi.';
       const noteError = validateFieldNoteText(notes);
       if (noteError) {
-        showToast(noteError);
+        showToast(noteError, 'error');
         return;
       }
     }
@@ -804,7 +804,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
 
       window.location.reload();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to update review status.');
+      showToast(err instanceof Error ? err.message : 'Failed to update review status.', 'error');
     } finally {
       setReviewSaving(false);
     }
@@ -1048,15 +1048,24 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
         createdBy: task.field_agent_name || task.notes_author || activeUserName || '-',
       });
       showToast(`Worksheet PDF ${jobNumber} berhasil diunduh.`);
+      setResultModalTask(null);
     } catch (err) {
       console.error('Download result PDF error:', err);
-      showToast('Gagal mengunduh laporan PDF.');
+      showToast('Gagal mengunduh laporan PDF.', 'error');
     }
   };
+
+  const checklistSeqRef = useRef<Record<string, number>>({});
+  const checklistAbortRef = useRef<Record<string, AbortController>>({});
+  const latestChecklistsRef = useRef<Record<string, { label: string; is_verified: boolean }[]>>({});
+
+  const [notesModalError, setNotesModalError] = useState<string | null>(null);
+  const [issueModalError, setIssueModalError] = useState<string | null>(null);
 
   const handleOpenNotesModal = (task: FieldTaskItem) => {
     setEditingNoteText(task.notes || '');
     setAssignedAgentName(task.field_agent_name || '');
+    setNotesModalError(null);
     setNotesModalTask(task);
   };
 
@@ -1075,6 +1084,8 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
 
   /** Buka modal lalu lengkapi dengan dokumen asli dari a3_task_documents. */
   const openTaskWithDocuments = (task: FieldTaskItem, open: (t: FieldTaskItem) => void) => {
+    const seqAtOpen = checklistSeqRef.current[task.id] || 0;
+    delete latestChecklistsRef.current[task.id];
     open(task);
     const rawId = task.id.replace(/^tsk-/, '');
     fetch(`/api/record-conversation/worksheets/${encodeURIComponent(rawId)}`, { cache: 'no-store' })
@@ -1088,9 +1099,15 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
         const photos = Array.isArray(detail.photos)
           ? detail.photos.map((photo: { photo_url?: string }) => photo.photo_url).filter((url: string | undefined): url is string => Boolean(url))
           : [];
-        const checklists = Array.isArray(detail.checklists) && detail.checklists.length > 0
-          ? getTaskChecklists({ ...task, checklists: detail.checklists })
-          : task.checklists;
+        const hasUserToggledSinceOpen = (checklistSeqRef.current[task.id] || 0) !== seqAtOpen;
+        const checklists = hasUserToggledSinceOpen
+          ? (latestChecklistsRef.current[task.id] ?? task.checklists)
+          : Array.isArray(detail.checklists) && detail.checklists.length > 0
+            ? getTaskChecklists({ ...task, checklists: detail.checklists })
+            : task.checklists;
+        if (!hasUserToggledSinceOpen && Array.isArray(checklists)) {
+          latestChecklistsRef.current[task.id] = checklists;
+        }
         open({
           ...task,
           documents,
@@ -1106,15 +1123,33 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
   };
 
   const handleToggleChecklistItem = async (task: FieldTaskItem, label: string) => {
-    const previousChecklists = getTaskChecklists(task);
-    const nextChecklists = previousChecklists.map((item) =>
+    const currentChecklists = latestChecklistsRef.current[task.id] ?? getTaskChecklists(task);
+    const previousChecklists = currentChecklists;
+    const nextChecklists = currentChecklists.map((item) =>
       item.label === label ? { ...item, is_verified: !item.is_verified } : item
     );
 
+    const seq = (checklistSeqRef.current[task.id] || 0) + 1;
+    checklistSeqRef.current[task.id] = seq;
+    latestChecklistsRef.current[task.id] = nextChecklists;
+
+    if (checklistAbortRef.current[task.id]) {
+      checklistAbortRef.current[task.id].abort();
+    }
+    const controller = new AbortController();
+    checklistAbortRef.current[task.id] = controller;
+
     const applyChecklists = (items: { label: string; is_verified: boolean }[]) => {
       setResultModalTask((prev) => (prev && prev.id === task.id ? { ...prev, checklists: items } : prev));
-      const updated = tasks.map((t) => (t.id === task.id ? { ...t, checklists: items } : t));
-      saveTasks(updated);
+      setTasks((prev) => {
+        const updated = prev.map((t) => (t.id === task.id ? { ...t, checklists: items } : t));
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem('andima_field_agent_figma_tasks', JSON.stringify(updated));
+          } catch (error) { console.error(error); }
+        }
+        return updated;
+      });
     };
 
     applyChecklists(nextChecklists);
@@ -1128,24 +1163,36 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       const res = await fetch('/api/record-conversation/tasks', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           taskId: task.id,
           action: 'checklist',
           checklists: nextChecklists,
         }),
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        applyChecklists(previousChecklists);
-        showToast(json?.error || 'Gagal menyimpan status checklist verifikasi.');
+      if (controller.signal.aborted || checklistSeqRef.current[task.id] !== seq) {
         return;
       }
-      if (Array.isArray(json.data?.checklists)) {
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        if (checklistSeqRef.current[task.id] === seq) {
+          latestChecklistsRef.current[task.id] = previousChecklists;
+          applyChecklists(previousChecklists);
+          showToast(json?.error || 'Gagal menyimpan status checklist verifikasi.', 'error');
+        }
+        return;
+      }
+      if (checklistSeqRef.current[task.id] === seq && Array.isArray(json.data?.checklists)) {
+        latestChecklistsRef.current[task.id] = json.data.checklists;
         applyChecklists(json.data.checklists);
       }
-    } catch {
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || controller.signal.aborted || checklistSeqRef.current[task.id] !== seq) {
+        return;
+      }
+      latestChecklistsRef.current[task.id] = previousChecklists;
       applyChecklists(previousChecklists);
-      showToast('Gagal menyimpan status checklist verifikasi.');
+      showToast('Gagal menyimpan status checklist verifikasi.', 'error');
     }
   };
 
@@ -1153,10 +1200,11 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
 
   const handleSaveTaskNote = async () => {
     if (!notesModalTask) return;
+    setNotesModalError(null);
     const updatedNote = editingNoteText.trim();
     const noteError = validateFieldNoteText(updatedNote);
     if (noteError) {
-      showToast(noteError);
+      setNotesModalError(noteError);
       return;
     }
     const updatedAgent = assignedAgentName.trim() || notesModalTask.field_agent_name;
@@ -1173,11 +1221,17 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        showToast(data.error || 'Gagal menyimpan catatan ke database.');
+        const errMsg = data.error || 'Gagal menyimpan catatan ke database.';
+        setNotesModalError(errMsg);
+        showToast(errMsg, 'error');
         return;
       }
     } catch (err) {
       console.error('Failed to save task note:', err);
+      const errMsg = 'Gagal menyimpan catatan ke database.';
+      setNotesModalError(errMsg);
+      showToast(errMsg, 'error');
+      return;
     }
 
     const updated = tasks.map(t => {
@@ -1216,15 +1270,17 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
   const handleOpenIssueModal = (task: FieldTaskItem) => {
     setDispatcherDispositionNotes('');
     setIssueModalNoteText(task.notes || '');
+    setIssueModalError(null);
     setIssueModalTask(task);
   };
 
   const handleSaveIssueModalNotes = async () => {
     if (!issueModalTask) return;
+    setIssueModalError(null);
     const updatedNote = issueModalNoteText.trim();
     const noteError = validateFieldNoteText(updatedNote);
     if (noteError) {
-      showToast(noteError);
+      setIssueModalError(noteError);
       return;
     }
     const currentTimestamp = formatCurrentWibDateTime();
@@ -1240,11 +1296,17 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        showToast(data.error || 'Gagal menyimpan catatan ke database.');
+        const errMsg = data.error || 'Gagal menyimpan catatan ke database.';
+        setIssueModalError(errMsg);
+        showToast(errMsg, 'error');
         return;
       }
     } catch (err) {
       console.error('Failed to save task note:', err);
+      const errMsg = 'Gagal menyimpan catatan ke database.';
+      setIssueModalError(errMsg);
+      showToast(errMsg, 'error');
+      return;
     }
 
     const updated = tasks.map(t => {
@@ -1297,7 +1359,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
     if (!backupModalTask) return;
     const note = backupDescription.trim();
     if (!note) {
-      showToast('Gagal meneruskan issue ke Need Backup: Deskripsi bantuan wajib diisi.');
+      showToast('Gagal meneruskan issue ke Need Backup: Deskripsi bantuan wajib diisi.', 'error');
       return;
     }
 
@@ -1375,7 +1437,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       setBackupModalTask(null);
       showToast(`Need Backup untuk ${backupModalTask.customer_name} berhasil diajukan!`);
     } catch (err) {
-      showToast('Gagal membuat Need Backup setelah meneruskan issue. Silakan coba lagi.');
+      showToast('Gagal membuat Need Backup setelah meneruskan issue. Silakan coba lagi.', 'error');
     }
   };
 
@@ -1388,11 +1450,13 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
   const [assignError, setAssignError] = useState<string | null>(null);
 
   // Toast
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastState, setToastState] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+  const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToastState({ message: msg, type });
+    toastTimerRef.current = setTimeout(() => setToastState(null), 3500);
   };
 
   const saveAgentAccounts = (accounts: FieldAgentAccount[]) => {
@@ -1641,7 +1705,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
     if (editNotes.trim()) {
       const noteError = validateFieldNoteText(editNotes);
       if (noteError) {
-        showToast(noteError);
+        showToast(noteError, 'error');
         return;
       }
     }
@@ -1814,14 +1878,14 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
     if (reassignReason.trim()) {
       const reasonError = validateFieldNoteText(reassignReason);
       if (reasonError) {
-        showToast(reasonError);
+        showToast(reasonError, 'error');
         return;
       }
     }
     if (reassignNotes.trim()) {
       const notesError = validateFieldNoteText(reassignNotes);
       if (notesError) {
-        showToast(notesError);
+        showToast(notesError, 'error');
         return;
       }
     }
@@ -1977,10 +2041,23 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
   return (
     <div className="w-full pb-20 animate-in fade-in duration-200">
       {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-6 right-6 z-[100] bg-[#f2fef8] border border-[#a7f3d0] text-[#047857] text-xs font-semibold px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5 animate-in slide-in-from-top-2 duration-200">
-          <CheckCircle size={16} className="text-[#047857] shrink-0" />
-          <span className="text-[#064e3b]">{toastMessage}</span>
+      {toastState && (
+        <div
+          role={toastState.type === 'error' ? 'alert' : 'status'}
+          className={`fixed top-6 right-6 z-[100] text-xs font-semibold px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5 animate-in slide-in-from-top-2 duration-200 border ${
+            toastState.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-[#f2fef8] border-[#a7f3d0] text-[#047857]'
+          }`}
+        >
+          {toastState.type === 'error' ? (
+            <AlertCircle size={16} className="text-rose-600 shrink-0" />
+          ) : (
+            <CheckCircle size={16} className="text-[#047857] shrink-0" />
+          )}
+          <span className={toastState.type === 'error' ? 'text-rose-800' : 'text-[#064e3b]'}>
+            {toastState.message}
+          </span>
         </div>
       )}
 
@@ -2011,25 +2088,25 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto sm:flex-nowrap">
+        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto sm:flex-nowrap">
           {/* Status Dropdown - Matching Record Conversation */}
-          <div className="relative shrink-0" ref={issueDropdownRef}>
+          <div className="relative min-w-0 sm:shrink-0" ref={issueDropdownRef}>
             <button
               type="button"
               onClick={() => {
                 setIsIssueDropdownOpen(!isIssueDropdownOpen);
                 setIsPeriodDropdownOpen(false);
               }}
-              className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
+              className="h-10 w-full sm:w-auto justify-between bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
             >
-              <span>
+              <span className="truncate">
                 {issueFilter === 'All'
                   ? t('taskFieldAgent.statusLabel', 'Status')
                   : issueFilter === 'Issue'
                     ? t('taskFieldAgent.issueLabel', 'Issue')
                     : t('taskFieldAgent.completedLabel', 'Completed')}
               </span>
-              <ChevronDown size={14} className={`text-slate-400 transition-transform ${isIssueDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
+              <ChevronDown size={14} className={`text-slate-400 shrink-0 transition-transform ${isIssueDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
             </button>
 
             {isIssueDropdownOpen && (
@@ -2060,16 +2137,16 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
           </div>
 
           {/* Period Dropdown - Matching Record Conversation */}
-          <div className="relative shrink-0" ref={periodDropdownRef}>
+          <div className="relative min-w-0 sm:shrink-0" ref={periodDropdownRef}>
             <button
               type="button"
               onClick={() => {
                 setIsPeriodDropdownOpen(!isPeriodDropdownOpen);
                 setIsIssueDropdownOpen(false);
               }}
-              className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
+              className="h-10 w-full sm:w-auto justify-between bg-white border border-slate-200 rounded-xl px-2.5 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
             >
-              <span>
+              <span className="truncate">
                 {periodFilter === 'All'
                   ? t('taskFieldAgent.allPeriods', 'All Periods')
                   : periodFilter === 'Today'
@@ -2080,7 +2157,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                         ? t('taskFieldAgent.thisMonth', 'This Month')
                         : periodFilter}
               </span>
-              <ChevronDown size={14} className={`text-slate-400 transition-transform ${isPeriodDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
+              <ChevronDown size={14} className={`text-slate-400 shrink-0 transition-transform ${isPeriodDropdownOpen ? 'rotate-180 text-blue-600' : ''}`} />
             </button>
 
             {isPeriodDropdownOpen && (
@@ -2239,7 +2316,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
         </div>
 
         {/* 5. DYNAMIC PAGINATION FOOTER */}
-        <div className="py-3 px-6 bg-white border-t border-slate-100 rounded-b-2xl">
+        <div className="py-3 px-3 sm:px-6 bg-white border-t border-slate-100 rounded-b-2xl">
           <FigmaPagination
             total={filteredTasks.length}
             page={t1ValidPage}
@@ -2264,7 +2341,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
           onClick={(e) => { if (e.target === e.currentTarget) setNotesModalTask(null); }}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in"
         >
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/90 w-full max-w-[540px] overflow-x-hidden flex flex-col p-6 sm:p-7 space-y-5 max-h-[92vh] overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/90 w-full max-w-[540px] overflow-x-hidden flex flex-col p-4 sm:p-7 space-y-5 max-h-[92vh] overflow-y-auto">
             {/* Modal Header */}
             <div className="flex items-start justify-between">
               <div>
@@ -2280,7 +2357,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
             </div>
 
             {/* Current Issue Status Banner */}
-            <div className="bg-[#ecfdf5] border border-[#a7f3d0] rounded-2xl p-3.5 flex items-center justify-between">
+            <div className="bg-[#ecfdf5] border border-[#a7f3d0] rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-bold text-[#047857]">
                 <span className="w-2 h-2 rounded-full bg-[#10b981]" />
                 <span>{t('taskFieldAgent.currentIssueStatus', 'CURRENT ISSUE STATUS')}</span>
@@ -2306,7 +2383,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 “{notesModalTask.issue_note || 'Selisih 2 koli kargo saat serah terima di area cargo MM2100.'}”
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 {/* Column 1: Job Number */}
                 <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center justify-between shadow-2xs">
                   <div>
@@ -2372,12 +2449,12 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
 
             {/* Add Follow-Up Notes (opsional) */}
             <div className="space-y-2 pt-1">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-bold text-slate-700 tracking-wider">
                   {t('taskFieldAgent.addFollowUpNotes', '+ ADD FOLLOW-UP NOTES')}{' '}
                   <span className="text-slate-400 font-normal">{t('taskFieldAgent.optionalLabel', '(optional)')}</span>
                 </label>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                   <span className={`text-xs font-semibold ${isNoteLimitReached(editingNoteText) ? 'text-red-500 font-bold' : 'text-slate-400'}`}>
                     {t('recordConversation.wordLimitInfo', '{count} / {maxWords} words · max {maxChars} chars/word', {
                       count: countWords(editingNoteText),
@@ -2397,18 +2474,21 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 value={editingNoteText}
                 maxLength={MAX_FIELD_NOTE_CHARS}
                 onKeyDown={(e) => handleKeyDownMaxWords(e, editingNoteText, MAX_FIELD_NOTE_WORDS, MAX_FIELD_NOTE_WORD_CHARS)}
-                onChange={(e) => handleMax50WordsChange(e.target.value, setEditingNoteText)}
+                onChange={(e) => {
+                  handleMax50WordsChange(e.target.value, setEditingNoteText);
+                  if (notesModalError) setNotesModalError(null);
+                }}
                 placeholder={t('taskFieldAgent.notesPlaceholder', 'Type additional notes here if there are new updates...')}
                 className={`w-full bg-white border rounded-2xl p-3.5 sm:p-4 text-xs sm:text-sm text-slate-800 placeholder-slate-400 outline-none min-h-[90px] resize-none shadow-2xs leading-relaxed break-words [overflow-wrap:anywhere] ${
-                  isNoteLimitReached(editingNoteText)
-                    ? 'border-red-500 focus:border-red-600 focus:ring-1 focus:ring-red-500'
+                  notesModalError || isNoteLimitReached(editingNoteText)
+                    ? 'border-red-500 bg-red-50/20 focus:border-red-600 focus:ring-1 focus:ring-red-500'
                     : 'border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100'
                 }`}
               />
-              {getNoteLimitMessage(editingNoteText) && (
+              {(notesModalError || getNoteLimitMessage(editingNoteText)) && (
                 <p className="mt-1 text-xs text-red-600 font-semibold flex items-center gap-1">
-                  <AlertTriangle size={13} className="shrink-0 text-red-500" />
-                  <span>{getNoteLimitMessage(editingNoteText)}</span>
+                  <AlertCircle size={13} className="shrink-0 text-red-500" />
+                  <span>{notesModalError || getNoteLimitMessage(editingNoteText)}</span>
                 </p>
               )}
               <p className="text-xs text-slate-400 font-normal">
@@ -2417,11 +2497,11 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
             </div>
 
             {/* Footer Buttons */}
-            <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-2.5">
+            <div className="pt-4 border-t border-slate-100 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setNotesModalTask(null)}
-                className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
               >
                 {t('common.close', 'Close')}
               </button>
@@ -2580,7 +2660,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 <button
                   type="button"
                   onClick={() => setIsCreateModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
                 >
                   {t('common.close', 'Close')}
                 </button>
@@ -2740,7 +2820,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 <button
                   type="button"
                   onClick={handleCancelAssign}
-                  className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
                 >
                   {t('common.close', 'Close')}
                 </button>
@@ -2953,7 +3033,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 <button
                   type="button"
                   onClick={() => setReassignModalTask(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
                 >
                   {t('common.close', 'Close')}
                 </button>
@@ -2978,7 +3058,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
           onClick={(e) => { if (e.target === e.currentTarget) setIssueModalTask(null); }}
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/40 backdrop-blur-xs animate-in fade-in"
         >
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/90 w-full max-w-[540px] overflow-hidden flex flex-col p-6 sm:p-7 space-y-5 max-h-[94vh]">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/90 w-full max-w-[540px] overflow-hidden flex flex-col p-4 sm:p-7 space-y-5 max-h-[94vh]">
             {/* Modal Header */}
             <div className="flex items-start justify-between">
               <div>
@@ -3100,7 +3180,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
 
                 {/* Add More Notes Box */}
                 <div className="space-y-2 pt-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="text-[11px] font-bold text-slate-700 tracking-wider">
                       {t('taskFieldAgent.addMoreNotesLabel', '+ ADD MORE NOTES')} <span className="text-slate-400 font-normal">{t('taskFieldAgent.max50Words', '(max 50 words)')}</span>
                     </label>
@@ -3115,18 +3195,27 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                     value={issueModalNoteText}
                     maxLength={MAX_FIELD_NOTE_CHARS}
                     onKeyDown={(e) => handleKeyDownMaxWords(e, issueModalNoteText, MAX_FIELD_NOTE_WORDS, MAX_FIELD_NOTE_WORD_CHARS)}
-                    onChange={(e) => handleMax50WordsChange(e.target.value, setIssueModalNoteText)}
+                    onChange={(e) => {
+                      handleMax50WordsChange(e.target.value, setIssueModalNoteText);
+                      if (issueModalError) setIssueModalError(null);
+                    }}
                     placeholder={t('taskFieldAgent.notesPlaceholder', 'Type additional notes here if there are new updates...')}
                     className={`w-full bg-white border rounded-xl p-3.5 text-xs text-slate-800 placeholder-slate-400 outline-none resize-none leading-relaxed shadow-2xs break-words [overflow-wrap:anywhere] ${
-                      isNoteLimitReached(issueModalNoteText)
-                        ? 'border-red-500 focus:border-red-600 focus:ring-1 focus:ring-red-500'
+                      issueModalError || isNoteLimitReached(issueModalNoteText)
+                        ? 'border-red-500 bg-red-50/20 focus:border-red-600 focus:ring-1 focus:ring-red-500'
                         : 'border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-100'
                     }`}
                   />
 
-                  <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-slate-400">
+                  {(issueModalError || getNoteLimitMessage(issueModalNoteText)) && (
+                    <p className="mt-1 text-xs text-red-600 font-semibold flex items-center gap-1">
+                      <AlertCircle size={13} className="shrink-0 text-red-500" />
+                      <span>{issueModalError || getNoteLimitMessage(issueModalNoteText)}</span>
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] sm:text-[11px] text-slate-400">
                     <span>{t('taskFieldAgent.notesPublishHint', 'These notes will immediately appear in the A3 Field Agent mobile job list & are saved in the audit trail.')}</span>
-                    <span className={isNoteLimitReached(issueModalNoteText) ? 'text-red-500 font-bold shrink-0 ml-2' : 'text-slate-400 shrink-0 ml-2'}>
+                    <span className={isNoteLimitReached(issueModalNoteText) ? 'text-red-500 font-bold shrink-0' : 'text-slate-400 shrink-0'}>
                       {t('recordConversation.wordLimitInfo', '{count} / {maxWords} words · max {maxChars} chars/word', {
                         count: countWords(issueModalNoteText),
                         maxWords: MAX_FIELD_NOTE_WORDS,
@@ -3134,22 +3223,16 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                       })}
                     </span>
                   </div>
-                  {getNoteLimitMessage(issueModalNoteText) && (
-                    <p className="mt-1 text-[11px] text-red-600 font-semibold flex items-center gap-1">
-                      <AlertTriangle size={12} className="shrink-0 text-red-500" />
-                      <span>{getNoteLimitMessage(issueModalNoteText)}</span>
-                    </p>
-                  )}
                 </div>
               </div>
             </div>
 
             {/* Footer Button: Save Notes */}
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5 shrink-0">
+            <div className="pt-3 border-t border-slate-100 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setIssueModalTask(null)}
-                className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
               >
                 {t('common.close', 'Close')}
               </button>
@@ -3172,7 +3255,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-xs animate-in fade-in">
           <div className="printable-modal-card bg-white rounded-2xl shadow-2xl border border-slate-200/90 w-full max-w-[520px] overflow-hidden flex flex-col max-h-[92vh]">
             {/* Light Header */}
-            <div className="px-5 sm:px-6 py-4 border-b border-slate-200 flex items-center gap-2 shrink-0">
+            <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center gap-2 shrink-0">
               <h2 className="text-[15px] font-bold text-slate-900 tracking-tight uppercase">
                 {t('taskFieldAgent.worksheetTitle', 'Field Agent Worksheet')}
               </h2>
@@ -3182,7 +3265,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
             </div>
 
             {/* Scrollable Body Content */}
-            <div className="printable-body p-5 sm:p-6 overflow-y-auto space-y-4 text-xs flex-1 bg-white">
+            <div className="printable-body p-4 sm:p-6 overflow-y-auto space-y-4 text-xs flex-1 bg-white">
               {/* E-3: Data Hasil Pemeriksaan Tidak Ditemukan (UC-CRM-A2-001 TC-004) */}
               {(resultModalTask.job_number.includes('999') || resultModalTask.job_number.toLowerCase().includes('notfound')) && (
                 <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-xs text-red-700 animate-in fade-in">
@@ -3210,7 +3293,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 <h3 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
                   {t('taskFieldAgent.assignmentInfoHeading', 'ASSIGNMENT & CREATION INFORMATION')}
                 </h3>
-                <div className="border border-slate-200 rounded-xl p-4 grid grid-cols-2 gap-x-6 gap-y-4">
+                <div className="border border-slate-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 sm:gap-y-4">
                   <div>
                     <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 block">
                       {t('taskFieldAgent.companyLabel', 'Company')}
@@ -3243,7 +3326,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                       {activeUserName || resultModalTask.sales_executive_name || 'Sales Executive'}
                     </span>
                   </div>
-                  <div className="col-span-2 grid grid-cols-3 gap-x-6 gap-y-2 pt-3 border-t border-slate-100">
+                  <div className="col-span-1 sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-2.5 pt-3 border-t border-slate-100">
                     <div>
                       <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 block">
                         {t('taskFieldAgent.shipperLabel', 'Shipper')}
@@ -3274,7 +3357,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                       {formatTaskDateDisplay(resultModalTask.handover_datetime)}
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="border border-slate-100 bg-slate-50/60 rounded-lg px-3 py-2">
                       <span className="text-[9px] font-semibold uppercase tracking-wide text-slate-400 block">
                         {t('taskFieldAgent.originPortLabel', 'Origin Port (Handover)')}
@@ -3312,7 +3395,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 <h3 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
                   {t('taskFieldAgent.commodityCargoHeading', 'COMMODITY & CARGO DETAILS')}
                 </h3>
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div className="border border-slate-200 rounded-xl px-3 py-2.5 text-center">
                     <span className="text-[9px] font-semibold uppercase tracking-wide text-slate-400 block">
                       {t('taskFieldAgent.commodityLabel', 'Commodity')}
@@ -3351,7 +3434,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                     <span>{Math.min(resultModalTask.result_photos?.length || 0, 4)}/4 {t('taskFieldAgent.verifiedBadge', 'Verified')}</span>
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-2">
                   {/* Card 1: 1. Foto Keseluruhan */}
                   <div className="border border-[#e2eaf5] rounded-xl overflow-hidden bg-white shadow-2xs">
                     <div
@@ -3359,7 +3442,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                       onClick={() => {
                         const url = resultPhotoUrl(0);
                         if (url) setPreviewPhotoUrl(url);
-                        else showToast('Foto Keseluruhan belum tersedia.');
+                        else showToast('Foto Keseluruhan belum tersedia.', 'error');
                       }}
                     >
                       {resultPhotoUrl(0) ? (
@@ -3386,7 +3469,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                       onClick={() => {
                         const url = resultPhotoUrl(1);
                         if (url) setPreviewPhotoUrl(url);
-                        else showToast('Foto Marking & Label belum tersedia.');
+                        else showToast('Foto Marking & Label belum tersedia.', 'error');
                       }}
                     >
                       {resultPhotoUrl(1) ? (
@@ -3413,7 +3496,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                       onClick={() => {
                         const url = resultPhotoUrl(2);
                         if (url) setPreviewPhotoUrl(url);
-                        else showToast('Foto Seal belum tersedia.');
+                        else showToast('Foto Seal belum tersedia.', 'error');
                       }}
                     >
                       {resultPhotoUrl(2) ? (
@@ -3440,7 +3523,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                       onClick={() => {
                         const url = resultPhotoUrl(3);
                         if (url) setPreviewPhotoUrl(url);
-                        else showToast('Foto Area Kerusakan belum tersedia.');
+                        else showToast('Foto Area Kerusakan belum tersedia.', 'error');
                       }}
                     >
                       {resultPhotoUrl(3) ? (
@@ -3519,7 +3602,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                       )}
 
                       {/* Pihak Penyerah & Pihak Penerima Box */}
-                      <div className="bg-[#f8fafd] border border-[#e2eaf5] rounded-xl p-2.5 grid grid-cols-2 gap-3 mt-1">
+                      <div className="bg-[#f8fafd] border border-[#e2eaf5] rounded-xl p-2.5 grid grid-cols-1 sm:grid-cols-2 gap-3 mt-1">
                         <div>
                           <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">
                             {t('taskFieldAgent.handoverFromLabel', 'HANDOVER PARTY')}
@@ -3551,7 +3634,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                   const verifiedCount = checklistItems.filter((c) => c.is_verified).length;
                   return (
                     <>
-                      <div className="flex items-center justify-between gap-2 mb-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                         <div className="flex items-center gap-1.5 text-slate-800 text-[11px] font-bold uppercase tracking-wider">
                           <CheckCircle size={13} className="text-[#2563eb]" />
                           <span>{t('taskFieldAgent.checklistHeading', 'VERIFICATION CHECKLIST & ISSUE STATUS')}</span>
@@ -3680,7 +3763,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
             </div>
 
             {/* Bottom Actions Footer */}
-            <div className="printable-footer px-5 sm:px-6 py-3.5 bg-white border-t border-slate-200 flex items-center gap-3 shrink-0">
+            <div className="printable-footer px-4 sm:px-6 py-3.5 bg-white border-t border-slate-200 flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 shrink-0">
               <button
                 type="button"
                 onClick={() => setResultModalTask(null)}
@@ -3752,7 +3835,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                     {detailModalTask.customer_name || 'PT Schneider Electric Indonesia'}
                   </h4>
                 </div>
-                <div className="border-t border-slate-200/70 pt-2.5 grid grid-cols-2 gap-3">
+                <div className="border-t border-slate-200/70 pt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <span className="text-[10px] text-slate-400 font-medium block">Created At:</span>
                     <span className="text-xs font-bold text-slate-800 block mt-0.5">{currentWibDateTime || formatCurrentWibDateTime()}</span>
@@ -3919,7 +4002,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-2">
                   DATA RELATIONSHIPS &amp; CONNECTIVITY (FR-A2-010)
                 </label>
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
                     <div className="flex items-center gap-1 text-[10px] text-slate-500 font-medium">
                       <MessageCircle size={11} className="text-[#2563eb]" />
@@ -4038,11 +4121,11 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
             </div>
 
             {/* Footer Buttons */}
-            <div className="px-6 py-3.5 bg-white border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
+            <div className="px-4 sm:px-6 py-3.5 bg-white border-t border-slate-200 flex flex-col-reverse sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 shrink-0">
               <button
                 type="button"
                 onClick={() => setDetailModalTask(null)}
-                className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
               >
                 {t('common.close', 'Close')}
               </button>
@@ -4050,15 +4133,15 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 <button
                   type="button"
                   onClick={() => handleOpenEditTransaction(detailModalTask)}
-                  className="px-4 py-2 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-xs font-bold text-[#0d6efd] cursor-pointer transition-colors shadow-2xs"
+                  className="px-4 py-2.5 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-xs font-bold text-[#0d6efd] cursor-pointer transition-colors shadow-2xs"
                 >
                   {t('taskFieldAgent.editInfoBtn', 'Edit Info')}
                 </button>
               ) : (
-                <div />
+                <div className="hidden sm:block" />
               )}
 
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                 {detailModalTask.status === 'Assigned' && !isEditingTransaction && (
                   <button
                     type="button"
@@ -4255,7 +4338,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
               <button
                 type="button"
                 onClick={() => setTimelineModalTask(null)}
-                className="px-5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
               >
                 {t('common.close', 'Close')}
               </button>
@@ -4343,7 +4426,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                   <label className="text-xs font-bold text-slate-800 mb-2 block">
                     Tingkat Prioritas <span className="text-red-500">*</span>
                   </label>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {/* Normal */}
                     <div
                       onClick={() => setBackupPriority('normal')}
@@ -4421,11 +4504,11 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
               </div>
 
               {/* Bottom Footer */}
-              <div className="px-6 py-4 bg-[#f8fafc] border-t border-slate-100 flex items-center justify-end gap-2.5 shrink-0">
+              <div className="px-4 sm:px-6 py-4 bg-[#f8fafc] border-t border-slate-100 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setBackupModalTask(null)}
-                  className="px-5 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
                 >
                   {t('common.close', 'Close')}
                 </button>
@@ -4454,7 +4537,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
               <button
                 type="button"
                 onClick={() => setPreviewPhotoUrl(null)}
-                className="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
               >
                 {t('common.close', 'Close')}
               </button>

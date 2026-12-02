@@ -320,6 +320,8 @@ export const en = {
     createNewButton: "Create New Record Conversation",
     toastSavedTitle: "Record Conversation Saved",
     toastSavedSubtitle: "Conversation data has been updated in the database",
+    toastPdfExportedTitle: "Summary PDF Downloaded",
+    toastPdfExportedSubtitle: "{fileName} has been exported",
     clickToClose: "Click to close",
     detailTitle: "Detail Conversation",
     companyLabel: "COMPANY",

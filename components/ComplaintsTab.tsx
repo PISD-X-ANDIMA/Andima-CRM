@@ -209,7 +209,7 @@ export default function ComplaintsTab() {
   );
 
   return (
-    <div className="max-w-[1100px] mx-auto w-full pb-20">
+    <div className="w-full pb-20">
       {workspace && <WorkspaceModal a={workspace} onClose={() => setWorkspace(null)} />}
 
       {/* HEADER */}

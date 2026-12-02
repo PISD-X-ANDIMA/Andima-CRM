@@ -167,7 +167,7 @@ export default function FieldAgentManagementPage() {
   const isManagerView = viewerRole === "manager_customer_success";
 
   return (
-    <div className="mx-auto w-full max-w-[1360px] pb-12">
+    <div className="w-full pb-12">
       {/* TITLE & SUBTITLE */}
       <div className="mb-5">
         {isLoading && accounts.length === 0 ? (
@@ -191,7 +191,7 @@ export default function FieldAgentManagementPage() {
       {/* TOP CONTROLS AND ACTION BAR CARD */}
       <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 sm:px-4 shadow-2xs flex flex-wrap items-center gap-2 sm:gap-3 mb-6">
         {/* Search Box */}
-        <div className="relative min-w-[150px] flex-1">
+        <div className="relative w-full sm:w-auto sm:min-w-[150px] sm:flex-1">
           <Search size={15} className="absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           <input
             type="text"
@@ -204,11 +204,11 @@ export default function FieldAgentManagementPage() {
         </div>
 
         {/* Status Dropdown */}
-        <div className="relative shrink-0" ref={statusDropdownRef}>
+        <div className="relative w-full sm:w-auto shrink-0" ref={statusDropdownRef}>
           <button
             type="button"
             onClick={() => setIsStatusDropdownOpen(!isStatusDropdownOpen)}
-            className="h-10 bg-white border border-slate-200 rounded-xl px-3 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1.5 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
+            className="h-10 w-full sm:w-auto justify-between bg-white border border-slate-200 rounded-xl px-3 sm:px-4 text-xs font-medium text-slate-700 flex items-center gap-1.5 sm:gap-2 shadow-2xs cursor-pointer transition-colors hover:bg-slate-50 whitespace-nowrap"
           >
             <span>
               {statusFilter === "All"
@@ -354,7 +354,7 @@ export default function FieldAgentManagementPage() {
         </div>
 
         {/* DYNAMIC PAGINATION FOOTER */}
-        <div className="py-3 px-6 bg-white border-t border-slate-100 rounded-b-2xl">
+        <div className="py-3 px-3 sm:px-6 bg-white border-t border-slate-100 rounded-b-2xl">
           {isLoading ? (
             <PaginationSkeleton />
           ) : (
@@ -388,7 +388,7 @@ export default function FieldAgentManagementPage() {
           onClick={(e) => { if (e.target === e.currentTarget && !updatingId) setEditingAccount(null); }}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in"
         >
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/90 w-full max-w-[540px] max-h-[92vh] overflow-y-auto p-6 space-y-4 animate-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/90 w-full max-w-[540px] max-h-[92vh] overflow-y-auto p-4 sm:p-6 space-y-4 animate-in zoom-in-95 duration-150">
             {/* Header */}
             <div className="pb-3 border-b border-slate-100">
               <h3 className="text-xl font-bold text-slate-900 tracking-tight">
@@ -491,7 +491,7 @@ export default function FieldAgentManagementPage() {
                 <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
                   {t("fieldAgentManagement.accountStatusLabel")}
                 </label>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
                     onClick={() => setFormActive(true)}
@@ -553,7 +553,7 @@ export default function FieldAgentManagementPage() {
                   <span>{t("fieldAgentManagement.autoSynced")}</span>
                 </div>
 
-                <div className="flex items-center justify-end gap-2 shrink-0">
+                <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 shrink-0">
                   <button
                     type="button"
                     disabled={Boolean(updatingId)}

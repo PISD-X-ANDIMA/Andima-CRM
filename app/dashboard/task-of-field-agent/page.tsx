@@ -329,7 +329,7 @@ export default function TaskOfFieldAgentPage() {
                 <p className="text-slate-500">{t("nav.fieldAgent", "Field Agent")}: <strong>{selectedTask.fieldAgent}</strong></p>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="rounded-lg border border-slate-100 p-2.5">
                   <p className="text-slate-400">{t("manager.taskArea", "Task Area")}</p>
                   <p className="mt-1 font-semibold text-slate-800">{selectedTask.taskArea}</p>
@@ -379,7 +379,7 @@ export default function TaskOfFieldAgentPage() {
               {detailPhotos.length > 0 && (
                 <div>
                   <p className="font-semibold text-slate-700 mb-1.5">{t("manager.photos", "Photos")}</p>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {detailPhotos.slice(0, 4).map((url, index) => (
                       <a
                         key={`${url}-${index}`}
@@ -404,7 +404,7 @@ export default function TaskOfFieldAgentPage() {
               <button
                 type="button"
                 onClick={() => setSelectedTask(null)}
-                className="rounded-lg bg-blue-600 px-6 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                className="cursor-pointer rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50"
               >
                 {t("common.close", "Close")}
               </button>
