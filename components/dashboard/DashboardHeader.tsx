@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Menu } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { ManagerBackupBell } from "@/components/dashboard/ManagerBackupBell";
+import { HeaderNotificationBell } from "@/components/dashboard/HeaderNotificationBell";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { useSidebarToggle } from "@/components/dashboard/DashboardShell";
 
@@ -161,9 +162,16 @@ export function DashboardHeader({
         {/* Language Switcher */}
         <LanguageSwitcher />
 
-        {/* Notification Bell (Manager of Customer Success & Sales Executive) */}
+        {/* Notification Bell: Manager uses ManagerBackupBell (dda3a05), Sales Exec uses HeaderNotificationBell (69b0130) */}
         <div className="hidden sm:block h-5 w-px bg-slate-200" aria-hidden="true" />
-        <ManagerBackupBell />
+        {isActuallyManager ? (
+          <ManagerBackupBell />
+        ) : (
+          <HeaderNotificationBell
+            isManager={false}
+            userRole={userRole || storedRole || "sales_executive"}
+          />
+        )}
 
         {/* Vertical divider */}
         <div className="hidden sm:block h-5 w-px bg-slate-200" aria-hidden="true" />
