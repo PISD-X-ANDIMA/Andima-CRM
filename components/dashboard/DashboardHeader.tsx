@@ -124,7 +124,7 @@ export function DashboardHeader({
 
   return (
     <header className="sticky top-0 z-30 -mx-3 -mt-4 sm:-mx-6 sm:-mt-6 lg:-mx-10 lg:-mt-8 mb-6 sm:mb-8 flex min-h-[56px] w-[calc(100%+1.5rem)] sm:w-[calc(100%+3rem)] lg:w-[calc(100%+5rem)] items-center justify-between gap-2 sm:gap-3 border-b border-slate-200 bg-white px-3 sm:px-6 py-2 shadow-2xs">
-      {/* Left: Hamburger + ANDIMA CRM + Divider + Breadcrumbs */}
+      {/* Left: Hamburger + Breadcrumbs */}
       <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
         <button
           type="button"
@@ -134,14 +134,6 @@ export function DashboardHeader({
         >
           <Menu className="h-[18px] w-[18px] text-white" strokeWidth={2.2} />
         </button>
-
-        <span className="hidden md:inline font-bold text-slate-900 text-[15px] tracking-tight whitespace-nowrap">
-          ANDIMA CRM
-        </span>
-
-        <span className="hidden md:inline text-slate-300 font-light select-none text-sm mx-1" aria-hidden="true">
-          |
-        </span>
 
         {/* Mobile compact breadcrumb: current page only */}
         <span className="sm:hidden truncate text-[13px] font-semibold text-[#1565d8]">
