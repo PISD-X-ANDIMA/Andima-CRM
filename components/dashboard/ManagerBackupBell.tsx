@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Bell } from "lucide-react";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { useLanguage } from "@/lib/i18n/LanguageContext";
 
 interface BackupAlertItem {
   id: string;
@@ -50,12 +51,12 @@ function saveLocalReadIds(storageKey: string, ids: Set<string>) {
 /**
  * Format timestamp pembuatan record (created_at) menjadi "17 Nov, 09:30".
  */
-function formatCreatedAtDateTime(value: string | null | undefined): string {
+function formatCreatedAtDateTime(value: string | null | undefined, locale: string): string {
   if (!value) return "-";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  const datePart = date.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
-  const timePart = date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const datePart = date.toLocaleDateString(locale, { day: "2-digit", month: "short" });
+  const timePart = date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: false });
   return `${datePart}, ${timePart}`;
 }
 
@@ -67,6 +68,10 @@ function truncateSummary(text: string, maxLength = 80): string {
 }
 
 export function ManagerBackupBell() {
+  const { language } = useLanguage();
+  const isId = language === "id";
+  const dateLocale = isId ? "id-ID" : "en-GB";
+
   const [items, setItems] = useState<BackupAlertItem[]>([]);
   const [localReadIds, setLocalReadIds] = useState<Set<string>>(() => new Set());
   const [viewerRole, setViewerRole] = useState<"manager" | "sales" | null>(null);
@@ -136,15 +141,17 @@ export function ManagerBackupBell() {
   }, [isOpen]);
 
   const enrichedItems = useMemo(() => {
-    return items.map((item) => {
-      // For Sales Executive, key read state by id + status so when Manager responds (Pending -> Reviewed), it notifies again as unread.
-      const readKey = viewerRole === "sales" ? `${item.id}:${item.status}` : item.id;
-      return {
-        ...item,
-        readKey,
-        resolvedRead: Boolean(item.is_read) || localReadIds.has(readKey),
-      };
-    });
+    return items
+      .filter((item) => viewerRole === "sales" || item.status !== "Reviewed")
+      .map((item) => {
+        // For Sales Executive, key read state by id + status so when Manager responds (Pending -> Reviewed), it notifies again as unread.
+        const readKey = viewerRole === "sales" ? `${item.id}:${item.status}` : item.id;
+        return {
+          ...item,
+          readKey,
+          resolvedRead: Boolean(item.is_read) || localReadIds.has(readKey),
+        };
+      });
   }, [items, localReadIds, viewerRole]);
 
   const totalCount = enrichedItems.length;
@@ -181,12 +188,30 @@ export function ManagerBackupBell() {
 
   const isSales = viewerRole === "sales";
 
+  const labels = {
+    title: isId ? "Butuh Bantuan" : "Need Assistance",
+    unread: isId ? "belum dibaca" : "unread",
+    loading: isId ? "Memuat..." : "Loading...",
+    open: isId ? "terbuka" : "open",
+    awaiting: isId ? "menunggu" : "awaiting",
+    waitingResponse: isId ? "Menunggu Respon" : "Waiting Response",
+    responded: isId ? "Sudah Direspon" : "Responded",
+    loadFailed: isId
+      ? "Gagal memuat notifikasi Butuh Bantuan."
+      : "Failed to load Need Assistance notifications.",
+    tryAgain: isId ? "Coba lagi" : "Try again",
+    empty: isId
+      ? "Tidak ada notifikasi butuh bantuan."
+      : "No need assistance notifications.",
+    openAll: isId ? "Buka semua butuh bantuan" : "Open all need assistance",
+  };
+
   return (
     <div ref={containerRef} className="relative flex items-center justify-center">
       <button
         type="button"
         onClick={() => setIsOpen((value) => !value)}
-        aria-label={`Need Assistance: ${unreadCount} unread, ${totalCount} total`}
+        aria-label={`${labels.title}: ${unreadCount} ${labels.unread}, ${totalCount} ${labels.open}`}
         aria-expanded={isOpen}
         className="relative flex size-8 cursor-pointer items-center justify-center text-slate-500 transition-colors hover:text-slate-700 focus-visible:outline-none"
       >
@@ -202,15 +227,19 @@ export function ManagerBackupBell() {
         <div className="absolute right-0 top-full z-50 mt-2 w-[360px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-900">Need Assistance</span>
+              <span className="text-xs font-bold text-slate-900">{labels.title}</span>
               {!isLoading && unreadCount > 0 && (
                 <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold leading-none text-white">
-                  {unreadCount} unread
+                  {unreadCount} {labels.unread}
                 </span>
               )}
             </div>
             <span className="text-[11px] font-medium text-slate-500">
-              {isLoading ? "Loading..." : isSales ? `${awaitingCount} awaiting` : `${totalCount} open`}
+              {isLoading
+                ? labels.loading
+                : isSales
+                  ? `${awaitingCount} ${labels.awaiting}`
+                  : `${totalCount} ${labels.open}`}
             </span>
           </div>
 
@@ -220,17 +249,17 @@ export function ManagerBackupBell() {
             </div>
           ) : loadFailed ? (
             <div className="px-4 py-6 text-center">
-              <p className="text-xs text-slate-600">Failed to load Need Assistance notifications.</p>
+              <p className="text-xs text-slate-600">{labels.loadFailed}</p>
               <button
                 type="button"
                 onClick={() => { setIsLoading(true); void load(); }}
                 className="mt-2 cursor-pointer rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
               >
-                Try again
+                {labels.tryAgain}
               </button>
             </div>
           ) : totalCount === 0 ? (
-            <p className="px-4 py-6 text-center text-xs text-slate-500">No need assistance notifications.</p>
+            <p className="px-4 py-6 text-center text-xs text-slate-500">{labels.empty}</p>
           ) : (
             <ul className="max-h-96 overflow-y-auto divide-y divide-slate-100">
               {enrichedItems.map((item) => {
@@ -250,7 +279,7 @@ export function ManagerBackupBell() {
                       <span
                         aria-hidden="true"
                         className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
-                          isRead ? "border border-slate-300 bg-transparent" : "bg-blue-600"
+                          isRead ? "bg-slate-400" : "bg-blue-600"
                         }`}
                       />
                       <div className="min-w-0 flex-1">
@@ -267,37 +296,44 @@ export function ManagerBackupBell() {
                               isRead ? "text-slate-400" : "font-medium text-slate-500"
                             }`}
                           >
-                            {formatCreatedAtDateTime(item.conversation_created_at || item.alerted_at)}
+                            {formatCreatedAtDateTime(item.conversation_created_at || item.alerted_at, dateLocale)}
                           </span>
                         </div>
 
                         {isSales ? (
                           <div className="mt-1 flex items-center gap-1.5">
                             {isResponded ? (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-[#bbf7d0] bg-[#e6f9ed] px-2 py-0.5 text-[10px] font-semibold text-[#16a34a]">
+                              <span className="inline-flex items-center gap-1 rounded-full border border-[#bbf7d0] bg-[#e6f9ed] px-2 py-0.5 text-[10px] font-semibold leading-none text-[#16a34a] whitespace-nowrap">
                                 <span>●</span>
-                                <span>Responded</span>
+                                <span>{labels.responded}</span>
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold leading-none text-amber-800 whitespace-nowrap">
                                 <span>●</span>
-                                <span>Awaiting Response</span>
+                                <span>{labels.waitingResponse}</span>
                               </span>
                             )}
                             {isResponded && item.manager_name && (
                               <span className="truncate text-[10px] text-slate-400">
-                                by {item.manager_name}
+                                {isId ? "oleh" : "by"} {item.manager_name}
                               </span>
                             )}
                           </div>
                         ) : (
-                          <p
-                            className={`mt-0.5 truncate text-[11px] font-medium ${
-                              isRead ? "text-slate-400" : "text-slate-600"
-                            }`}
-                          >
-                            {item.sales_name} · {item.sales_role || "Sales Executive"}
-                          </p>
+                          <div className="mt-0.5 flex items-center justify-between gap-2">
+                            <p
+                              className={`truncate text-[11px] font-medium ${
+                                isRead ? "text-slate-400" : "text-slate-600"
+                              }`}
+                            >
+                              {item.sales_name} · {item.sales_role || "Sales Executive"}
+                            </p>
+                            {isRead && !isResponded && (
+                              <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold leading-none text-amber-800 whitespace-nowrap">
+                                {labels.waitingResponse}
+                              </span>
+                            )}
+                          </div>
                         )}
 
                         <p
@@ -321,7 +357,7 @@ export function ManagerBackupBell() {
               onClick={() => setIsOpen(false)}
               className="block border-t border-slate-100 px-4 py-2.5 text-center text-xs font-semibold text-blue-600 transition-colors hover:bg-blue-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"
             >
-              Open all need assistance
+              {labels.openAll}
             </Link>
           )}
         </div>
