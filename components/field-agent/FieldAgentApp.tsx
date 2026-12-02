@@ -2229,7 +2229,7 @@ function JobsTable({
                           )}
                           <span>{isId ? "Lihat Detail..." : "See more..."}</span>
                         </button>
-                      ) : job.status === "Has Issue" || job.is_mine || !job.field_agent_id ? (
+                      ) : job.status !== "Has Issue" && (job.is_mine || !job.field_agent_id) ? (
                         action && (
                           <button
                             type="button"
