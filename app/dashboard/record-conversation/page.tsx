@@ -155,8 +155,12 @@ export default function RecordConversationPage() {
     const downloaded = await downloadRecordAttachment(att.url, att.name);
     if (downloaded) {
       setSuccessToast({
-        title: t("recordConversation.toastAttachmentDownloadedTitle", "SUCCESS"),
-        subtitle: t("recordConversation.toastAttachmentDownloadedSubtitle", "Attachment downloaded!"),
+        title: "",
+        subtitle: t(
+          "recordConversation.toastAttachmentDownloadedSubtitle",
+          "{fileName} has been downloaded",
+          { fileName: att.name }
+        ),
       });
     }
   };
