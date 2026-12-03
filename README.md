@@ -6,7 +6,7 @@ Sistem Customer Relationship Management (CRM) berbasis **Next.js (App Router)** 
 
 ## 1. Alur Pembuatan Sistem (Arsitektur & Tahapan Pengembangan)
 
-Andima CRM dibangun secara modular menggunakan arsitektur **Next.js App Router** (SSR + Client Components + API Route Handlers) dengan **Supabase** sebagai platform autentikasi, database PostgreSQL utama, dan object storage. Secara garis besar, alur pembangunannya terdiri dari tahapan berikut:
+Andima CRM dibangun secara modular menggunakan arsitektur **Next.js App Router** (SSR + Client Components + API Route Handlers) dengan **Supabase** (autentikasi + object storage + master job) dan **Neon** (database operasional utama via Prisma). Secara garis besar, alur pembangunannya terdiri dari tahapan berikut:
 
 1. **Inisialisasi Proyek & Fondasi Autentikasi Berbasis HRMS**
    - Inisialisasi aplikasi menggunakan **Next.js 16**, **React 19**, **TypeScript**, dan **Tailwind CSS v4**.
@@ -38,52 +38,103 @@ Andima CRM dibangun secara modular menggunakan arsitektur **Next.js App Router**
 
 ## 2. Fungsi Fitur
 
+Setiap peran (*role*) punya fitur dan fungsi berbeda. Berikut rincian fitur per role, lengkap dengan tangkapan layar.
+
 ### A. Autentikasi & Pengaturan Umum
 - **Registrasi Karyawan (`/register`):** Pendaftaran akun baru khusus email domain `@andima.co.id` dengan validasi format nama, nomor telepon, kata sandi minimal 10 karakter (huruf, angka, dan simbol), pemilihan status kerja, jabatan (`d3_positions`), dan departemen (`d3_departments`), serta pembuatan ID karyawan otomatis (`AND-001`, dst.) di `b2_register`.
 - **Login (`/login`):** Autentikasi email dan kata sandi via Supabase Auth, dilengkapi pembatasan percobaan gagal (kunci sementara 30 detik pada percobaan ke-3, blokir pada percobaan ke-5), pemeriksaan status aktif akun, dan pengalihan otomatis ke dashboard sesuai jabatan.
+
+  ![Halaman Login](docs/screenshots/login.png)
+
 - **Topbar & Bahasa (`DashboardHeader`):** Menampilkan breadcrumb lokasi halaman, identitas akun aktif, tombol ganti bahasa **EN / ID**, dan ikon lonceng notifikasi **Need Backup** (khusus Manager).
 
 ### B. Fitur Role: Sales Executive
 - **Dashboard (`/dashboard/sales-executive`):**
   - Menampilkan kartu metrik ringkasan pelanggan, jadwal meeting minggu ini (*Schedule This Week* — 5 jadwal terdekat), dan ringkasan daftar perusahaan (`Company`, `Company Code`, `PIC`, `PIC Phone Number`, `Detail`).
   - Mendukung pencarian perusahaan, tampilan modal detail perusahaan, dan ekspor data ke format **Excel (`.xlsx`)** maupun **PDF**.
+
+  ![Dashboard Sales Executive](docs/screenshots/sales-executive-dashboard.png)
+
 - **Company List (`/dashboard/company-list`):**
   - Mengelola data perusahaan pelanggan milik Sales Executive (Tambah, Lihat Detail di `/dashboard/company-list/[customerId]`, Edit, dan Hapus) dengan kode perusahaan unik (`CMP-XXX`), alamat, serta data PIC dan nomor telepon (validasi kode negara).
   - Menyediakan pencarian, pagination, ekspor Excel/PDF, dan tombol **View Task** untuk langsung memantau tugas lapangan perusahaan terkait.
+
+  ![Company List (Sales)](docs/screenshots/company-list-sales.png)
+
 - **Meeting Schedule (`/dashboard/meeting-schedule`):**
   - Kalender mini bulanan dan grid jadwal mingguan/harian (slot per 1 jam dari pukul `08:00` hingga `18:00`).
   - Mendukung pembuatan jadwal meeting sekali jalan (*one-day*) maupun rutin mingguan (*weekly*), tipe `offline` (lokasi) atau `online` (tautan meeting), deteksi bentrok jadwal dan proteksi waktu lampau, serta indikator overlap (`+N meeting(s)`).
   - Mengubah status meeting (`Scheduled`, `Completed`, `Cancelled`), membatalkan meeting, dan akses cepat **`+ Record Conversation`** dari modal detail meeting.
+
+  ![Meeting Schedule (Sales)](docs/screenshots/meeting-schedule-sales.png)
+
 - **Record Conversation (`/dashboard/record-conversation`):**
   - Mencatat hasil percakapan dengan pelanggan melalui kanal **Meeting** (tervalidasi dengan jadwal di Meeting Schedule) atau **WhatsApp** (mendukung unggah transkrip chat berformat `.txt` dan lampiran pendukung lainnya untuk kanal Meeting).
   - Menandai percakapan sebagai **Need Backup / Assistance** agar otomatis masuk ke daftar eskalasi Manager, melihat catatan balasan Manager (`manager_notes`), serta mengekspor ringkasan percakapan ke **PDF**.
+
+  ![Daftar Record Conversation (Sales)](docs/screenshots/record-conversation-sales.png)
+
+  ![Formulir Catat Percakapan](docs/screenshots/record-conversation-form.png)
+
 - **Monitoring Task of Field Agent (`/dashboard/task-of-field-agent`):**
   - Memantau status tugas inspeksi lapangan untuk perusahaan milik Sales Executive (`Assigned`, `Unassigned`, `In Progress`, `Completed`).
   - Melihat detail pengiriman (Job Number, HAWB/MAWB, shipper/consignee, jumlah koli, berat kotor), memeriksa foto/dokumen hasil kerja maupun laporan kendala (*issue*), menambahkan catatan Sales (`a2_field_task_notes`), meninjau/menyetujui tugas, serta mengunduh worksheet PDF.
+
+  ![Monitoring Task (Sales)](docs/screenshots/task-of-field-agent-sales.png)
+
 - **Manage Field Agent Accounts (`/dashboard/field-agent-management`):**
   - Melihat daftar akun Field Agent beserta wilayah tugasnya dan mengubah status akun (`Active` / `Inactive`) untuk mengontrol akses login Field Agent.
+
+  ![Manage Field Agent Accounts (Sales)](docs/screenshots/field-agent-management-sales.png)
 
 ### C. Fitur Role: Manager of Customer Success
 - **Executive Oversight Dashboard (`/dashboard/manager-customer-success`):**
   - Menampilkan metrik agregat tim (Total Sales Executives, Total Customers, Meetings This Week, dan Need Backup).
   - Menampilkan tabel ringkasan kinerja per Sales Executive (jumlah customer, meeting minggu ini, open issues) serta daftar isu/permintaan backup terbaru.
+
+  ![Dashboard Manager](docs/screenshots/manager-dashboard.png)
+
 - **Filter Global Sales Executive (`ManagerGlobalFilterBar`):**
   - Memungkinkan Manager memilih **All Sales Executives** atau menyaring tampilan data untuk satu Sales Executive tertentu secara konsisten di halaman *Company List*, *Meeting Schedule*, *Record Conversation*, dan *Need Backup*.
 - **Supervisi Company List & Meeting Schedule:**
   - Melihat seluruh perusahaan dan agenda meeting tim (dilengkapi informasi nama Sales Executive pemiliknya) dalam mode baca (*read-only* untuk data perusahaan agar integritas data milik Sales Executive tetap terjaga).
+
+  ![Company List (Manager)](docs/screenshots/company-list.png)
+
+  ![Meeting Schedule (Manager)](docs/screenshots/meeting-schedule.png)
+
+- **Supervisi Record Conversation & Task of Field Agent (mode baca):**
+
+  ![Record Conversation (Manager)](docs/screenshots/record-conversation.png)
+
+  ![Monitoring Task (Manager)](docs/screenshots/task-of-field-agent.png)
+
 - **Need Backup (`/dashboard/need-backup`) & Lonceng Notifikasi:**
   - Memantau daftar tiket eskalasi dari seluruh tim, mencari tiket berdasarkan perusahaan/sales, meninjau detail masalah, mengisi arahan atau catatan penyelesaian (`manager_notes`), dan mengubah status tiket menjadi terselesaikan (`Reviewed` / `Resolved`).
+
+  ![Need Backup](docs/screenshots/need-backup.png)
+
 - **Manage Accounts (`/dashboard/field-agent-management`):**
   - Mengelola status aktivasi (`Active` / `Inactive`) untuk akun **Sales Executive** maupun **Field Agent**.
+
+  ![Manage Accounts (Manager)](docs/screenshots/field-agent-management.png)
 
 ### D. Fitur Role: Field Agent
 - **Dashboard (`/dashboard/field-agent?tab=dashboard`):**
   - Ringkasan pekerjaan lapangan milik Field Agent yang sedang login, pencarian tugas, filter periode, dan navigasi cepat ke daftar tugas.
+
+  ![Dashboard Field Agent](docs/screenshots/field-agent-dashboard.png)
+
 - **My Tasks (`/dashboard/field-agent?tab=tasks`):**
   - Melihat daftar pekerjaan yang tersedia/ditugaskan, mengambil/mengklaim pekerjaan, membaca catatan dari Sales Executive, serta melepas pekerjaan (*release job*) bila diperlukan.
   - Menjalankan alur inspeksi lapangan: pengisian data **Handover**, pengambilan foto langsung menggunakan kamera (`CameraCaptureModal`) atau unggah file **Dokumentasi**, **Verifikasi**, pelaporan **Issue/Kendala**, dan ekspor/cetak laporan tugas ke **PDF**.
+
+  ![My Tasks](docs/screenshots/field-agent-tasks.png)
+
 - **History (`/dashboard/field-agent?tab=history`):**
   - Melihat arsip riwayat tugas yang telah diselesaikan beserta catatan, foto, dan dokumen pendukungnya.
+
+  ![History Field Agent](docs/screenshots/field-agent-history.png)
 
 ---
 
@@ -155,12 +206,12 @@ customer-success
 | **Package Manager** | `pnpm 10.33.0` (atau `npm 11.19.0`) | Sesuai `packageManager: "pnpm@10.33.0"` di `package.json` |
 | **Framework** | `Next.js 16.3.5` | App Router (`next dev --webpack` untuk mode dev) |
 | **UI & Bahasa** | `React 19.2.8`, `React DOM 19.2.8`, `TypeScript ^5`, `Tailwind CSS ^4` | — |
-| **Database Utama** | **Supabase (Managed PostgreSQL)** | Menyimpan seluruh tabel operasional (`a1_*`, `a2_*`, `a3_*`, `b2_register`, `d3_*`), Auth, & Storage |
-| **Database Sekunder (A2)** | **Neon (Managed PostgreSQL)** | Target pemisahan 3 tabel Squad A2 (`a2_record_conversations`, `a2_conversation_alerts`, `a2_field_task_notes`) |
+| **Database Operasional (utama)** | **Neon (Managed PostgreSQL)** | Menyimpan tabel operasional `a1_*`, `a2_*`, `a3_*` + cermin HRMS (`b2_register`, `d3_*`), diakses via **Prisma** (`NEON_DATABASE_URL`) |
+| **Database Auth, Storage & Master Job** | **Supabase (Managed PostgreSQL)** | Supabase Auth (`auth.users`), object Storage (lampiran), dan master job `corp_jobs` |
 | **ORM & Driver DB** | `prisma 7.10.1`, `@prisma/client 7.10.1`, `@prisma/adapter-pg 7.10.1`, `pg ^8.23.1` | Prisma v7 menggunakan adapter `pg` |
 | **Web Server / Proxy** | **Nginx** + Process Manager (`PM2` / `systemd`) | Reverse proxy HTTP/HTTPS ke server Next.js (`127.0.0.1:3000`) |
 
-> **Catatan Versi Database:** Engine PostgreSQL dikelola langsung oleh layanan *managed* **Supabase** dan **Neon** (kompatibel dengan PostgreSQL 15/16/17). Tidak ada instance PostgreSQL lokal yang di-pin di repositori ini.
+> **Catatan Versi Database:** Engine PostgreSQL dikelola langsung oleh layanan *managed* **Supabase** dan **Neon** (kompatibel dengan PostgreSQL 15/16/17). Tidak ada instance PostgreSQL lokal yang di-pin di repositori ini. Rincian pembagian tabel, relasi, dan perilaku data ada di bagian **10. Arsitektur & Perilaku Database**.
 
 ### Dependensi Utama (`package.json`)
 
@@ -411,3 +462,94 @@ curl -I http://127.0.0.1:3000
 | **Task of Field Agent** | **Squad A2** | `app/dashboard/task-of-field-agent/page.tsx`<br>`components/TaskOfFieldAgent.tsx` | Modul monitoring tugas, worksheet, & ekspor PDF hasil inspeksi. |
 | **Field Agent Management** | **Squad A2** | `app/dashboard/field-agent-management/page.tsx` | Modul aktivasi/status akun Sales Executive & Field Agent. |
 | **Field Agent App** | **Squad A3** | `app/dashboard/field-agent/`<br>`components/field-agent/` | Modul tugas lapangan A3 (handover, dokumen, foto, & pelaporan kendala). |
+
+---
+
+## 10. Arsitektur & Perilaku Database
+
+### 10.1 Dua Database: Neon dan Supabase
+
+Aplikasi memakai **dua database PostgreSQL** yang dikelola pihak ketiga (*managed*). Keduanya tidak terhubung langsung satu sama lain — relasi antar-database dijaga oleh kode aplikasi.
+
+| Database | Peran | Teknologi akses | Isi |
+|---|---|---|---|
+| **Neon** | Database operasional utama (A1 + A2 + A3 + cermin HRMS) | **Prisma** (`lib/prisma.ts`, `NEON_DATABASE_URL`) | `a1_customers`, `a1_meetings`, `a2_record_conversations`, `a2_conversation_alerts`, `a2_field_task_notes`, `a3_tasks`, `a3_task_handovers`, `a3_task_documents`, `job_verifications`, `job_history`, `a3_field_agent_sales`, `b2_register`, `d3_departments`, `d3_positions`, `d3_employee` |
+| **Supabase** | Autentikasi, penyimpanan file, dan master job A3 | Supabase JS Client (browser & server) | `auth.users` (Supabase Auth), Storage bucket `a2-record-documents`, `corp_jobs` |
+
+**Kenapa dua database:**
+- Squad A2 awalnya menaruh datanya di Supabase. Kemudian diputuskan memisahkan data A2 ke Neon agar tiap squad punya batas kepemilikan yang jelas. Seiring waktu, tabel A1 dan A3 ikut dipindahkan ke Neon, sehingga Neon kini menjadi database operasional utama.
+- Supabase tetap dipertahankan untuk **Auth** (login, token JWT, `app_metadata`) dan **Storage** (file lampiran), karena keduanya sudah terintegrasi erat dengan alur login aplikasi.
+- `corp_jobs` (master data job A3) masih berada di Supabase; `a3_tasks` di Neon menunjuk ke sana secara logis.
+
+### 10.2 Daftar Tabel per Modul
+
+| Modul | Tabel | Isi singkat |
+|---|---|---|
+| **A1 — Sales Executive** | `a1_customers` | Data perusahaan/customer (nama, alamat, PIC, telepon, `company_code`, *soft delete* `deleted_at`) |
+| | `a1_meetings` | Jadwal meeting (agenda, tanggal, jam, tipe `offline`/`online`, lokasi/tautan, status) |
+| **A2 — Record Conversation** | `a2_record_conversations` | Catatan percakapan (kanal `Meeting`/`WhatsApp`/dll, ringkasan, tanda `need_assist`, URL lampiran) |
+| | `a2_conversation_alerts` | Tiket eskalasi *Need Backup* (status, `manager_notes`, `is_read`, waktu respons) |
+| | `a2_field_task_notes` | Catatan Sales Executive untuk tugas Field Agent |
+| **A3 — Field Agent** | `a3_tasks` | Penugasan lapangan per job (status, `review_status`, kendala, waktu selesai) |
+| | `a3_task_handovers` | Data serah terima fisik (koordinat, berat, jumlah koli, waktu) |
+| | `a3_task_documents` | Foto/dokumen inspeksi (tipe dokumen, URL file) |
+| | `job_verifications` | Checklist verifikasi per job |
+| | `job_history` | Riwayat aktivitas job |
+| | `a3_field_agent_sales` | Pemetaan 1 field agent → 1 sales supervisor |
+| **HRMS (master)** | `b2_register` | Akun karyawan (`employee_id`, email, jabatan, status aktif, `auth_user_id`) |
+| | `d3_positions` | Master jabatan/posisi |
+| | `d3_departments` | Master departemen |
+| | `d3_employee` | Master data karyawan lengkap |
+
+### 10.3 Relasi dan Foreign Key (Logis vs Fisik)
+
+Karena tabel tersebar di dua database, ada dua jenis relasi:
+
+1. **Foreign key fisik (dalam satu database yang sama)** — dijaga oleh PostgreSQL:
+   - `a2_conversation_alerts.conversation_id` → `a2_record_conversations.id` (`ON DELETE CASCADE`)
+   - `a1_meetings.customer_id` → `a1_customers.id` (`ON DELETE CASCADE`)
+   - `a3_task_handovers.task_id` / `a3_task_documents.task_id` → `a3_tasks.id` (`ON DELETE CASCADE`)
+   - `d3_employee.position_id` → `d3_positions.id`, `d3_employee.department_id` → `d3_departments.id`, `d3_positions.department_id` → `d3_departments.id`
+
+2. **Relasi logis (lintas database, tanpa FK)** — dijaga oleh kode aplikasi:
+   - `a2_record_conversations.customer_id` → `a1_customers.id`
+   - `a2_record_conversations.meeting_id` → `a1_meetings.id`
+   - `a2_record_conversations.created_by` → `b2_register.id`
+   - `a2_conversation_alerts.manager_id` → `b2_register.id`
+   - `a2_field_task_notes.task_id` → `a3_tasks.id`, `a2_field_task_notes.sales_id` → `b2_register.id`
+   - `a3_tasks.job_id` → `corp_jobs.id` (Supabase), `a3_tasks.field_agent_id` → `b2_register.id`
+
+> **Akibat relasi logis:** satu transaksi tidak bisa menyimpan ke tabel A2 dan tabel A1/A3 sekaligus secara atomik. Kalau satu langkah gagal, langkah lain bisa sudah tersimpan. Oleh karena itu, alur tulis yang menyentuh lintas database harus punya penanganan error yang hati-hati di lapisan service.
+
+### 10.4 RLS vs Prisma (Model Keamanan Data)
+
+- **Supabase** memakai **Row-Level Security (RLS)**: setiap query lewat client browser otomatis disaring per baris sesuai kebijakan di `supabase/migrations/*.sql`.
+- **Neon via Prisma tidak memakai RLS.** Karena itu, setiap query Prisma **wajib** menambahkan filter akses secara eksplisit di kode, misalnya `getCompanyScope`, `visibleCompanyIds`, dan pengecekan role manager. Tanpa filter ini, query Prisma bisa mengembalikan data milik pengguna lain.
+
+### 10.5 Alur Data Contoh: Record Conversation
+
+```text
+[Sales Executive login] ── Supabase Auth signInWithPassword ──▶ token JWT
+        │
+        ▼
+[Resolusi role] ── b2_register + d3_positions via Prisma (Neon) ──▶ manager/sales/field_agent
+        │
+        ▼
+[Buat percakapan] ── tulis a2_record_conversations ──▶ Neon (Prisma)
+        │
+        ├─ [Unggah lampiran] ──▶ Supabase Storage ──▶ simpan URL ke attachment_url (Neon)
+        │
+        └─ [need_assist = true] ──▶ buat a2_conversation_alerts ──▶ Neon (Prisma)
+                    │
+                    ▼
+        [Manager review] ── PATCH status + manager_notes ──▶ Neon (Prisma)
+                    │
+                    ▼
+        [Notifikasi Sales] ── HeaderNotificationBell baca GET /api/record-conversation/alerts
+```
+
+### 10.6 Status Migrasi A2
+
+Cutover tabel A2 dari Supabase ke Neon **sudah selesai** — aplikasi membaca dan menulis `a2_record_conversations`, `a2_conversation_alerts`, dan `a2_field_task_notes` lewat Prisma ke Neon. Detail teknis dan langkah cutover ada di [`docs/integration/A2_DATABASE_SCHEMA_AND_MIGRATION.md`](docs/integration/A2_DATABASE_SCHEMA_AND_MIGRATION.md).
+
+> **Peringatan keras:** **JANGAN PERNAH** menjalankan `prisma db push` ke database Neon `neondb`. Database itu berisi puluhan tabel lain di luar `prisma/schema.prisma`; Prisma akan menganggap tabel-tabel itu sampah dan menawarkan untuk menghapusnya. Gunakan `prisma db pull --print` (baca saja) atau script migrasi yang aman.
