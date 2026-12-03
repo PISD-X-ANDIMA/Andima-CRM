@@ -7,7 +7,9 @@ import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
 import TaskOfFieldAgent from "@/components/TaskOfFieldAgent";
 import { PageHeaderSkeleton, PaginationSkeleton, Skeleton, TableHeaderSkeleton, TablePageSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { FigmaPagination } from "@/components/ui/FigmaPagination";
+import { SuccessToast } from "@/components/ui/SuccessToast";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
+import { downloadRecordAttachment } from "@/backend/record_conversation/attachmentUtils";
 
 interface TaskItem {
   jobNumber: string;
@@ -46,6 +48,27 @@ export default function TaskOfFieldAgentPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
+  const [successToast, setSuccessToast] = useState<{ title: string; subtitle: string } | null>(null);
+
+  useEffect(() => {
+    if (!successToast) return;
+    const timer = setTimeout(() => setSuccessToast(null), 4000);
+    return () => clearTimeout(timer);
+  }, [successToast]);
+
+  const handleDownloadAttachment = async (fileUrl: string, fileName: string) => {
+    const downloaded = await downloadRecordAttachment(fileUrl, fileName);
+    if (downloaded) {
+      setSuccessToast({
+        title: "",
+        subtitle: t(
+          "recordConversation.toastAttachmentDownloadedSubtitle",
+          "{fileName} has been downloaded",
+          { fileName }
+        ),
+      });
+    }
+  };
 
   const openDetail = (task: TaskItem) => {
     setSelectedTask(task);
@@ -191,6 +214,14 @@ export default function TaskOfFieldAgentPage() {
   // Jika Manager of Customer Success, tampilkan antarmuka supervisi Field Agent Tasks (Tiket 6 MCS)
   return (
     <div className="w-full space-y-6 pb-12">
+      {successToast && (
+        <SuccessToast
+          title={successToast.title}
+          subtitle={successToast.subtitle}
+          onClose={() => setSuccessToast(null)}
+          closeTitle={t("recordConversation.clickToClose", "Click to close")}
+        />
+      )}
       {isLoading ? (
         <>
           <PageHeaderSkeleton titleWidth="w-64" subtitleWidth="w-96 max-w-full" />
@@ -362,13 +393,13 @@ export default function TaskOfFieldAgentPage() {
                       return (
                         <div key={doc.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-white p-2">
                           <span className="min-w-0 truncate font-medium text-slate-700">{fileName}</span>
-                          <a
-                            href={`/api/record-conversation/download?url=${encodeURIComponent(doc.file_url)}&filename=${encodeURIComponent(fileName)}`}
-                            download={fileName}
-                            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-semibold text-blue-600 hover:bg-slate-50"
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadAttachment(doc.file_url, fileName)}
+                            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-semibold text-blue-600 hover:bg-slate-50"
                           >
                             <Download className="h-3.5 w-3.5" /> {t("manager.downloadFile", "Download")}
-                          </a>
+                          </button>
                         </div>
                       );
                     })}

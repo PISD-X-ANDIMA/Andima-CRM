@@ -1062,8 +1062,12 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       });
       setIsDetailModalOpen(false);
       setSuccessToast({
-        title: t('recordConversation.toastPdfExportedTitle', 'Summary PDF Downloaded'),
-        subtitle: t('recordConversation.toastPdfExportedSubtitle', '{fileName} has been exported', { fileName }),
+        title: '',
+        subtitle: t(
+          'recordConversation.toastAttachmentDownloadedSubtitle',
+          '{fileName} has been downloaded',
+          { fileName }
+        ),
       });
     } catch (err) {
       console.error('Download summary PDF error:', err);

@@ -12,6 +12,7 @@ import { useEscapeKey } from '@/lib/hooks/useEscapeKey';
 import { FigmaPagination } from '@/components/ui/FigmaPagination';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import { downloadWorksheetPdf } from '@/lib/pdfWorksheetTemplate';
+import { downloadRecordAttachment } from '@/backend/record_conversation/attachmentUtils';
 import {
   MAX_FIELD_NOTE_CHARS,
   MAX_FIELD_NOTE_WORD_CHARS,
@@ -1068,11 +1069,15 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
         roleName: task.field_agent_name ? 'Field Agent' : (task.notes_role || activeUserRole || 'Sales Executive'),
         createdBy: task.field_agent_name || task.notes_author || activeUserName || '-',
       });
-      showToast(`Worksheet PDF ${jobNumber} berhasil diunduh.`);
+      showToast(
+        t('recordConversation.toastAttachmentDownloadedSubtitle', '{fileName} has been downloaded', {
+          fileName,
+        })
+      );
       setResultModalTask(null);
     } catch (err) {
       console.error('Download result PDF error:', err);
-      showToast('Gagal mengunduh laporan PDF.', 'error');
+      showToast(t('taskFieldAgent.pdfDownloadError', 'Failed to download PDF report.'), 'error');
     }
   };
 
@@ -2076,7 +2081,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
       {toastState && (
         <div
           role={toastState.type === 'error' ? 'alert' : 'status'}
-          className={`fixed top-6 right-6 z-[100] text-xs font-semibold px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5 animate-in slide-in-from-top-2 duration-200 border ${
+          className={`fixed top-6 right-6 z-[100] max-w-md text-xs font-semibold px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5 animate-in slide-in-from-top-2 duration-200 border ${
             toastState.type === 'error'
               ? 'bg-rose-50 border-rose-200 text-rose-800'
               : 'bg-[#f2fef8] border-[#a7f3d0] text-[#047857]'
@@ -2087,7 +2092,11 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
           ) : (
             <CheckCircle size={16} className="text-[#047857] shrink-0" />
           )}
-          <span className={toastState.type === 'error' ? 'text-rose-800' : 'text-[#064e3b]'}>
+          <span
+            className={`min-w-0 break-words [overflow-wrap:anywhere] ${
+              toastState.type === 'error' ? 'text-rose-800' : 'text-[#064e3b]'
+            }`}
+          >
             {toastState.message}
           </span>
         </div>
@@ -3614,14 +3623,17 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                               </div>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  const link = document.createElement('a');
-                                  link.href = `/api/record-conversation/download?url=${encodeURIComponent(doc.file_url)}&filename=${encodeURIComponent(fileName)}`;
-                                  link.download = fileName;
-                                  document.body.appendChild(link);
-                                  link.click();
-                                  document.body.removeChild(link);
-                                  showToast(`Berkas ${fileName} berhasil diunduh`);
+                                onClick={async () => {
+                                  const downloaded = await downloadRecordAttachment(doc.file_url, fileName);
+                                  if (downloaded) {
+                                    showToast(
+                                      t(
+                                        'recordConversation.toastAttachmentDownloadedSubtitle',
+                                        '{fileName} has been downloaded',
+                                        { fileName }
+                                      )
+                                    );
+                                  }
                                 }}
                                 className="p-1.5 text-slate-400 hover:text-[#2563eb] rounded-lg transition-colors cursor-pointer"
                                 title={t('taskFieldAgent.downloadDocTooltip', 'Download File')}
@@ -4134,7 +4146,15 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => showToast('Downloading Foto_Segel.jpg...')}
+                        onClick={() =>
+                          showToast(
+                            t(
+                              'recordConversation.toastAttachmentDownloadedSubtitle',
+                              '{fileName} has been downloaded',
+                              { fileName: 'Foto_Segel.jpg' }
+                            )
+                          )
+                        }
                         className="p-1.5 text-slate-400 hover:text-[#2563eb] rounded-lg transition-colors cursor-pointer"
                         title="Download"
                       >
@@ -4164,7 +4184,15 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => showToast('Downloading Surat_Jalan.pdf...')}
+                        onClick={() =>
+                          showToast(
+                            t(
+                              'recordConversation.toastAttachmentDownloadedSubtitle',
+                              '{fileName} has been downloaded',
+                              { fileName: 'Surat_Jalan.pdf' }
+                            )
+                          )
+                        }
                         className="p-1.5 text-slate-400 hover:text-[#2563eb] rounded-lg transition-colors cursor-pointer"
                         title="Download"
                       >
