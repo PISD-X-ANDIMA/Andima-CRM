@@ -14,7 +14,6 @@ const DASHBOARD_ROUTES: ReadonlyArray<{ prefix: string; roles: readonly CrmRole[
   { prefix: "/dashboard/task-of-field-agent", roles: ["manager_customer_success", "sales_executive"] },
   { prefix: "/dashboard/field-agent-management", roles: ["manager_customer_success", "sales_executive"] },
   { prefix: "/dashboard/field-agent-access", roles: ["manager_customer_success", "sales_executive"] },
-  { prefix: "/dashboard/manage-field-agent-account", roles: ["manager_customer_success", "sales_executive"] },
   { prefix: "/dashboard/need-backup", roles: ["manager_customer_success"] },
   { prefix: "/dashboard/profile", roles: ["manager_customer_success", "sales_executive", "field_agent"] },
   { prefix: "/dashboard/settings", roles: ["manager_customer_success", "sales_executive", "field_agent"] },

@@ -111,9 +111,6 @@ export function DashboardHeader({
           : t("nav.monitoringTaskFieldAgent", "Monitoring Task of Field Agent"),
       ];
     }
-    if (pathname.includes("manage-field-agent-account")) {
-      return [crmLabel, roleTitle, t("nav.manageAccounts", "Manage Accounts")];
-    }
     if (pathname.includes("field-agent-management") || pathname.includes("field-agent-access")) {
       return [
         crmLabel,
