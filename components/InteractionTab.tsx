@@ -406,18 +406,29 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
     return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
   };
 
+  type I18nError =
+    | { key: string; fallback: string; params?: Record<string, string | number> }
+    | { raw: string };
+
+  const resolveErrorText = (err: I18nError | null | undefined): string | null => {
+    if (!err) return null;
+    if ('raw' in err) return err.raw;
+    return t(err.key, err.fallback, err.params);
+  };
+
   const [channelSelection, setChannelSelection] = useState<'WhatsApp' | 'Meeting' | null>(null);
+  const [channelError, setChannelError] = useState<I18nError | null>(null);
   const [recordSummary, setRecordSummary] = useState('');
-  const [summaryError, setSummaryError] = useState<string | null>(null);
-  const [attachmentError, setAttachmentError] = useState<string | null>(null);
-  const [dateError, setDateError] = useState<string | null>(null);
+  const [summaryError, setSummaryError] = useState<I18nError | null>(null);
+  const [attachmentError, setAttachmentError] = useState<I18nError | null>(null);
+  const [dateError, setDateError] = useState<I18nError | null>(null);
   const [newUploadedFiles, setNewUploadedFiles] = useState<UploadedFileMetadata[]>([]);
   const [isUploadingFile, setIsUploadingFile] = useState(false);
   const [isSubmittingNew, setIsSubmittingNew] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [successToast, setSuccessToast] = useState<{ title: string; subtitle: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [createFormError, setCreateFormError] = useState<string | null>(null);
+  const [createFormErrors, setCreateFormErrors] = useState<I18nError[]>([]);
 
   // Batas ringkasan: Maksimal 100 kata, dan 1 kata dibatasi maksimal 25 karakter.
   const MAX_SUMMARY_WORDS = 100;
@@ -512,7 +523,11 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
       if (words.length >= maxWords) {
         if (selectionStart >= currentVal.trimEnd().length) {
           e.preventDefault();
-          setSummaryError(`Telah mencapai batas maksimal ${maxWords} kata. Tidak dapat menambahkan kata lagi.`);
+          setSummaryError({
+            key: 'recordConversation.summaryMaxWordsError',
+            fallback: `Maximum of ${maxWords} words reached. Cannot add more words.`,
+            params: { maxWords },
+          });
           return;
         }
       }
@@ -538,7 +553,11 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
       // 1. Batasan 25 karakter per kata: langsung stop jika sudah 25 karakter
       if (projectedWordLen > maxWordLength) {
         e.preventDefault();
-        setSummaryError(`Satu kata maksimal ${maxWordLength} karakter. Tekan spasi untuk melanjutkan ke kata baru.`);
+        setSummaryError({
+          key: 'recordConversation.summaryMaxWordCharsError',
+          fallback: `A single word has reached the ${maxWordLength}-character limit. Press space to continue to a new word.`,
+          params: { maxChars: maxWordLength },
+        });
         return;
       }
 
@@ -546,7 +565,11 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
       const isStartingNewWord = (currentWord.length === 0 || (currentWord.length - selectedLen === 0));
       if (words.length >= maxWords && isStartingNewWord) {
         e.preventDefault();
-        setSummaryError(`Telah mencapai batas maksimal ${maxWords} kata. Tidak dapat menambahkan kata baru.`);
+        setSummaryError({
+          key: 'recordConversation.summaryMaxWordsError',
+          fallback: `Maximum of ${maxWords} words reached. Cannot add more words.`,
+          params: { maxWords },
+        });
         return;
       }
     }
@@ -572,7 +595,8 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
     cancelOngoingUploads();
     setNewUploadedFiles([]);
     setAttachmentError(null);
-    setCreateFormError(null);
+    setChannelError(null);
+    setCreateFormErrors([]);
     setDateError(null);
     setSummaryError(null);
     setIsCreateModalOpen(false);
@@ -1239,7 +1263,8 @@ Exported on: ${new Date().toLocaleString('id-ID')}
   // Open Create Modal
   const handleOpenCreateModal = () => {
     cancelOngoingUploads();
-    setCreateFormError(null);
+    setCreateFormErrors([]);
+    setChannelError(null);
     setSummaryError(null);
     setAttachmentError(null);
     setDateError(null);
@@ -1267,8 +1292,9 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       cancelOngoingUploads();
     }
     setChannelSelection(newChannel);
+    setChannelError(null);
     setAttachmentError(null);
-    setCreateFormError(null);
+    setCreateFormErrors([]);
     setDateError(null);
 
     if (newChannel === 'WhatsApp') {
@@ -1278,9 +1304,11 @@ Exported on: ${new Date().toLocaleString('id-ID')}
         if (invalidFiles.length > 0) {
           const validFiles = newUploadedFiles.filter((f) => isWhatsAppTxtFile(f));
           setNewUploadedFiles(validFiles);
-          setAttachmentError(
-            `Berkas (${invalidFiles.map((i) => i.file_name).join(', ')}) dihapus karena channel WhatsApp hanya menerima file berformat .txt.`
-          );
+          setAttachmentError({
+            key: 'recordConversation.whatsappRemovedFilesError',
+            fallback: 'Removed ({files}) because WhatsApp channel only accepts .txt files.',
+            params: { files: invalidFiles.map((i) => i.file_name).join(', ') },
+          });
         }
       }
       return;
@@ -1314,7 +1342,10 @@ Exported on: ${new Date().toLocaleString('id-ID')}
     setAttachmentError(null);
 
     if (newUploadedFiles.length + fileList.length > 5) {
-      setAttachmentError('Maksimal 5 berkas lampiran per percakapan.');
+      setAttachmentError({
+        key: 'recordConversation.attachmentMaxCountError',
+        fallback: 'Maximum of 5 attachment files per conversation.',
+      });
       if (createFileInputRef.current) createFileInputRef.current.value = '';
       return;
     }
@@ -1323,14 +1354,24 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       // Lecturer Rule 4: Ukuran attachment lebih dari 5 MB -> Menolak attachment
       if (file.size > 5 * 1024 * 1024) {
         const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
-        setAttachmentError(`Ukuran attachment "${file.name}" (${sizeMb} MB) melebihi batas maksimal 5 MB. Menolak attachment.`);
+        setAttachmentError({
+          key: 'recordConversation.attachmentMaxSizeError',
+          fallback: `Attachment "${file.name}" (${sizeMb} MB) exceeds the 5 MB maximum limit.`,
+          params: { fileName: file.name, sizeMb },
+        });
         if (createFileInputRef.current) createFileInputRef.current.value = '';
         return;
       }
 
       if (channelSelection === 'WhatsApp' && !isWhatsAppTxtFile(file)) {
-        const ext = file.name.includes('.') ? file.name.split('.').pop()?.toLowerCase() : 'tanpa ekstensi';
-        setAttachmentError(`Jenis berkas "${file.name}" (.${ext}) tidak diperbolehkan. Channel WhatsApp hanya bisa memasukkan file .txt.`);
+        const ext = file.name.includes('.')
+          ? file.name.split('.').pop()?.toLowerCase() || ''
+          : t('recordConversation.unknownExtLabel', 'no extension');
+        setAttachmentError({
+          key: 'recordConversation.attachmentInvalidTypeError',
+          fallback: `File "${file.name}" (.${ext}) is not allowed. WhatsApp channel only accepts .txt files.`,
+          params: { fileName: file.name, ext },
+        });
         if (createFileInputRef.current) createFileInputRef.current.value = '';
         return;
       }
@@ -1353,13 +1394,27 @@ Exported on: ${new Date().toLocaleString('id-ID')}
         if (res.success && res.data) {
           setNewUploadedFiles(prev => [...prev, res.data!]);
         } else {
-          setAttachmentError(`Gagal mengunggah berkas "${file.name}": ${res.error || 'Terjadi kesalahan pada server/storage.'}`);
+          setAttachmentError({
+            key: 'recordConversation.attachmentUploadFailedError',
+            fallback: `Failed to upload "${file.name}": ${res.error || 'Server or storage error.'}`,
+            params: {
+              fileName: file.name,
+              reason: res.error || t('recordConversation.serverStorageErrorLabel', 'Server or storage error.'),
+            },
+          });
         }
       }
     } catch (err: any) {
       if (!controller.signal.aborted && uploadSessionIdRef.current === sessionId && err?.name !== 'AbortError') {
         console.error('File upload error:', err);
-        setAttachmentError(`Gagal mengunggah berkas: ${err?.message || 'Terjadi kesalahan koneksi.'}`);
+        setAttachmentError({
+          key: 'recordConversation.attachmentUploadFailedError',
+          fallback: `Failed to upload: ${err?.message || 'Connection error.'}`,
+          params: {
+            fileName: fileList[0]?.name || 'file',
+            reason: err?.message || t('recordConversation.connectionErrorLabel', 'Connection error.'),
+          },
+        });
       }
     } finally {
       if (uploadSessionIdRef.current === sessionId) {
@@ -1370,80 +1425,109 @@ Exported on: ${new Date().toLocaleString('id-ID')}
     }
   };
 
-  // Submit New Conversation to Database with Lecturer Rules 1 & 2
+  // Submit New Conversation to Database collecting all missing/invalid field errors together
   const handleSubmitNewConversation = async (e: React.FormEvent) => {
     e.preventDefault();
-    setCreateFormError(null);
+    setCreateFormErrors([]);
+    setChannelError(null);
+    setDateError(null);
     setSummaryError(null);
 
+    const nextErrors: I18nError[] = [];
     const hasAccount = Boolean(selectedAccount.trim());
     const hasDate = Boolean(recordDate.trim());
+    const formattedDateIso = hasDate ? ddMmYyyyToIso(recordDate) : null;
     const summaryText = recordSummary.trim();
 
     if (!hasAccount) {
-      setCreateFormError('Customer/Company harus dipilih.');
-      return;
+      nextErrors.push({
+        key: 'recordConversation.customerRequiredError',
+        fallback: 'Customer must be selected.',
+      });
     }
 
     if (!hasDate) {
-      setDateError(t('recordConversation.invalidDateError', 'Invalid date. Use DD/MM/YYYY format.'));
-      setCreateFormError('Tanggal/Waktu harus diisi.');
-      return;
-    }
-
-    const formattedDateIso = ddMmYyyyToIso(recordDate);
-    if (!formattedDateIso) {
-      setDateError(t('recordConversation.invalidDateError', 'Invalid date. Use DD/MM/YYYY format.'));
-      setCreateFormError(t('recordConversation.invalidDateError', 'Invalid date. Use DD/MM/YYYY format.'));
-      return;
-    }
-
-    if (isFutureRecordDate(recordDate)) {
-      setDateError(t('recordConversation.futureDateError', 'Date cannot be in the future.'));
-      setCreateFormError('Tanggal Record Conversation tidak boleh di masa mendatang.');
-      return;
+      const msg: I18nError = {
+        key: 'recordConversation.dateRequiredError',
+        fallback: 'Date is required.',
+      };
+      setDateError(msg);
+      nextErrors.push(msg);
+    } else if (!formattedDateIso) {
+      const msg: I18nError = {
+        key: 'recordConversation.invalidDateError',
+        fallback: 'Invalid date. Use DD/MM/YYYY format.',
+      };
+      setDateError(msg);
+      nextErrors.push(msg);
+    } else if (isFutureRecordDate(recordDate)) {
+      const msg: I18nError = {
+        key: 'recordConversation.futureDateError',
+        fallback: 'Date cannot be in the future.',
+      };
+      setDateError(msg);
+      nextErrors.push(msg);
     }
 
     if (channelSelection === null) {
-      setCreateFormError('Channel harus dipilih.');
-      return;
+      const msg: I18nError = {
+        key: 'recordConversation.channelRequiredError',
+        fallback: 'Channel Type must be selected.',
+      };
+      setChannelError(msg);
+      nextErrors.push(msg);
     }
 
     // Lecturer Rule 1: Text Summary belum diisi -> Menolak penyimpanan dan menampilkan validasi pada field
     if (!summaryText) {
-      setSummaryError('Text Summary belum diisi. Menolak penyimpanan dan menampilkan validasi pada field.');
-      setCreateFormError('Text Summary belum diisi. Harap lengkapi ringkasan percakapan.');
-      return;
-    }
-
-    // Batas ringkasan: Maksimal 100 kata, 25 karakter per kata.
-    const words = recordSummary.trim() ? recordSummary.trim().split(/\s+/).filter(Boolean) : [];
-    if (words.length > MAX_SUMMARY_WORDS) {
-      setSummaryError(`Text Summary melebihi batas maksimum ${MAX_SUMMARY_WORDS} kata (saat ini ${words.length} kata). Mohon persingkat.`);
-      setCreateFormError(`Text Summary melebihi batas maksimum ${MAX_SUMMARY_WORDS} kata (saat ini ${words.length} kata). Mohon persingkat.`);
-      return;
-    }
-    const overlongWord = words.find(w => w.length > MAX_WORD_CHARS);
-    if (overlongWord) {
-      setSummaryError(`Satu kata maksimal ${MAX_WORD_CHARS} karakter. Kata "${overlongWord.slice(0, 10)}..." melebihi batas.`);
-      setCreateFormError(`Satu kata maksimal ${MAX_WORD_CHARS} karakter. Mohon gunakan spasi.`);
-      return;
-    }
-    if (recordSummary.trim().length > MAX_SUMMARY_CHARS) {
-      setSummaryError(`Text Summary melebihi batas maksimum ${MAX_SUMMARY_CHARS} karakter. Mohon persingkat.`);
-      setCreateFormError(`Text Summary melebihi batas maksimum ${MAX_SUMMARY_CHARS} karakter. Mohon persingkat.`);
-      return;
+      const msg: I18nError = {
+        key: 'recordConversation.summaryRequiredError',
+        fallback: 'Text Summary is required.',
+      };
+      setSummaryError(msg);
+      nextErrors.push(msg);
+    } else {
+      const words = summaryText.split(/\s+/).filter(Boolean);
+      const overlongWord = words.find(w => w.length > MAX_WORD_CHARS);
+      if (words.length > MAX_SUMMARY_WORDS) {
+        const msg: I18nError = {
+          key: 'recordConversation.summaryMaxWordsError',
+          fallback: `Maximum of ${MAX_SUMMARY_WORDS} words reached. Cannot add more words.`,
+          params: { maxWords: MAX_SUMMARY_WORDS },
+        };
+        setSummaryError(msg);
+        nextErrors.push(msg);
+      } else if (overlongWord) {
+        const msg: I18nError = {
+          key: 'recordConversation.summaryMaxWordCharsError',
+          fallback: `A single word has reached the ${MAX_WORD_CHARS}-character limit. Press space to continue to a new word.`,
+          params: { maxChars: MAX_WORD_CHARS },
+        };
+        setSummaryError(msg);
+        nextErrors.push(msg);
+      } else if (summaryText.length > MAX_SUMMARY_CHARS) {
+        const msg: I18nError = {
+          key: 'recordConversation.summaryMaxCharsError',
+          fallback: `Text Summary exceeds the ${MAX_SUMMARY_CHARS}-character limit. Please shorten it.`,
+          params: { maxChars: MAX_SUMMARY_CHARS },
+        };
+        setSummaryError(msg);
+        nextErrors.push(msg);
+      }
     }
 
     if (channelSelection === 'WhatsApp' && newUploadedFiles.some((f) => !isWhatsAppTxtFile(f))) {
-      setAttachmentError('Channel WhatsApp hanya bisa memasukkan file .txt.');
-      setCreateFormError('Channel WhatsApp hanya menerima berkas berformat .txt. Harap hapus berkas selain .txt.');
-      return;
-    }
-
-    if (attachmentError) {
-      setCreateFormError('Terdapat masalah pada berkas lampiran. Harap perbaiki sebelum menyimpan.');
-      return;
+      const msg: I18nError = {
+        key: 'recordConversation.whatsappOnlyTxtError',
+        fallback: 'WhatsApp channel only accepts .txt files. Please remove non-.txt attachments.',
+      };
+      setAttachmentError(msg);
+      nextErrors.push(msg);
+    } else if (attachmentError) {
+      nextErrors.push({
+        key: 'recordConversation.attachmentFixBeforeSaveError',
+        fallback: 'There is an issue with your attachments. Please fix it before saving.',
+      });
     }
 
     // Match customer from DB customerList
@@ -1456,39 +1540,45 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       matchedCompany = customerList[0];
     }
 
-    if (!matchedCompany) {
-      setCreateFormError('Tidak dapat menemukan data akun Customer dari database.');
-      return;
+    if (hasAccount && !matchedCompany) {
+      nextErrors.push({
+        key: 'recordConversation.customerNotFoundError',
+        fallback: 'Could not find Customer account data from database.',
+      });
     }
 
     let resolvedMeetingId: string | undefined;
     if (channelSelection === 'Meeting') {
       if (isLoadingCustomerMeetings) {
-        setCreateFormError(t('recordConversation.checkingMeetingSchedule', 'Checking Meeting Schedule...'));
-        return;
+        nextErrors.push({
+          key: 'recordConversation.checkingMeetingSchedule',
+          fallback: 'Checking Meeting Schedule...',
+        });
+      } else if (customerMeetings.length === 0) {
+        nextErrors.push({
+          key: 'recordConversation.noMeetingScheduledError',
+          fallback: 'No meeting is scheduled for this customer in Meeting Schedule. Create a meeting schedule first or choose WhatsApp.',
+        });
+      } else if (formattedDateIso) {
+        const matchedMeetingOnDate =
+          customerMeetings.find((m) => m.id === linkedMeetingId && doesMeetingOccurOnIsoDate(m, formattedDateIso)) ||
+          customerMeetings.find((m) => doesMeetingOccurOnIsoDate(m, formattedDateIso));
+        if (!matchedMeetingOnDate) {
+          const msg: I18nError = {
+            key: 'recordConversation.noMeetingOnDateError',
+            fallback: 'No scheduled meeting found on this date in Meeting Schedule for this customer.',
+          };
+          setDateError(msg);
+          nextErrors.push(msg);
+        } else {
+          resolvedMeetingId = matchedMeetingOnDate.id;
+        }
       }
-      if (customerMeetings.length === 0) {
-        setCreateFormError(
-          t(
-            'recordConversation.noMeetingScheduledError',
-            'No meeting is scheduled for this customer in Meeting Schedule. Create a meeting schedule first or choose WhatsApp.'
-          )
-        );
-        return;
-      }
-      const matchedMeetingOnDate =
-        customerMeetings.find((m) => m.id === linkedMeetingId && doesMeetingOccurOnIsoDate(m, formattedDateIso)) ||
-        customerMeetings.find((m) => doesMeetingOccurOnIsoDate(m, formattedDateIso));
-      if (!matchedMeetingOnDate) {
-        const msg = t(
-          'recordConversation.noMeetingOnDateError',
-          'No scheduled meeting found on this date in Meeting Schedule for this customer.'
-        );
-        setDateError(msg);
-        setCreateFormError(msg);
-        return;
-      }
-      resolvedMeetingId = matchedMeetingOnDate.id;
+    }
+
+    if (nextErrors.length > 0 || !formattedDateIso || !matchedCompany || !channelSelection) {
+      setCreateFormErrors(nextErrors);
+      return;
     }
 
     const formattedDateForDb = formattedDateIso;
@@ -1503,7 +1593,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
         job_number: rawJob ? rawJob.replace(/^#/, '') : undefined,
         channel_type: channelSelection,
         conversation_date: formattedDateForDb,
-        summary: recordSummary.trim(),
+        summary: summaryText,
         need_assistance: createNeedAssistance,
         urgency_level: createNeedAssistance ? 'high_priority' : 'standard',
         sales_pic_name: activeUserName,
@@ -1511,7 +1601,11 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       });
 
       if (!res.success || !res.data) {
-        setCreateFormError(res.error || 'Gagal menyimpan percakapan ke database');
+        setCreateFormErrors([
+          res.error
+            ? { raw: res.error }
+            : { key: 'recordConversation.saveConversationFailedError', fallback: 'Failed to save conversation to database.' },
+        ]);
         setIsSubmittingNew(false);
         return;
       }
@@ -1529,7 +1623,11 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       });
     } catch (err: any) {
       console.error('Error creating conversation:', err);
-      setCreateFormError(`Gagal menyimpan percakapan ke database: ${err?.message || err}`);
+      setCreateFormErrors([
+        err?.message
+          ? { raw: err.message }
+          : { key: 'recordConversation.saveConversationFailedError', fallback: 'Failed to save conversation to database.' },
+      ]);
     } finally {
       setIsSubmittingNew(false);
     }
@@ -1623,22 +1721,26 @@ Exported on: ${new Date().toLocaleString('id-ID')}
     if (ddMmYyyyValue.length === 10) {
       const parsedIso = ddMmYyyyToIso(ddMmYyyyValue);
       if (!parsedIso) {
-        setDateError(t('recordConversation.invalidDateError', 'Invalid date. Use DD/MM/YYYY format.'));
+        setDateError({
+          key: 'recordConversation.invalidDateError',
+          fallback: 'Invalid date. Use DD/MM/YYYY format.',
+        });
         return;
       }
       if (parsedIso > todayJakartaIso()) {
-        setDateError(t('recordConversation.futureDateError', 'Date cannot be in the future.'));
+        setDateError({
+          key: 'recordConversation.futureDateError',
+          fallback: 'Date cannot be in the future.',
+        });
         return;
       }
       if (activeChannel === 'Meeting' && !isLoadingCustomerMeetings && customerMeetings.length > 0) {
         const matched = customerMeetings.find((m) => doesMeetingOccurOnIsoDate(m, parsedIso));
         if (!matched) {
-          setDateError(
-            t(
-              'recordConversation.noMeetingOnDateError',
-              'No scheduled meeting found on this date in Meeting Schedule for this customer.'
-            )
-          );
+          setDateError({
+            key: 'recordConversation.noMeetingOnDateError',
+            fallback: 'No scheduled meeting found on this date in Meeting Schedule for this customer.',
+          });
           return;
         }
         setLinkedMeetingId(matched.id);
@@ -2382,12 +2484,27 @@ Exported on: ${new Date().toLocaleString('id-ID')}
             </div>
 
             {/* Form Body */}
-            <form onSubmit={handleSubmitNewConversation} className="px-4 sm:px-7 py-5 overflow-y-auto space-y-4 flex-1 text-xs">
+            <form onSubmit={handleSubmitNewConversation} noValidate className="px-4 sm:px-7 py-5 overflow-y-auto space-y-4 flex-1 text-xs">
               {/* Validation Error Alert */}
-              {createFormError && (
+              {createFormErrors.length > 0 && (
                 <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-600 flex items-start gap-2.5 animate-in fade-in slide-in-from-top-1">
                   <AlertCircle size={16} className="text-red-500 shrink-0 mt-0.5" />
-                  <div className="font-medium leading-relaxed">{createFormError}</div>
+                  <div className="font-medium leading-relaxed min-w-0">
+                    {createFormErrors.length === 1 ? (
+                      <span>{resolveErrorText(createFormErrors[0])}</span>
+                    ) : (
+                      <>
+                        <p className="font-bold">
+                          {t('recordConversation.multiFieldValidationPrefix', 'Please complete or fix the following fields:')}
+                        </p>
+                        <ul className="mt-1 list-disc list-inside space-y-0.5">
+                          {createFormErrors.map((err, idx) => (
+                            <li key={idx}>{resolveErrorText(err)}</li>
+                          ))}
+                        </ul>
+                      </>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -2431,7 +2548,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                               setIsAccountDropdownOpen(false);
                               setLinkedMeetingId(null);
                               setDateError(null);
-                              setCreateFormError(null);
+                              setCreateFormErrors([]);
                             }}
                             className={`w-full text-left px-3 py-2 text-xs font-semibold rounded-lg flex items-center justify-between transition-colors cursor-pointer ${selectedAccount === acc ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-700 hover:bg-slate-50'
                               }`}
@@ -2511,7 +2628,10 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                   </div>
                 </div>
                 {dateError && (
-                  <p className="mt-1.5 text-xs text-red-600 font-semibold">{dateError}</p>
+                  <p className="mt-1.5 text-xs text-red-600 font-semibold flex items-center gap-1">
+                    <AlertCircle size={13} className="shrink-0 text-red-500" />
+                    <span>{resolveErrorText(dateError)}</span>
+                  </p>
                 )}
                 {!dateError && channelSelection === 'WhatsApp' && (
                   <p className="mt-1.5 text-[11px] text-slate-500">
@@ -2533,7 +2653,9 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                     onClick={() => handleChannelSelectionChange('WhatsApp')}
                     className={`rounded-xl py-3 px-4 flex items-center justify-between cursor-pointer transition-all ${channelSelection === 'WhatsApp'
                       ? 'border-2 border-[#3b82f6] bg-white shadow-xs'
-                      : 'border border-slate-200 bg-white hover:bg-slate-50'
+                      : channelError
+                        ? 'border border-red-400 bg-red-50/20 hover:bg-red-50/40'
+                        : 'border border-slate-200 bg-white hover:bg-slate-50'
                       }`}
                   >
                     <span className={`text-xs ${channelSelection === 'WhatsApp' ? 'font-bold text-[#2563eb]' : 'font-medium text-slate-700'}`}>
@@ -2549,7 +2671,9 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                     onClick={() => handleChannelSelectionChange('Meeting')}
                     className={`rounded-xl py-3 px-4 flex items-center justify-between cursor-pointer transition-all ${channelSelection === 'Meeting'
                       ? 'border-2 border-[#3b82f6] bg-white shadow-xs'
-                      : 'border border-slate-200 bg-white hover:bg-slate-50'
+                      : channelError
+                        ? 'border border-red-400 bg-red-50/20 hover:bg-red-50/40'
+                        : 'border border-slate-200 bg-white hover:bg-slate-50'
                       }`}
                   >
                     <div className="flex items-center gap-2">
@@ -2564,6 +2688,12 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                     </div>
                   </div>
                 </div>
+                {channelError && (
+                  <p className="mt-1.5 text-xs text-red-600 font-semibold flex items-center gap-1 animate-in fade-in slide-in-from-top-1">
+                    <AlertCircle size={13} className="shrink-0 text-red-500" />
+                    <span>{resolveErrorText(channelError)}</span>
+                  </p>
+                )}
 
                 {channelSelection === 'Meeting' && (
                   <div className="mt-2.5">
@@ -2616,7 +2746,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                                   setRecordDate(displayDate);
                                   setLinkedMeetingId(meeting.id);
                                   setDateError(null);
-                                  setCreateFormError(null);
+                                  setCreateFormErrors([]);
                                 }}
                                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${isSelectedChip
                                   ? 'border-[#2563eb] bg-[#2563eb] text-white shadow-xs'
@@ -2672,19 +2802,22 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                     const lastWord = words[words.length - 1] || '';
 
                     if (!finalVal.trim()) {
-                      setSummaryError(t('recordConversation.summaryRequiredError', 'Text Summary is required.'));
+                      setSummaryError({
+                        key: 'recordConversation.summaryRequiredError',
+                        fallback: 'Text Summary is required.',
+                      });
                     } else if (count >= MAX_SUMMARY_WORDS) {
-                      setSummaryError(
-                        t('recordConversation.summaryMaxWordsError', `Maximum of ${MAX_SUMMARY_WORDS} words reached. Cannot add more words.`, {
-                          maxWords: MAX_SUMMARY_WORDS,
-                        })
-                      );
+                      setSummaryError({
+                        key: 'recordConversation.summaryMaxWordsError',
+                        fallback: `Maximum of ${MAX_SUMMARY_WORDS} words reached. Cannot add more words.`,
+                        params: { maxWords: MAX_SUMMARY_WORDS },
+                      });
                     } else if (!finalVal.endsWith(' ') && !finalVal.endsWith('\n') && lastWord.length >= MAX_WORD_CHARS) {
-                      setSummaryError(
-                        t('recordConversation.summaryMaxWordCharsError', `A single word has reached the ${MAX_WORD_CHARS}-character limit. Press space to continue to a new word.`, {
-                          maxChars: MAX_WORD_CHARS,
-                        })
-                      );
+                      setSummaryError({
+                        key: 'recordConversation.summaryMaxWordCharsError',
+                        fallback: `A single word has reached the ${MAX_WORD_CHARS}-character limit. Press space to continue to a new word.`,
+                        params: { maxChars: MAX_WORD_CHARS },
+                      });
                     } else {
                       setSummaryError(null);
                     }
@@ -2698,7 +2831,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                 {summaryError && (
                   <p className="mt-1.5 text-xs text-red-600 font-semibold flex items-center gap-1 animate-in fade-in slide-in-from-top-1">
                     <AlertCircle size={13} className="shrink-0 text-red-500" />
-                    <span>{summaryError}</span>
+                    <span>{resolveErrorText(summaryError)}</span>
                   </p>
                 )}
               </div>
@@ -2774,7 +2907,7 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                 {attachmentError && (
                   <p className="mt-2 text-xs text-red-600 font-semibold flex items-center gap-1 animate-in fade-in slide-in-from-top-1">
                     <AlertCircle size={13} className="shrink-0 text-red-500" />
-                    <span>{attachmentError}</span>
+                    <span>{resolveErrorText(attachmentError)}</span>
                   </p>
                 )}
 
