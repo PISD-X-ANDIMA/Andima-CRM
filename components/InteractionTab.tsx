@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Search, ChevronDown, ChevronRight, Plus, Download, Video, MessageCircle,
   X, UploadCloud, FileText, Check, Loader2, Calendar,
-  ExternalLink, AlertCircle, Save, Trash2, HelpCircle,
+  Eye, AlertCircle, Save, Trash2, HelpCircle,
   ShieldCheck, Lock as LockIcon, CheckCircle, XCircle
 } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
@@ -614,6 +614,82 @@ export default function InteractionTab({ currentUser }: InteractionTabProps = {}
     url: string;
     title: string;
   } | null>(null);
+  const [previewTextState, setPreviewTextState] = useState<{
+    loading: boolean;
+    content: string;
+    error: string | null;
+  }>({ loading: false, content: '', error: null });
+
+  useEscapeKey(() => setPreviewModal(null), Boolean(previewModal?.isOpen));
+
+  const getPreviewExt = (title: string, url: string): string => {
+    const cleanTitle = (title || '').split('?')[0].split('#')[0];
+    const fromTitle = cleanTitle.includes('.') ? cleanTitle.split('.').pop()?.toLowerCase() || '' : '';
+    if (fromTitle) return fromTitle;
+    const cleanUrl = (url || '').split('?')[0].split('#')[0];
+    return cleanUrl.includes('.') ? cleanUrl.split('.').pop()?.toLowerCase() || '' : '';
+  };
+
+  const getPreviewKind = (
+    title: string,
+    url: string
+  ): 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'unsupported' => {
+    const ext = getPreviewExt(title, url);
+    if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'].includes(ext)) return 'image';
+    if (['mp4', 'webm', 'ogg', 'mov', 'm4v'].includes(ext)) return 'video';
+    if (['mp3', 'wav', 'm4a', 'aac', 'flac'].includes(ext)) return 'audio';
+    if (ext === 'pdf') return 'pdf';
+    if (
+      ['txt', 'log', 'csv', 'json', 'md', 'scss', 'sass', 'css', 'xml', 'yml', 'yaml', 'ts', 'tsx', 'js', 'jsx', 'sql', 'ini'].includes(
+        ext
+      )
+    ) {
+      return 'text';
+    }
+    return 'unsupported';
+  };
+
+  const getInlinePreviewUrl = (url: string, title: string): string => {
+    if (!url) return '';
+    if (url.startsWith('blob:') || url.startsWith('data:')) return url;
+    return `/api/record-conversation/download?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(title || 'attachment')}&inline=1`;
+  };
+
+  useEffect(() => {
+    if (!previewModal?.isOpen) {
+      setPreviewTextState({ loading: false, content: '', error: null });
+      return;
+    }
+    const kind = getPreviewKind(previewModal.title, previewModal.url);
+    if (kind !== 'text') {
+      setPreviewTextState({ loading: false, content: '', error: null });
+      return;
+    }
+
+    const controller = new AbortController();
+    setPreviewTextState({ loading: true, content: '', error: null });
+
+    fetch(getInlinePreviewUrl(previewModal.url, previewModal.title), { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error('Gagal memuat pratinjau file.');
+        const text = await res.text();
+        setPreviewTextState({
+          loading: false,
+          content: text.slice(0, 200000),
+          error: null,
+        });
+      })
+      .catch((err: any) => {
+        if (controller.signal.aborted || err?.name === 'AbortError') return;
+        setPreviewTextState({
+          loading: false,
+          content: '',
+          error: err?.message || 'Pratinjau teks tidak dapat dimuat.',
+        });
+      });
+
+    return () => controller.abort();
+  }, [previewModal?.isOpen, previewModal?.url, previewModal?.title]);
 
   // Lock background scroll while any modal is open.
   useEffect(() => {
@@ -2035,9 +2111,9 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                           type="button"
                           onClick={() => setPreviewModal({ isOpen: true, url: file.url, title: file.name })}
                           className="p-1.5 text-slate-400 hover:text-blue-600 transition-colors cursor-pointer"
-                          title={t('recordConversation.viewLabel', 'View')}
+                          title={t('recordConversation.viewLabel', 'Preview')}
                         >
-                          <ExternalLink size={16} />
+                          <Eye size={16} />
                         </button>
                       </div>
                     </div>
@@ -2853,46 +2929,111 @@ Exported on: ${new Date().toLocaleString('id-ID')}
       )}
 
       {/* 7. PREVIEW MODAL */}
-      {previewModal?.isOpen && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-2xl overflow-hidden max-w-2xl w-full flex flex-col">
-            <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between">
-              <span className="font-bold text-sm text-slate-800">{previewModal.title}</span>
-              <button
-                type="button"
-                onClick={() => setPreviewModal(null)}
-                className="text-slate-400 hover:text-slate-600 p-1"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="p-4 flex items-center justify-center min-h-[300px] bg-slate-50">
-              <iframe
-                src={previewModal.url}
-                className="w-full h-96 rounded-lg border border-slate-200"
-                title={previewModal.title}
-              />
-            </div>
-            <div className="px-4 sm:px-5 py-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
-              <button
-                type="button"
-                onClick={() => handleDownloadAttachment(previewModal.url, previewModal.title)}
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
-              >
-                <Download size={14} />
-                <span>{t('recordConversation.downloadFileBtn', 'Download File')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPreviewModal(null)}
-                className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
-              >
-                {t('common.close', 'Close')}
-              </button>
+      {previewModal?.isOpen && (() => {
+        const previewKind = getPreviewKind(previewModal.title, previewModal.url);
+        const previewExt = getPreviewExt(previewModal.title, previewModal.url).toUpperCase() || 'FILE';
+        const inlineUrl = getInlinePreviewUrl(previewModal.url, previewModal.title);
+        return (
+          <div
+            onClick={(e) => { if (e.target === e.currentTarget) setPreviewModal(null); }}
+            className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in"
+          >
+            <div className="bg-white rounded-2xl shadow-2xl overflow-hidden max-w-2xl w-full flex flex-col">
+              <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between gap-3">
+                <span className="font-bold text-sm text-slate-800 truncate">{previewModal.title}</span>
+                <button
+                  type="button"
+                  onClick={() => setPreviewModal(null)}
+                  className="text-slate-400 hover:text-slate-600 p-1 shrink-0 cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="p-4 flex items-center justify-center min-h-[300px] bg-slate-50">
+                {previewKind === 'image' && (
+                  <img
+                    src={inlineUrl}
+                    alt={previewModal.title}
+                    className="max-h-96 max-w-full rounded-lg border border-slate-200 bg-white object-contain"
+                  />
+                )}
+                {previewKind === 'video' && (
+                  <video
+                    src={inlineUrl}
+                    controls
+                    preload="metadata"
+                    className="w-full max-h-96 rounded-lg border border-slate-200 bg-black"
+                  />
+                )}
+                {previewKind === 'audio' && (
+                  <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 flex flex-col items-center gap-4 text-center shadow-2xs">
+                    <div className="w-12 h-12 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center">
+                      <FileText size={22} />
+                    </div>
+                    <p className="text-xs font-bold text-slate-800 break-all">{previewModal.title}</p>
+                    <audio src={inlineUrl} controls className="w-full" />
+                  </div>
+                )}
+                {previewKind === 'text' && (
+                  previewTextState.loading ? (
+                    <div className="flex items-center gap-2 text-xs text-slate-500">
+                      <Loader2 size={16} className="animate-spin text-blue-600" />
+                      <span>Memuat pratinjau...</span>
+                    </div>
+                  ) : previewTextState.error ? (
+                    <div className="text-center space-y-2 max-w-sm">
+                      <p className="text-xs font-semibold text-red-600">{previewTextState.error}</p>
+                      <p className="text-[11px] text-slate-500">Gunakan tombol Download File di bawah untuk mengunduh berkas.</p>
+                    </div>
+                  ) : (
+                    <pre className="w-full h-96 overflow-auto rounded-lg border border-slate-200 bg-white p-4 text-xs font-mono text-slate-800 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                      {previewTextState.content || '(File kosong)'}
+                    </pre>
+                  )
+                )}
+                {previewKind === 'pdf' && (
+                  <iframe
+                    src={inlineUrl}
+                    className="w-full h-96 rounded-lg border border-slate-200 bg-white"
+                    title={previewModal.title}
+                  />
+                )}
+                {previewKind === 'unsupported' && (
+                  <div className="max-w-sm w-full rounded-xl border border-slate-200 bg-white p-6 text-center space-y-2.5 shadow-2xs">
+                    <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
+                      <FileText size={22} />
+                    </div>
+                    <p className="text-xs font-bold text-slate-800 break-all">{previewModal.title}</p>
+                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-600">
+                      {previewExt}
+                    </span>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      Pratinjau langsung belum didukung browser untuk format berkas ini. Gunakan tombol Download File di bawah jika ingin mengunduh.
+                    </p>
+                  </div>
+                )}
+              </div>
+              <div className="px-4 sm:px-5 py-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
+                <button
+                  type="button"
+                  onClick={() => handleDownloadAttachment(previewModal.url, previewModal.title)}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                >
+                  <Download size={14} />
+                  <span>{t('recordConversation.downloadFileBtn', 'Download File')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewModal(null)}
+                  className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  {t('common.close', 'Close')}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

@@ -9,7 +9,23 @@ function getContentType(filename: string): string {
     case 'pdf':
       return 'application/pdf';
     case 'txt':
+    case 'log':
+    case 'scss':
+    case 'sass':
+    case 'css':
+    case 'md':
+    case 'yml':
+    case 'yaml':
+    case 'xml':
+    case 'ts':
+    case 'tsx':
+    case 'js':
+    case 'jsx':
+    case 'sql':
+    case 'ini':
       return 'text/plain; charset=utf-8';
+    case 'json':
+      return 'application/json; charset=utf-8';
     case 'csv':
       return 'text/csv; charset=utf-8';
     case 'png':
@@ -19,6 +35,25 @@ function getContentType(filename: string): string {
       return 'image/jpeg';
     case 'webp':
       return 'image/webp';
+    case 'gif':
+      return 'image/gif';
+    case 'svg':
+      return 'image/svg+xml';
+    case 'mp4':
+    case 'm4v':
+      return 'video/mp4';
+    case 'webm':
+      return 'video/webm';
+    case 'mov':
+      return 'video/quicktime';
+    case 'mp3':
+      return 'audio/mpeg';
+    case 'wav':
+      return 'audio/wav';
+    case 'ogg':
+      return 'audio/ogg';
+    case 'm4a':
+      return 'audio/mp4';
     case 'doc':
       return 'application/msword';
     case 'docx':
@@ -86,6 +121,8 @@ export async function GET(request: NextRequest) {
     const fileUrl = searchParams.get('url') || '';
     const rawFilename = searchParams.get('filename') || 'attachment.pdf';
     const filename = decodeURIComponent(rawFilename).replace(/[^\w\s.-]/g, '_');
+    const isInline = searchParams.get('inline') === '1';
+    const disposition = isInline ? 'inline' : 'attachment';
     const contentType = getContentType(filename);
 
     if (!fileUrl) {
@@ -104,13 +141,18 @@ export async function GET(request: NextRequest) {
         if (upstreamRes.ok) {
           const arrayBuffer = await upstreamRes.arrayBuffer();
           const buffer = Buffer.from(arrayBuffer);
-          const mime = upstreamRes.headers.get('content-type') || contentType;
+          const upstreamMime = upstreamRes.headers.get('content-type') || '';
+          const mime =
+            contentType !== 'application/octet-stream' &&
+            (!upstreamMime || upstreamMime.includes('application/octet-stream'))
+              ? contentType
+              : upstreamMime || contentType;
 
           return new NextResponse(new Uint8Array(buffer), {
             status: 200,
             headers: {
               'Content-Type': mime,
-              'Content-Disposition': `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+              'Content-Disposition': `${disposition}; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
               'Cache-Control': 'no-cache, no-store, must-revalidate',
             },
           });
@@ -135,7 +177,7 @@ export async function GET(request: NextRequest) {
       status: 200,
       headers: {
         'Content-Type': contentType,
-        'Content-Disposition': `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+        'Content-Disposition': `${disposition}; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
         'Cache-Control': 'no-cache, no-store, must-revalidate',
       },
     });
