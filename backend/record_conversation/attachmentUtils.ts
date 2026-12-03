@@ -64,3 +64,42 @@ export function fileTypeFromName(fileName: string, fallback = 'file'): string {
   }
   return fallback;
 }
+
+function triggerBrowserDownload(href: string, fileName: string) {
+  const anchor = document.createElement('a');
+  anchor.href = href;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+}
+
+/**
+ * Downloads a conversation attachment via blob/data URL or the proxy download endpoint.
+ * Returns `true` when the download succeeds cleanly so callers can display a success toast.
+ */
+export async function downloadRecordAttachment(fileUrl: string, fileName: string): Promise<boolean> {
+  const downloadEndpoint = `/api/record-conversation/download?url=${encodeURIComponent(fileUrl)}&filename=${encodeURIComponent(fileName)}`;
+  try {
+    if (fileUrl.startsWith('blob:') || fileUrl.startsWith('data:')) {
+      triggerBrowserDownload(fileUrl, fileName);
+      return true;
+    }
+
+    const res = await fetch(downloadEndpoint);
+    if (res.ok) {
+      const blob = await res.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+      triggerBrowserDownload(blobUrl, fileName);
+      setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1500);
+      return true;
+    }
+
+    triggerBrowserDownload(downloadEndpoint, fileName);
+    return false;
+  } catch (err) {
+    console.error('Download attachment failed:', err);
+    triggerBrowserDownload(downloadEndpoint, fileName);
+    return false;
+  }
+}

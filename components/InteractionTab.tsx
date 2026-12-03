@@ -10,6 +10,7 @@ import {
 import { useSearchParams } from 'next/navigation';
 import { useEscapeKey } from '@/lib/hooks/useEscapeKey';
 import { FigmaPagination } from '@/components/ui/FigmaPagination';
+import { SuccessToast } from '@/components/ui/SuccessToast';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import { downloadWorksheetPdf } from '@/lib/pdfWorksheetTemplate';
 import {
@@ -19,7 +20,11 @@ import {
   updateApiConversation,
   uploadApiFile,
 } from '../backend/record_conversation/apiClient';
-import { fileNameFromUrl, fileTypeFromName } from '../backend/record_conversation/attachmentUtils';
+import {
+  downloadRecordAttachment,
+  fileNameFromUrl,
+  fileTypeFromName,
+} from '../backend/record_conversation/attachmentUtils';
 import type {
   CompanyItem,
   RecordConversationItem,
@@ -1069,43 +1074,12 @@ Exported on: ${new Date().toLocaleString('id-ID')}
 
   // Direct Attachment Download Handler without opening browser tab
   const handleDownloadAttachment = async (fileUrl: string, fileName: string) => {
-    try {
-      if (fileUrl.startsWith('blob:') || fileUrl.startsWith('data:')) {
-        const a = document.createElement('a');
-        a.href = fileUrl;
-        a.download = fileName;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        return;
-      }
-
-      const downloadEndpoint = `/api/record-conversation/download?url=${encodeURIComponent(fileUrl)}&filename=${encodeURIComponent(fileName)}`;
-      const res = await fetch(downloadEndpoint);
-      if (res.ok) {
-        const blob = await res.blob();
-        const blobUrl = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = blobUrl;
-        a.download = fileName;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1500);
-        return;
-      }
-
-      // Fallback
-      const a = document.createElement('a');
-      a.href = downloadEndpoint;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-    } catch (err) {
-      console.error('Download attachment failed:', err);
-      const downloadEndpoint = `/api/record-conversation/download?url=${encodeURIComponent(fileUrl)}&filename=${encodeURIComponent(fileName)}`;
-      window.location.href = downloadEndpoint;
+    const downloaded = await downloadRecordAttachment(fileUrl, fileName);
+    if (downloaded) {
+      setSuccessToast({
+        title: t('recordConversation.toastAttachmentDownloadedTitle', 'SUCCESS'),
+        subtitle: t('recordConversation.toastAttachmentDownloadedSubtitle', 'Attachment downloaded!'),
+      });
     }
   };
 
@@ -1667,35 +1641,14 @@ Exported on: ${new Date().toLocaleString('id-ID')}
 
   return (
     <div className="w-full pb-10">
-      {/* Save Record / Export PDF Success Notification Toast */}
+      {/* Save Record / Export PDF / Download Attachment Success Notification Toast */}
       {successToast && (
-        <div
-          onClick={() => setSuccessToast(null)}
-          className="fixed top-6 right-6 z-[100] bg-[#f2fef8] text-[#047857] text-xs font-semibold px-4 py-3 rounded-xl shadow-lg flex items-center gap-3 animate-in slide-in-from-top-3 duration-200 cursor-pointer select-none border border-[#a7f3d0]"
-          title={t('recordConversation.clickToClose', 'Click to close')}
-        >
-          <div className="w-6 h-6 rounded-full bg-[#d1fae5] text-[#047857] flex items-center justify-center shrink-0">
-            <Check size={14} className="text-[#047857] stroke-[3]" />
-          </div>
-          <div className="flex flex-col">
-            <span className="font-bold text-[#064e3b] text-xs">
-              {successToast.title}
-            </span>
-            <span className="text-[11px] text-[#047857] font-normal">
-              {successToast.subtitle}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setSuccessToast(null);
-            }}
-            className="ml-2 text-[#047857]/60 hover:text-[#064e3b] p-1 transition-colors"
-          >
-            <X size={14} />
-          </button>
-        </div>
+        <SuccessToast
+          title={successToast.title}
+          subtitle={successToast.subtitle}
+          onClose={() => setSuccessToast(null)}
+          closeTitle={t('recordConversation.clickToClose', 'Click to close')}
+        />
       )}
 
       {/* Error toast — menggantikan alert() browser */}

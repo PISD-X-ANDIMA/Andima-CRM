@@ -21,7 +21,9 @@ import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
 import InteractionTab from "@/components/InteractionTab";
 import { PageHeaderSkeleton, PaginationSkeleton, Skeleton, TableHeaderSkeleton, TablePageSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { FigmaPagination } from "@/components/ui/FigmaPagination";
+import { SuccessToast } from "@/components/ui/SuccessToast";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
+import { downloadRecordAttachment } from "@/backend/record_conversation/attachmentUtils";
 
 type BackupStatus = "Pending" | "In Progress" | "Reviewed";
 
@@ -141,6 +143,23 @@ export default function RecordConversationPage() {
   const [isSendingResponse, setIsSendingResponse] = useState(false);
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
+  const [successToast, setSuccessToast] = useState<{ title: string; subtitle: string } | null>(null);
+
+  useEffect(() => {
+    if (!successToast) return;
+    const timer = setTimeout(() => setSuccessToast(null), 4000);
+    return () => clearTimeout(timer);
+  }, [successToast]);
+
+  const handleDownloadAttachment = async (att: AttachmentItem) => {
+    const downloaded = await downloadRecordAttachment(att.url, att.name);
+    if (downloaded) {
+      setSuccessToast({
+        title: t("recordConversation.toastAttachmentDownloadedTitle", "SUCCESS"),
+        subtitle: t("recordConversation.toastAttachmentDownloadedSubtitle", "Attachment downloaded!"),
+      });
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -383,6 +402,14 @@ export default function RecordConversationPage() {
 
   return (
     <div className="w-full space-y-6 pb-12 text-sm">
+      {successToast && (
+        <SuccessToast
+          title={successToast.title}
+          subtitle={successToast.subtitle}
+          onClose={() => setSuccessToast(null)}
+          closeTitle={t("recordConversation.clickToClose", "Click to close")}
+        />
+      )}
       {isLoading ? (
         <>
           <PageHeaderSkeleton titleWidth="w-72" subtitleWidth="w-96 max-w-full" />
@@ -642,14 +669,14 @@ export default function RecordConversationPage() {
                           <Paperclip className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                           <span className="truncate font-medium text-slate-700">{att.name}</span>
                         </div>
-                        <a
-                          href={`/api/record-conversation/download?url=${encodeURIComponent(att.url)}&filename=${encodeURIComponent(att.name)}`}
-                          download={att.name}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-600 transition-colors hover:bg-blue-50"
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadAttachment(att)}
+                          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-600 transition-colors hover:bg-blue-50"
                         >
                           <Download className="h-3 w-3" />
-                          Download
-                        </a>
+                          {t("common.download", "Download")}
+                        </button>
                       </div>
                     ))}
                   </div>

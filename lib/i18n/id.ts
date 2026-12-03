@@ -343,6 +343,8 @@ export const id: TranslationType = {
     toastSavedSubtitle: "Data percakapan berhasil diperbarui ke database",
     toastPdfExportedTitle: "Ringkasan PDF Berhasil Diunduh",
     toastPdfExportedSubtitle: "{fileName} berhasil diekspor",
+    toastAttachmentDownloadedTitle: "BERHASIL",
+    toastAttachmentDownloadedSubtitle: "Lampiran berhasil diunduh!",
     clickToClose: "Klik untuk menutup",
     detailTitle: "Detail Percakapan",
     companyLabel: "PERUSAHAAN",

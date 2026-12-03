@@ -341,6 +341,8 @@ export const en = {
     toastSavedSubtitle: "Conversation data has been updated in the database",
     toastPdfExportedTitle: "Summary PDF Downloaded",
     toastPdfExportedSubtitle: "{fileName} has been exported",
+    toastAttachmentDownloadedTitle: "SUCCESS",
+    toastAttachmentDownloadedSubtitle: "Attachment downloaded!",
     clickToClose: "Click to close",
     detailTitle: "Detail Conversation",
     companyLabel: "COMPANY",
