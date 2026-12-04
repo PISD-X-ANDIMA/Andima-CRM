@@ -1,26 +1,286 @@
 @import "tailwindcss";
+@import url('https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,600&display=swap');
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f8fafc;
+  --foreground: #0f172a;
+  --primary: #7c5cfc;
+  --primary-hover: #6842f8;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-poppins), 'Poppins', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-heading: var(--font-poppins), 'Poppins', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  html {
+    font-size: 16px;
+  }
+
+  @media (min-width: 1680px) {
+    html {
+      font-size: 17px;
+    }
+  }
+
+  @media (min-width: 1920px) {
+    html {
+      font-size: 18px;
+    }
+  }
+
+  @media (min-width: 2300px) {
+    html {
+      font-size: 19.5px;
+    }
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-poppins), 'Poppins', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* Lock page scroll while any full-screen modal overlay is mounted. */
+html:has(.fixed.inset-0:not(.hidden)),
+body:has(.fixed.inset-0:not(.hidden)) {
+  overflow: hidden;
+}
+
+/* Notch/home-indicator iPhone: jangan taruh konten di area terpotong. */
+@supports (padding: env(safe-area-inset-bottom)) {
+  body {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* iOS Safari auto-zoom saat input difokus kalau font < 16px. */
+@supports (-webkit-touch-callout: none) {
+  input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Custom Utilities for micro-interactions */
+.glass-panel {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(226, 232, 240, 0.8);
+}
+
+.copy-badge {
+  font-family: monospace;
+}
+
+.form-card {
+  border: 1px solid #eaf0f6;
+  border-radius: 12px;
+  background: #fff;
+  padding: 16px;
+}
+
+.form-card h2 {
+  margin-bottom: 14px;
+  border-bottom: 1px solid #edf1f5;
+  padding-bottom: 10px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.form-card label, .form-card > div > label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #516178;
+}
+
+.form-card input {
+  width: 100%;
+  border: 1px solid #dce5ee;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 11px;
+  color: #1e293b;
+  background: #fff;
+}
+
+.primary, .secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 7px;
+  padding: 10px 16px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.primary { background: #2864e8; color: white; box-shadow: 0 3px 6px rgb(37 99 235 / .22); }
+.primary:hover { background: #1e55cc; }
+.secondary { border: 1px solid #d3deea; background: #fff; color: #48566a; }
+.pager { display: grid; height: 21px; width: 21px; place-items: center; border: 1px solid #dce5ee; border-radius: 5px; color: #526074; }
+.pager.active { border-color: #2864e8; background: #2864e8; color: white; }
+
+/* ==========================================================================
+   PRINT STYLES FOR SINGLE-PAGE PDF EXPORT & PRINTING (A4 STRICT 1 PAGE)
+   ========================================================================== */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 6mm 8mm 6mm 8mm;
+  }
+
+  /* Disable all blur filters, backdrops, and shadows globally during print */
+  *, ::before, ::after {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    filter: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  html, body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Hide ALL background page elements (including tables, sidebars, navbars) */
+  body * {
+    visibility: hidden !important;
+  }
+
+  /* Hide floating toasts, notifications, backdrop overlays, and non-print elements */
+  div[class*="toast"],
+  div[class*="slide-in-from-bottom"],
+  .toast-notification,
+  .no-print,
+  .printable-footer,
+  .printable-footer * {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+  }
+
+  /* Make modal container backdrop completely transparent without dark overlay.
+     Fixed ancestors only paginate one page in Chrome, so make them absolute. */
+  div[class*="fixed"],
+  div[class*="backdrop"] {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    background: transparent !important;
+    background-color: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  /* Display ONLY the active printable worksheet modal */
+  .printable-modal-card,
+  .printable-modal-card * {
+    visibility: visible !important;
+  }
+
+  .printable-modal-card {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    height: auto !important;
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    box-shadow: none !important;
+    border-radius: 8px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .printable-header {
+    padding: 8px 12px !important;
+    background-color: #0b1329 !important;
+    color: #ffffff !important;
+  }
+
+  .printable-header h2 {
+    font-size: 13px !important;
+  }
+
+  .printable-body {
+    padding: 8px 12px !important;
+    gap: 5px !important;
+    overflow: visible !important;
+    max-height: none !important;
+    background: #ffffff !important;
+  }
+
+  .printable-body > * + * {
+    margin-top: 5px !important;
+  }
+
+  .printable-body div[class*="p-"] {
+    padding: 5px 8px !important;
+  }
+
+  .printable-photo-box {
+    height: 48px !important;
+  }
+
+  .printable-body img {
+    max-height: 48px !important;
+  }
+
+  /* Keep each section whole, but allow the document to flow across pages.
+     Never apply break-inside: avoid to every element - tall content gets clipped. */
+  .printable-body > * {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  .printable-body {
+    page-break-inside: auto !important;
+    break-inside: auto !important;
+  }
+}
+
+
+/* Shared action-button sizing so primary/secondary buttons keep the same
+   height, radius and typography at every breakpoint. */
+@layer components {
+  .crm-btn {
+    @apply inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl px-5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .crm-btn-primary {
+    @apply bg-blue-600 text-white shadow-xs hover:bg-blue-700;
+  }
+
+  .crm-btn-secondary {
+    @apply border border-slate-300 bg-white text-slate-700 shadow-xs hover:bg-slate-50;
+  }
 }
