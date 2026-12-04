@@ -154,6 +154,24 @@ export async function GET(request: NextRequest) {
 
   const includeAll = new URL(request.url).searchParams.get('status') === 'all';
 
+  // Ensure any need_assist=true conversation missing an alert row gets a Pending alert row.
+  if (!includeAll) {
+    const missingAlertConvs = await prisma.a2_record_conversations.findMany({
+      where: { need_assist: true, alert: null },
+      select: { id: true, created_at: true },
+    });
+    if (missingAlertConvs.length > 0) {
+      await prisma.a2_conversation_alerts.createMany({
+        data: missingAlertConvs.map((c) => ({
+          conversation_id: c.id,
+          status: 'Pending',
+          alerted_at: c.created_at || new Date(),
+        })),
+        skipDuplicates: true,
+      });
+    }
+  }
+
   const alerts = await prisma.a2_conversation_alerts.findMany({
     where: includeAll ? undefined : { status: { in: ['Pending', 'In Progress'] } },
     orderBy: { alerted_at: 'desc' },
@@ -317,6 +335,32 @@ export async function PATCH(request: NextRequest) {
       },
     });
   } catch (error: any) {
+    if (error?.code === 'P2025' && body.conversationId) {
+      const conv = await prisma.a2_record_conversations.findUnique({
+        where: { id: body.conversationId },
+        select: { id: true, need_assist: true },
+      });
+      if (conv?.need_assist) {
+        const upserted = await prisma.a2_conversation_alerts.upsert({
+          where: { conversation_id: conv.id },
+          create: {
+            conversation_id: conv.id,
+            alerted_at: new Date(),
+            ...updateFields,
+          },
+          update: updateFields,
+          select: { id: true, conversation_id: true, status: true, manager_id: true, manager_notes: true, responded_at: true },
+        });
+        return NextResponse.json({
+          success: true,
+          data: {
+            ...upserted,
+            manager_name: managerInfo.name,
+            manager_role: managerInfo.role,
+          },
+        });
+      }
+    }
     if (error?.code === 'P2025') {
       return NextResponse.json({ success: false, error: 'Alert not found' }, { status: 404 });
     }
