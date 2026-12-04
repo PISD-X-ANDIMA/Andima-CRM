@@ -202,6 +202,17 @@ export default function RecordConversationPage() {
     } catch {
       // Ignore URL parse errors
     }
+
+    const onOpenConv = (event: Event) => {
+      const convId = (event as CustomEvent<{ conversationId?: string }>).detail?.conversationId;
+      if (!convId) return;
+      const found = conversations.find(
+        (c) => c.rawId === convId || c.id.toLowerCase() === convId.toLowerCase()
+      );
+      if (found) setSelectedRecord(found);
+    };
+    window.addEventListener("open-record-conversation", onOpenConv);
+    return () => window.removeEventListener("open-record-conversation", onOpenConv);
   }, [conversations]);
 
   useEffect(() => {

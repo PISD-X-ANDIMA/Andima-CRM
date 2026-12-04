@@ -182,6 +182,12 @@ export function ManagerBackupBell() {
         keepalive: true,
       }).catch(() => {});
     }
+
+    window.dispatchEvent(
+      new CustomEvent("open-record-conversation", {
+        detail: { conversationId: item.conversation_id },
+      })
+    );
   };
 
   if (!viewerRole) return null;

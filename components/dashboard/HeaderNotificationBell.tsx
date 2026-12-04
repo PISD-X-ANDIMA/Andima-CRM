@@ -304,6 +304,13 @@ export function HeaderNotificationBell({
         prev.map((row) => (row.id === item.id ? { ...row, isRead: true } : row))
       );
     }
+    if (item.conversationId) {
+      window.dispatchEvent(
+        new CustomEvent("open-record-conversation", {
+          detail: { conversationId: item.conversationId },
+        })
+      );
+    }
     setIsOpen(false);
   };
 
