@@ -140,14 +140,8 @@ export default function MeetingSchedulePage() {
   const router = useRouter();
   const { t, language } = useLanguage();
   const { selectedExecutive } = useManagerFilter();
-  const [isManager, setIsManager] = useState(() => {
-    try {
-      const user = JSON.parse(localStorage.getItem("andima_user") || "{}");
-      return Boolean(user.role?.toLowerCase()?.includes("manager"));
-    } catch {
-      return false;
-    }
-  });
+  const [isManager, setIsManager] = useState(false);
+  const [roleLoaded, setRoleLoaded] = useState(false);
 
   // Active anchor date for calendar navigation
   const [anchorDate, setAnchorDate] = useState(() => dateForInput(jakartaDateKey()));
@@ -203,7 +197,6 @@ export default function MeetingSchedulePage() {
     }
   }, [showDatePicker]);
 
-  // Check role
   useEffect(() => {
     let active = true;
     fetch("/api/v1/navigation/sidebar", { cache: "no-store" })
@@ -213,7 +206,10 @@ export default function MeetingSchedulePage() {
           setIsManager((prev) => (prev !== json.data.isManager ? json.data.isManager : prev));
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (active) setRoleLoaded(true);
+      });
     return () => {
       active = false;
     };
@@ -262,8 +258,9 @@ export default function MeetingSchedulePage() {
   }, [isManager, selectedExecutive]);
 
   useEffect(() => {
+    if (!roleLoaded) return;
     void load();
-  }, [load, slotRefresh]);
+  }, [load, slotRefresh, roleLoaded]);
 
   // Determine which days to display based on viewMode
   const displayedDays = useMemo(() => {
