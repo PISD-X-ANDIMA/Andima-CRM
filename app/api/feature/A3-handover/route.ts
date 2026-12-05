@@ -43,8 +43,8 @@ export async function GET(request: NextRequest) {
         ? {
             actual_pieces: data.total_koli,
             actual_gross_weight: data.actual_weight_kg,
-            latitude: data.latitude,
-            longitude: data.longitude,
+            latitude: data.latitude != null ? Number(data.latitude) : null,
+            longitude: data.longitude != null ? Number(data.longitude) : null,
             created_at: data.handover_time,
           }
         : null,

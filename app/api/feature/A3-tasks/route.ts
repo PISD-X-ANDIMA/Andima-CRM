@@ -381,6 +381,31 @@ export async function GET(request: NextRequest) {
       }));
       const mappedTask = mapTask(task, job, agentName, handover, docs, agentId, hasSalesReply);
 
+      let resolvedLatitude =
+        handover?.latitude != null ? Number(handover.latitude) : null;
+      let resolvedLongitude =
+        handover?.longitude != null ? Number(handover.longitude) : null;
+      if (
+        (resolvedLatitude == null || !Number.isFinite(resolvedLatitude)) ||
+        (resolvedLongitude == null || !Number.isFinite(resolvedLongitude))
+      ) {
+        for (const noteRow of taskNotes || []) {
+          const text = typeof noteRow?.notes === "string" ? noteRow.notes : "";
+          const match = text.match(
+            /(?:GPS(?:\s+Penerimaan)?\s*[:=]\s*|Handover location:[^()]*\()\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/i,
+          );
+          if (match) {
+            const latNum = Number(match[1]);
+            const lonNum = Number(match[2]);
+            if (Number.isFinite(latNum) && Number.isFinite(lonNum)) {
+              resolvedLatitude = latNum;
+              resolvedLongitude = lonNum;
+              break;
+            }
+          }
+        }
+      }
+
       return NextResponse.json({
         success: true,
         data: {
@@ -390,8 +415,8 @@ export async function GET(request: NextRequest) {
                 actual_pieces: handover.total_koli,
                 actual_gross_weight: handover.actual_weight_kg,
                 location: handoverLocation,
-                latitude: handover.latitude,
-                longitude: handover.longitude,
+                latitude: resolvedLatitude,
+                longitude: resolvedLongitude,
                 created_at: handover.handover_time,
               }
             : null,
@@ -501,6 +526,101 @@ export async function GET(request: NextRequest) {
         a2_reply_author: reply?.author || null,
       };
     });
+
+    // Jika semua tugas "See more..." sudah selesai/diisi (tidak ada lagi Available atau In Progress milik agent),
+    // otomatis buatkan 1 tugas baru agar selalu tersedia tugas baru di My Tasks.
+    const hasFillableTask = items.some(
+      (item) =>
+        item.status === "Available" ||
+        (item.status === "In Progress" && (item.is_mine || !item.field_agent_id)),
+    );
+
+    if (!hasFillableTask && agentId) {
+      try {
+        let targetCustomerId: string | null =
+          jobRows.find((j) => j.customer_id)?.customer_id || null;
+        if (!targetCustomerId && mappingReady && supervisorId) {
+          const supCust = await prisma.a1_customers.findFirst({
+            where: { created_by: supervisorId, deleted_at: null },
+            select: { id: true },
+          });
+          targetCustomerId = supCust?.id || null;
+        }
+        if (!targetCustomerId) {
+          const anyCust = await prisma.a1_customers.findFirst({
+            where: { deleted_at: null },
+            select: { id: true },
+          });
+          targetCustomerId = anyCust?.id || null;
+        }
+
+        if (targetCustomerId) {
+          const sampleJob = jobRows.find((j) => j.origin && j.destination);
+          const defaultOrigin = sampleJob?.origin || "Soekarno-Hatta (CGK), Tangerang";
+          const defaultDestination = sampleJob?.destination || "Singapore (SIN)";
+
+          let autoJobNumber = await nextJobNumber(db);
+          let createdJob: any = null;
+          for (let attempt = 0; attempt < 3 && !createdJob; attempt += 1) {
+            const { data: insertedJob, error: insertJobErr } = await db
+              .from("corp_jobs")
+              .insert({
+                job_number: autoJobNumber,
+                customer_id: targetCustomerId,
+                origin: defaultOrigin,
+                destination: defaultDestination,
+                job_type: "Export",
+              })
+              .select("id, job_number, customer_id, origin, destination, created_at")
+              .single();
+            if (insertedJob) {
+              createdJob = insertedJob;
+              break;
+            }
+            if (!/duplicate|unique/i.test(insertJobErr?.message || "")) {
+              break;
+            }
+            autoJobNumber = await nextJobNumber(db);
+          }
+
+          if (createdJob) {
+            const createdTask = await prisma.a3_tasks.create({
+              data: {
+                job_id: createdJob.id,
+                field_agent_id: agentId,
+                status: "In Progress",
+                completed_at: null,
+                issue_description: null,
+              },
+            });
+            const [newBundle] = await loadJobTaskBundles(
+              db,
+              [createdJob],
+              [createdTask as TaskRow],
+            );
+            if (newBundle) {
+              const newItem = mapTask(
+                newBundle.task,
+                newBundle.job,
+                newBundle.agentName,
+                newBundle.handover,
+                newBundle.docs,
+                agentId,
+                false,
+              );
+              items.unshift({
+                ...newItem,
+                a2_reply_note: null,
+                a2_reply_at: null,
+                a2_reply_author: null,
+              });
+            }
+          }
+        }
+      } catch (autoErr) {
+        console.warn("Auto-generate next field task skipped:", autoErr);
+      }
+    }
 
     return NextResponse.json({ success: true, data: items });
   } catch (error) {
@@ -617,6 +737,14 @@ export async function PATCH(request: NextRequest) {
       typeof body.issueDescription === "string" && body.issueDescription.trim()
         ? body.issueDescription.trim()
         : null;
+    const originUpdate =
+      typeof body.origin === "string" && body.origin.trim()
+        ? body.origin.trim()
+        : null;
+    const destinationUpdate =
+      typeof body.destination === "string" && body.destination.trim()
+        ? body.destination.trim()
+        : null;
 
     const task = await findTaskByJobNumber(db, jobNumber);
 
@@ -629,6 +757,16 @@ export async function PATCH(request: NextRequest) {
         .maybeSingle();
       if (!corpJob) throw new A3HttpError(404, "Job not found.");
       await assertJobBelongsToSupervisor(db, agentId, corpJob);
+
+      if (originUpdate || destinationUpdate) {
+        await db
+          .from("corp_jobs")
+          .update({
+            ...(originUpdate ? { origin: originUpdate } : {}),
+            ...(destinationUpdate ? { destination: destinationUpdate } : {}),
+          })
+          .eq("id", corpJob.id);
+      }
 
       const created = await prisma.a3_tasks.create({
         data: {
@@ -655,6 +793,16 @@ export async function PATCH(request: NextRequest) {
         .eq("id", task.job_id)
         .maybeSingle();
       await assertJobBelongsToSupervisor(db, agentId, taskJob);
+    }
+
+    if (originUpdate || destinationUpdate) {
+      await db
+        .from("corp_jobs")
+        .update({
+          ...(originUpdate ? { origin: originUpdate } : {}),
+          ...(destinationUpdate ? { destination: destinationUpdate } : {}),
+        })
+        .eq("id", task.job_id);
     }
 
     const data = await prisma.a3_tasks.update({
