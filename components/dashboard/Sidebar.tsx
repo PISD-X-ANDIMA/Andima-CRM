@@ -64,24 +64,8 @@ export function Sidebar({ onHide }: { onHide?: () => void } = {}) {
     }
   };
 
-  // Instant role detection from localStorage or pathname
   const initialRole = (() => {
-    if (typeof window !== "undefined") {
-      try {
-        const stored = localStorage.getItem("andima_user");
-        if (stored) {
-          const user = JSON.parse(stored);
-          const role = String(user.role || "").toLowerCase();
-          if (role.includes("field") || role.includes("agent")) return "field_agent";
-          if (role.includes("manager")) return "manager";
-        }
-      } catch (error) {
-        console.error(error);
-      }
-    }
     if (pathname.includes("manager-customer-success")) return "manager";
-    // Segment match only: /dashboard/field-agent-management and /dashboard/task-of-field-agent
-    // are Sales Executive routes, not the Field Agent dashboard.
     if (pathname === "/dashboard/field-agent" || pathname.startsWith("/dashboard/field-agent/")) return "field_agent";
     return "sales_executive";
   })();

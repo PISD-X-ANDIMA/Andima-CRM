@@ -77,14 +77,20 @@ export async function getSalesExecutiveMetrics(executiveId?: string): Promise<Sa
     // Non-blocking background cancellation to eliminate roundtrip latency from API response
     cancelExpiredOneTimeMeetings().catch(() => {});
 
-    // Manager view passes executiveId; otherwise a non-manager only sees their own companies.
-    const scope = executiveId ? null : await getCompanyScope();
-    const restrictedIds = scope && !scope.isManager
+    const scope = await getCompanyScope();
+    if (!scope) return EMPTY_METRICS;
+
+    const effectiveExecutiveId =
+      scope.isManager && executiveId && executiveId.toLowerCase() !== "all"
+        ? executiveId.trim()
+        : undefined;
+
+    const restrictedIds = !scope.isManager
       ? (scope.companyIds.length ? scope.companyIds : ["00000000-0000-0000-0000-000000000000"])
       : null;
 
-    const ownerWhere = executiveId
-      ? buildPrismaCustomerOwnerWhere([executiveId], executiveId)
+    const ownerWhere = effectiveExecutiveId
+      ? buildPrismaCustomerOwnerWhere([effectiveExecutiveId], effectiveExecutiveId)
       : null;
 
     const customerWhere = {
@@ -92,9 +98,8 @@ export async function getSalesExecutiveMetrics(executiveId?: string): Promise<Sa
       ...(restrictedIds ? { id: { in: restrictedIds } } : ownerWhere ?? {}),
     };
 
-    // For meeting filter: scope to the manager's selected executive or the caller's own companies
     let userCompanyIds: string[] = restrictedIds || [];
-    if (!restrictedIds && executiveId && ownerWhere) {
+    if (!restrictedIds && effectiveExecutiveId && ownerWhere) {
       const userCompanies = await prisma.a1_customers.findMany({
         where: { deleted_at: null, ...ownerWhere },
         select: { id: true },
@@ -108,7 +113,7 @@ export async function getSalesExecutiveMetrics(executiveId?: string): Promise<Sa
       status: "scheduled",
       ...(restrictedIds
         ? { customer_id: { in: restrictedIds } }
-        : executiveId
+        : effectiveExecutiveId
           ? { customer_id: { in: userCompanyIds.length > 0 ? userCompanyIds : ["00000000-0000-0000-0000-000000000000"] } }
           : {}),
     };

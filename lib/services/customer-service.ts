@@ -21,6 +21,21 @@ import {
   ScheduleType,
 } from "@/types/customer";
 
+function getJakartaNow(): Date {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).formatToParts(new Date());
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value || "0");
+  return new Date(get("year"), get("month") - 1, get("day"), get("hour") % 24, get("minute"), get("second"));
+}
+
 export function formatMeetingSchedule(
   meetingDay: MeetingDay,
   scheduleType: ScheduleType,
@@ -109,17 +124,17 @@ export async function getCustomers(options: GetCustomersOptions = {}): Promise<{
       return { customers: [], total: 0, page, perPage: validPerPage, totalPages: 1 };
     }
 
-    if (!scope.isManager && !forceAll && scope.companyIds.length === 0) {
+    if (!scope.isManager && scope.companyIds.length === 0) {
       return { customers: [], total: 0, page, perPage: validPerPage, totalPages: 1 };
     }
 
     const andConditions: any[] = [{ deleted_at: null }];
 
-    if (!scope.isManager && !forceAll) {
+    if (!scope.isManager) {
       andConditions.push({ id: { in: scope.companyIds } });
     }
 
-    if (options.executiveId && options.executiveId.toLowerCase() !== "all") {
+    if (scope.isManager && options.executiveId && options.executiveId.toLowerCase() !== "all") {
       const execFilter = options.executiveId.trim();
       andConditions.push({ created_by_name: { contains: execFilter, mode: "insensitive" } });
     }
@@ -267,7 +282,7 @@ export async function getCustomers(options: GetCustomersOptions = {}): Promise<{
       meetingSchedule: (() => {
         const meetings = meetingsByCompany.get(item.id) || [];
         if (!meetings.length) return null;
-        const now = new Date();
+        const now = getJakartaNow();
         const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         const nextMeeting = meetings
           .filter((meeting) => meeting.status !== "cancelled")
@@ -508,6 +523,9 @@ export async function createCustomer(
     if (!userScope) {
       return { success: false, error: "No login session found. Please sign in again." };
     }
+    if (userScope.isManager) {
+      return { success: false, error: "FORBIDDEN: Manager Customer Success has read-only access." };
+    }
 
     const createdByName = userScope.name || userScope.user.email || userScope.user.id;
     if (!createdByName) {
@@ -626,6 +644,9 @@ export async function updateCustomer(
     if (!userScope) {
       return { success: false, error: "No login session found. Please sign in again." };
     }
+    if (userScope.isManager) {
+      return { success: false, error: "FORBIDDEN: Manager Customer Success has read-only access." };
+    }
     const updatePayload: Record<string, unknown> = {
       updated_at: new Date(),
     };
@@ -659,13 +680,17 @@ export async function updateCustomer(
       : null;
 
     try {
-      await prisma.a1_customers.updateMany({
+      const updated = await prisma.a1_customers.updateMany({
         where: {
           id: customerId,
+          deleted_at: null,
           ...(ownerWhere ?? {}),
         },
         data: updatePayload,
       });
+      if (updated.count === 0) {
+        return { success: false, error: "NOT_FOUND: Customer not found or unauthorized." };
+      }
     } catch (error) {
       return {
         success: false,
@@ -695,6 +720,9 @@ export async function deleteCustomer(
   try {
     const userScope = await getCurrentUserScope(supabase);
     if (!userScope) return { success: false, error: "No login session found. Please sign in again." };
+    if (userScope.isManager) {
+      return { success: false, error: "FORBIDDEN: Manager Customer Success has read-only access." };
+    }
 
     if (!userScope.isManager) {
       const existing = await prisma.a1_customers.findUnique({

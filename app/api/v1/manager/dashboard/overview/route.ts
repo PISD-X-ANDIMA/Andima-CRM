@@ -20,11 +20,12 @@ export async function GET(_request: NextRequest) {
       return createErrorResponse("AUTH_403", "Access denied. Only Manager of Customer Success can access this resource.", undefined, 403);
     }
 
-    // 1. Calculate current week range (Monday to Sunday)
-    const now = new Date();
+    const jakartaToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+    const [y, m, d] = jakartaToday.split("-").map(Number);
+    const now = new Date(Date.UTC(y, m - 1, d));
     const day = now.getUTCDay();
     const diffToMonday = day === 0 ? -6 : 1 - day;
-    const monday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + diffToMonday));
+    const monday = new Date(Date.UTC(y, m - 1, d + diffToMonday));
     const sunday = new Date(Date.UTC(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate() + 6));
     const startDate = monday.toISOString().slice(0, 10);
     const endDate = sunday.toISOString().slice(0, 10);
@@ -56,11 +57,24 @@ export async function GET(_request: NextRequest) {
       prisma.a1_meetings.findMany({
         where: {
           deleted_at: null,
+          is_active: true,
           status: { not: "cancelled" },
-          meeting_date: {
-            gte: new Date(`${startDate}T00:00:00.000Z`),
-            lte: new Date(`${endDate}T00:00:00.000Z`),
-          },
+          OR: [
+            {
+              schedule_type: "one_day",
+              meeting_date: {
+                gte: new Date(`${startDate}T00:00:00.000Z`),
+                lte: new Date(`${endDate}T00:00:00.000Z`),
+              },
+            },
+            {
+              schedule_type: "weekly",
+              OR: [
+                { effective_start_date: null },
+                { effective_start_date: { lte: new Date(`${endDate}T00:00:00.000Z`) } },
+              ],
+            },
+          ],
         },
         select: {
           id: true,
@@ -133,21 +147,21 @@ export async function GET(_request: NextRequest) {
     const compOwnerMap = new Map(companies.map((c) => [c.id, c.created_by_name || c.created_by]));
     const regNameMap = new Map(registers.map((r) => [r.id, r.full_name]));
 
-    // 6. Build Sales Executive table stats
     const salesExecStats = execArray.map((execName) => {
+      const target = execName.trim().toLowerCase();
       const execCustomers = companies.filter((c) => {
-        const creator = String(c.created_by_name || c.created_by || "").toLowerCase();
-        return creator === execName.toLowerCase() || creator.includes(execName.toLowerCase());
+        const creator = String(c.created_by_name || c.created_by || "").trim().toLowerCase();
+        return creator === target;
       }).length;
 
       const execMeetings = meetings.filter((m) => {
-        const rep = String(m.creator?.full_name || "").toLowerCase();
-        return rep === execName.toLowerCase() || rep.includes(execName.toLowerCase());
+        const rep = String(m.creator?.full_name || compOwnerMap.get(m.customer_id) || "").trim().toLowerCase();
+        return rep === target;
       }).length;
 
       const execIssues = needBackupConversations.filter((c: any) => {
-        const rep = String(compOwnerMap.get(c.customer_id) || regNameMap.get(c.sales_pic_id) || regNameMap.get(c.created_by) || c.created_by || c.sales_executive || "").toLowerCase();
-        return rep === execName.toLowerCase() || rep.includes(execName.toLowerCase());
+        const rep = String(compOwnerMap.get(c.customer_id) || regNameMap.get(c.sales_pic_id) || regNameMap.get(c.created_by) || c.created_by || c.sales_executive || "").trim().toLowerCase();
+        return rep === target;
       }).length;
 
       return {

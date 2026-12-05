@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { createErrorResponse, createSuccessResponse } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
+import { getCompanyScope } from "@/lib/services/access-scope";
 import { toDateString, toIsoString, toTimeString, toTimeStringOrNull } from "@/lib/prisma-helpers";
 import {
   updateMeeting,
@@ -17,6 +18,11 @@ export const dynamic = "force-dynamic";
 
 export async function GET(_req: NextRequest, { params }: RouteContext) {
   try {
+    const scope = await getCompanyScope();
+    if (!scope) {
+      return createErrorResponse("AUTH_001", "Please sign in to continue.", undefined, 401);
+    }
+
     const { meetingId } = await params;
 
     const meeting = await prisma.a1_meetings.findFirst({
@@ -33,6 +39,9 @@ export async function GET(_req: NextRequest, { params }: RouteContext) {
 
     if (!meeting) {
       return createErrorResponse("NOT_FOUND_001", "Meeting not found", undefined, 404);
+    }
+    if (!scope.isManager && !scope.companyIds.includes(meeting.customer_id)) {
+      return createErrorResponse("AUTH_403", "Access denied.", undefined, 403);
     }
 
     return createSuccessResponse({
@@ -67,6 +76,14 @@ export async function GET(_req: NextRequest, { params }: RouteContext) {
 
 export async function PATCH(request: NextRequest, { params }: RouteContext) {
   try {
+    const scope = await getCompanyScope();
+    if (!scope) {
+      return createErrorResponse("AUTH_001", "Please sign in to continue.", undefined, 401);
+    }
+    if (scope.isManager) {
+      return createErrorResponse("AUTH_403", "Manager Customer Success has read-only access.", undefined, 403);
+    }
+
     const { meetingId } = await params;
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object") {
@@ -92,6 +109,9 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     });
 
     if (!rawExisting) return createErrorResponse("NOT_FOUND_001", "Meeting not found", undefined, 404);
+    if (!scope.companyIds.includes(rawExisting.customer_id)) {
+      return createErrorResponse("AUTH_403", "You can only edit meetings for your own customers.", undefined, 403);
+    }
     const existing = {
       ...rawExisting,
       meeting_date: toDateString(rawExisting.meeting_date),
@@ -160,6 +180,14 @@ export async function PUT(request: NextRequest, context: RouteContext) {
 
 export async function DELETE(_req: NextRequest, { params }: RouteContext) {
   try {
+    const scope = await getCompanyScope();
+    if (!scope) {
+      return createErrorResponse("AUTH_001", "Please sign in to continue.", undefined, 401);
+    }
+    if (scope.isManager) {
+      return createErrorResponse("AUTH_403", "Manager Customer Success has read-only access.", undefined, 403);
+    }
+
     const { meetingId } = await params;
 
     const existing = await prisma.a1_meetings.findUnique({
@@ -168,6 +196,9 @@ export async function DELETE(_req: NextRequest, { params }: RouteContext) {
     });
 
     if (!existing) return createErrorResponse("NOT_FOUND_001", "Meeting not found", undefined, 404);
+    if (!scope.companyIds.includes(existing.customer_id)) {
+      return createErrorResponse("AUTH_403", "You can only delete meetings for your own customers.", undefined, 403);
+    }
     if (existing.status === "completed") {
       return createErrorResponse("MEETING_LOCKED_001", "Completed meetings cannot be deleted.", undefined, 409);
     }

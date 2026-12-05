@@ -51,6 +51,12 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       if (result.error?.includes("No login session")) {
         return createErrorResponse("AUTH_001", "Your profile session has expired. Please sign in again.", undefined, 401);
       }
+      if (result.error?.startsWith("FORBIDDEN")) {
+        return createErrorResponse("AUTH_403", "Manager Customer Success has read-only access.", undefined, 403);
+      }
+      if (result.error?.startsWith("NOT_FOUND")) {
+        return createErrorResponse("NOT_FOUND_001", "Customer not found or unauthorized.", undefined, 404);
+      }
       if (result.error?.includes("DUPLICATE_COMPANY")) {
         return createErrorResponse("CUSTOMER_003", "This company is already registered", undefined, 409);
       }
@@ -72,6 +78,12 @@ export async function DELETE(_req: NextRequest, { params }: RouteContext) {
     const { customerId } = await params;
     const result = await deleteCustomer(customerId);
     if (!result.success) {
+      if (result.error?.includes("No login session")) {
+        return createErrorResponse("AUTH_001", "Your profile session has expired. Please sign in again.", undefined, 401);
+      }
+      if (result.error?.startsWith("FORBIDDEN")) {
+        return createErrorResponse("AUTH_403", "Manager Customer Success has read-only access.", undefined, 403);
+      }
       return createErrorResponse("DELETE_001", result.error || "Failed to delete the customer", undefined, 500);
     }
     return createSuccessResponse({ customerId });
