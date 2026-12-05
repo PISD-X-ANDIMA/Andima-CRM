@@ -53,22 +53,34 @@ export function DashboardHeader({
     return () => { active = false; };
   }, []);
 
-  // Determine if the current active role is manager
+  // Determine if the current active role is manager or field agent
   const isActuallyManager = Boolean(
     isManager ||
     pathname.includes("manager-customer-success") ||
     storedRole === "manager_customer_success" ||
     storedRole === "manager"
   );
+  const isFieldAgent = Boolean(
+    !isActuallyManager &&
+    (pathname.includes("/dashboard/field-agent") ||
+      storedRole === "field_agent" ||
+      userRole === "field_agent")
+  );
 
   // Role title for breadcrumbs (strictly "Manager of Customer Success" without typo)
   const crmLabel = t("nav.crm", "CRM");
   const roleTitle = isActuallyManager
     ? t("nav.managerCustomerSuccess", "Manager of Customer Success")
-    : t("nav.salesExecutive", "Sales Executive");
-  const roleSubtitle = isActuallyManager ? "Manager" : "Sales";
-  const displayName = username || (isActuallyManager ? "Kentson Thiodarent" : "Zefanya Christian Sutjahja");
-  const initial = displayName.charAt(0).toUpperCase() || (isActuallyManager ? "K" : "Z");
+    : isFieldAgent
+      ? "Field Agent"
+      : t("nav.salesExecutive", "Sales Executive");
+  const roleSubtitle = isActuallyManager
+    ? "Manager"
+    : isFieldAgent
+      ? "Field Agent"
+      : "Sales";
+  const displayName = username || (isActuallyManager ? "Kentson Thiodarent" : isFieldAgent ? "Field Agent" : "Zefanya Christian Sutjahja");
+  const initial = displayName.charAt(0).toUpperCase() || (isActuallyManager ? "K" : isFieldAgent ? "F" : "Z");
 
   const breadcrumbs = useMemo(() => {
     // 1. Root dashboard
@@ -79,7 +91,8 @@ export function DashboardHeader({
     // 2. Dashboard role homepage
     if (
       pathname === "/dashboard/manager-customer-success" ||
-      pathname === "/dashboard/sales-executive"
+      pathname === "/dashboard/sales-executive" ||
+      pathname === "/dashboard/field-agent"
     ) {
       return [crmLabel, roleTitle, t("nav.dashboard", "Dashboard")];
     }

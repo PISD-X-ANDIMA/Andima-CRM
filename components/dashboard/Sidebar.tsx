@@ -188,7 +188,11 @@ export function Sidebar({ onHide }: { onHide?: () => void } = {}) {
           <button
             type="button"
             onClick={() => setCrmOpen((value) => !value)}
-            className="flex h-[40px] w-full items-center justify-between rounded-[8px] !bg-[#0550d7] hover:!bg-[#0446b8] px-3 text-[14px] font-medium tracking-[0.07px] !text-white shadow-sm transition-colors cursor-pointer"
+            className={`flex h-[40px] w-full items-center justify-between rounded-[8px] px-3 text-[14px] font-medium tracking-[0.07px] !text-white transition-colors cursor-pointer ${
+              isFieldAgentRole
+                ? "!bg-white/10 hover:!bg-white/15"
+                : "!bg-[#0550d7] hover:!bg-[#0446b8] shadow-sm"
+            }`}
           >
             <div className="flex items-center gap-2.5">
               <Image
@@ -228,12 +232,20 @@ export function Sidebar({ onHide }: { onHide?: () => void } = {}) {
                     item.href.includes("/manager-customer-success") ||
                     item.href.includes("field-agent?tab=dashboard");
 
-                  const isActive = itemQuery
-                    ? itemPath === currentPath && itemQuery === searchParams.toString()
-                    : isDashboardItem
-                      ? (currentPath === itemPath || currentPath === "/dashboard") &&
-                        (!itemQuery || itemQuery === searchParams.toString())
-                      : currentPath === itemPath || currentPath.startsWith(`${itemPath}/`);
+                  const currentTab = searchParams.get("tab");
+                  const isFieldAgentDashboardDefault =
+                    item.href.includes("field-agent?tab=dashboard") &&
+                    currentPath === "/dashboard/field-agent" &&
+                    (!currentTab || currentTab === "dashboard");
+
+                  const isActive = isFieldAgentDashboardDefault
+                    ? true
+                    : itemQuery
+                      ? itemPath === currentPath && itemQuery === searchParams.toString()
+                      : isDashboardItem
+                        ? (currentPath === itemPath || currentPath === "/dashboard") &&
+                          (!itemQuery || itemQuery === searchParams.toString())
+                        : currentPath === itemPath || currentPath.startsWith(`${itemPath}/`);
 
                   return (
                     <Link
@@ -243,12 +255,18 @@ export function Sidebar({ onHide }: { onHide?: () => void } = {}) {
                       aria-current={isActive ? "page" : undefined}
                       className={`flex h-[36px] items-center rounded-[8px] px-3 text-[14px] transition-colors ${
                         isActive
-                          ? "!bg-[#b0c6d4] font-medium !text-[#45556c]"
+                          ? isFieldAgentRole
+                            ? "!bg-[#0550d7] font-medium !text-white shadow-sm"
+                            : "!bg-[#b0c6d4] font-medium !text-[#45556c]"
                           : "!bg-transparent font-normal !text-white hover:!bg-white/10"
                       }`}
                     >
                       {isActive && (
-                        <span className="mr-2 size-[6px] shrink-0 rounded-full !bg-[#069494]" />
+                        <span
+                          className={`mr-2 size-[6px] shrink-0 rounded-full ${
+                            isFieldAgentRole ? "!bg-white" : "!bg-[#069494]"
+                          }`}
+                        />
                       )}
                       <span className="truncate">{getMenuTitle(item.href, item.name)}</span>
                     </Link>

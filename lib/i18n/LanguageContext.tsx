@@ -38,7 +38,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("andima_lang");
+      const saved = localStorage.getItem("andima_lang")?.toLowerCase();
       if (saved === "en" || saved === "id") {
         setLanguageState(saved);
         document.documentElement.lang = saved;

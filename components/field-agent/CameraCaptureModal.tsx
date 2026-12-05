@@ -106,17 +106,6 @@ function drawWatermark(
   const boxHeight = wrappedLines.length * lineHeight + 20;
   const startY = height - boxHeight - Math.round(height * 0.035);
 
-  // Semi-transparent dark background card in the bottom-left corner for guaranteed high contrast
-  ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
-  const boxWidth = Math.min(width * 0.9, 780);
-  if (typeof ctx.roundRect === "function") {
-    ctx.beginPath();
-    ctx.roundRect(paddingX - 10, startY - 8, boxWidth, boxHeight, 8);
-    ctx.fill();
-  } else {
-    ctx.fillRect(paddingX - 10, startY - 8, boxWidth, boxHeight);
-  }
-
   ctx.textBaseline = "top";
   ctx.fillStyle = "#ffffff";
   ctx.shadowColor = "rgba(0,0,0,0.9)";
@@ -174,6 +163,9 @@ async function compositeWatermarkedFile(
   canvas.height = Math.max(1, Math.round(height * scale));
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unavailable");
+  // Fill opaque white background so transparent PNGs do not turn solid black in JPEG.
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
   drawWatermark(ctx, canvas.width, canvas.height, info);
   const blob = await new Promise<Blob | null>((resolve) =>
@@ -328,11 +320,15 @@ export default function CameraCaptureModal({
   const handleTakePhoto = () => {
     if (!videoRef.current) return;
     const video = videoRef.current;
+    if (video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
+      setErrorMsg("Kamera masih menyiapkan gambar, silakan tunggu sebentar lalu coba lagi.");
+      return;
+    }
     const canvas = canvasRef.current || document.createElement("canvas");
     canvasRef.current = canvas;
 
-    const rawWidth = video.videoWidth || 1280;
-    const rawHeight = video.videoHeight || 720;
+    const rawWidth = video.videoWidth;
+    const rawHeight = video.videoHeight;
     const captureScale = Math.min(1, MAX_IMAGE_EDGE / Math.max(rawWidth, rawHeight));
     const width = Math.max(1, Math.round(rawWidth * captureScale));
     const height = Math.max(1, Math.round(rawHeight * captureScale));
@@ -345,6 +341,9 @@ export default function CameraCaptureModal({
     // Flash effect
     setFlash(true);
     setTimeout(() => setFlash(false), 150);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
 
     // If using user-facing camera, mirror the canvas
     if (facingMode === "user") {

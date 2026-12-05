@@ -19,13 +19,15 @@ export function getStoredLanguage(): AppLanguage {
 
 export function setStoredLanguage(lang: AppLanguage) {
   if (typeof window === "undefined") return;
+  const lower = lang === "ID" ? "id" : "en";
   try {
-    window.localStorage.setItem(STORAGE_KEY, lang);
+    window.localStorage.setItem(STORAGE_KEY, lower);
   } catch {
     // Ignore storage errors in restricted environments.
   }
-  document.documentElement.lang = lang === "ID" ? "id" : "en";
+  document.documentElement.lang = lower;
   window.dispatchEvent(new CustomEvent<{ lang: AppLanguage }>(LANG_EVENT, { detail: { lang } }));
+  window.dispatchEvent(new CustomEvent( "andima_lang_change", { detail: lower }));
 }
 
 export function useLanguage() {
@@ -37,24 +39,33 @@ export function useLanguage() {
     document.documentElement.lang = current === "ID" ? "id" : "en";
 
     const onCustomChange = (event: Event) => {
-      const next = (event as CustomEvent<{ lang?: AppLanguage }>).detail?.lang;
-      if (next === "EN" || next === "ID") {
-        setLangState(next);
+      const rawDetail = (event as CustomEvent<any>).detail;
+      const candidate =
+        typeof rawDetail === "string"
+          ? rawDetail
+          : rawDetail?.lang;
+      if (typeof candidate === "string") {
+        const upper = candidate.toUpperCase();
+        if (upper === "EN" || upper === "ID") {
+          setLangState(upper);
+        }
       }
     };
 
     const onStorage = (event: StorageEvent) => {
       if (event.key === STORAGE_KEY) {
-        const next: AppLanguage = event.newValue === "ID" ? "ID" : "EN";
+        const next: AppLanguage = event.newValue?.toUpperCase() === "ID" ? "ID" : "EN";
         setLangState(next);
         document.documentElement.lang = next === "ID" ? "id" : "en";
       }
     };
 
     window.addEventListener(LANG_EVENT, onCustomChange);
+    window.addEventListener("andima_lang_change", onCustomChange);
     window.addEventListener("storage", onStorage);
     return () => {
       window.removeEventListener(LANG_EVENT, onCustomChange);
+      window.removeEventListener("andima_lang_change", onCustomChange);
       window.removeEventListener("storage", onStorage);
     };
   }, []);

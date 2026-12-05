@@ -140,6 +140,15 @@ export function HeaderNotificationBell({
                 r.status === "In Progress"
             )
             .sort((a: any, b: any) => {
+              const getNotifTime = (r: any) => {
+                const raw = hasA2Reply(r)
+                  ? r.a2_reply_at || r.updated_at || r.created_at
+                  : r.updated_at || r.created_at;
+                const ms = raw ? new Date(raw).getTime() : 0;
+                return Number.isNaN(ms) ? 0 : ms;
+              };
+              const timeDiff = getNotifTime(b) - getNotifTime(a);
+              if (timeDiff !== 0) return timeDiff;
               const weight = (r: any) =>
                 hasA2Reply(r)
                   ? 0
