@@ -20,7 +20,14 @@ interface RouteContext {
 
 export async function GET(_req: NextRequest, { params }: RouteContext) {
   try {
+    const scope = await getCompanyScope();
+    if (!scope) {
+      return createErrorResponse("AUTH_001", "Please sign in to continue.", undefined, 401);
+    }
     const { customerId } = await params;
+    if (!scope.isManager && !scope.companyIds.includes(customerId)) {
+      return createErrorResponse("AUTH_403", "Access denied.", undefined, 403);
+    }
     await cancelExpiredOneTimeMeetings();
     const meetings = await getMeetingsByCustomerId(customerId);
     return createSuccessResponse(meetings, { total: meetings.length });
@@ -78,6 +85,12 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     if (!scope) {
       return createErrorResponse("AUTH_001", "Please sign in to continue.", undefined, 401);
     }
+    if (scope.isManager) {
+      return createErrorResponse("AUTH_403", "Manager Customer Success has read-only access.", undefined, 403);
+    }
+    if (!scope.companyIds.includes(customerId)) {
+      return createErrorResponse("AUTH_403", "You can only schedule meetings for your own customers.", undefined, 403);
+    }
 
     const conflict = await detectMeetingConflict({ ...body, created_by: scope.userId });
     if (conflict.error) return createErrorResponse("SCH_003", "Could not verify meeting availability", undefined, 503);
@@ -111,7 +124,18 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
 
 export async function PATCH(request: NextRequest, { params }: RouteContext) {
   try {
+    const scope = await getCompanyScope();
+    if (!scope) {
+      return createErrorResponse("AUTH_001", "Please sign in to continue.", undefined, 401);
+    }
+    if (scope.isManager) {
+      return createErrorResponse("AUTH_403", "Manager Customer Success has read-only access.", undefined, 403);
+    }
+
     const { customerId } = await params;
+    if (!scope.companyIds.includes(customerId)) {
+      return createErrorResponse("AUTH_403", "You can only edit meetings for your own customers.", undefined, 403);
+    }
     const body = await request.json();
     const { meetingId, ...input } = body;
 
@@ -241,7 +265,18 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 
 export async function DELETE(request: NextRequest, { params }: RouteContext) {
   try {
+    const scope = await getCompanyScope();
+    if (!scope) {
+      return createErrorResponse("AUTH_001", "Please sign in to continue.", undefined, 401);
+    }
+    if (scope.isManager) {
+      return createErrorResponse("AUTH_403", "Manager Customer Success has read-only access.", undefined, 403);
+    }
+
     const { customerId } = await params;
+    if (!scope.companyIds.includes(customerId)) {
+      return createErrorResponse("AUTH_403", "You can only delete meetings for your own customers.", undefined, 403);
+    }
     const body = await request.json();
     const { meetingId } = body;
 

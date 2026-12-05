@@ -20,21 +20,18 @@ interface AccountItem {
 export default function FieldAgentManagementPage() {
   const { t } = useLanguage();
   const [accounts, setAccounts] = useState<AccountItem[]>([]);
-  const [viewerRole, setViewerRole] = useState<string>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const stored = localStorage.getItem("andima_user");
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          const role = String(parsed.role || "").toLowerCase();
-          if (role.includes("manager")) return "manager_customer_success";
-        }
-      } catch {
-        // Ignore parse error
+  const [viewerRole, setViewerRole] = useState<string>("");
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("andima_user");
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        const role = String(parsed.role || "").toLowerCase();
+        if (role.includes("manager")) setViewerRole("manager_customer_success");
       }
-    }
-    return "";
-  });
+    } catch {}
+  }, []);
   const [isLoading, setIsLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);

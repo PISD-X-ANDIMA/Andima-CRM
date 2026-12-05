@@ -107,6 +107,7 @@ export async function POST(request: NextRequest) {
   const result = await createCustomer({ company_name: companyName, address, pic_full_name: picName, pic_phone_number: picNumber });
   if (!result.success) {
     if (result.error?.includes("No login session")) return createErrorResponse("AUTH_001", "Your profile session has expired. Please sign in again.", undefined, 401);
+    if (result.error?.startsWith("FORBIDDEN")) return createErrorResponse("AUTH_403", "Manager Customer Success has read-only access.", undefined, 403);
     if (result.error?.includes("DUPLICATE_COMPANY")) return createErrorResponse("CUSTOMER_003", "This company is already registered", undefined, 409);
     return createErrorResponse("CUSTOMER_004", result.error || "Failed to save customer data", undefined, 500);
   }

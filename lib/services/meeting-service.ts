@@ -202,6 +202,12 @@ export async function detectMeetingConflict(
       firstDate.setUTCDate(firstDate.getUTCDate() + ((targetDay - firstDate.getUTCDay() + 7) % 7));
       return `${firstDate.getUTCFullYear()}-${String(firstDate.getUTCMonth() + 1).padStart(2, "0")}-${String(firstDate.getUTCDate()).padStart(2, "0")}`;
     };
+    const normalizeTime = (value: string) => {
+      const trimmed = String(value || "").trim();
+      return trimmed.length === 5 ? `${trimmed}:00` : trimmed.slice(0, 8);
+    };
+    const inputStartTime = normalizeTime(input.start_time);
+    const inputEndTime = normalizeTime(input.end_time);
     const overlaps = (aStart: string, aEnd: string, bStart: string, bEnd: string) => aStart < bEnd && aEnd > bStart;
     const inputStartDate = input.schedule_type === "one_day"
       ? input.meeting_date
@@ -238,10 +244,10 @@ export async function detectMeetingConflict(
           : null;
         repeatsOnCommonDate = m.meeting_day === input.meeting_day
           && Boolean(existingFirstDate)
-          && input.start_time < mEndTime
-          && input.end_time > mStartTime;
+          && inputStartTime < mEndTime
+          && inputEndTime > mStartTime;
       }
-      if (repeatsOnCommonDate && overlaps(input.start_time, input.end_time, mStartTime, mEndTime)) {
+      if (repeatsOnCommonDate && overlaps(inputStartTime, inputEndTime, mStartTime, mEndTime)) {
         return {
           hasConflict: true,
           conflictWith: m.customer?.company_name || "Another company",

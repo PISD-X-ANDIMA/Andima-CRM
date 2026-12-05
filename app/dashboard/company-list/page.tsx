@@ -20,6 +20,7 @@ export default function CompanyListPage() {
   const { t } = useLanguage();
   const { selectedExecutive } = useManagerFilter();
   const [isManager, setIsManager] = useState(false);
+  const [roleLoaded, setRoleLoaded] = useState(false);
 
   const [customers, setCustomers] = useState<CustomerListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -55,7 +56,10 @@ export default function CompanyListPage() {
           setIsManager(true);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (active) setRoleLoaded(true);
+      });
     return () => { active = false; };
   }, []);
 
@@ -92,7 +96,10 @@ export default function CompanyListPage() {
     }
   }, [debouncedSearch, page, perPage, isManager, selectedExecutive]);
 
-  useEffect(() => { void fetchCustomers(); }, [fetchCustomers, refreshVersion]);
+  useEffect(() => {
+    if (!roleLoaded) return;
+    void fetchCustomers();
+  }, [fetchCustomers, refreshVersion, roleLoaded]);
 
   const handleSaved = () => {
     setSuccessMessage(modalCustomer ? "Company updated successfully." : "Company added successfully.");

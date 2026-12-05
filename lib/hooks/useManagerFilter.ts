@@ -5,14 +5,14 @@ import { useState, useEffect, useCallback } from "react";
 const STORAGE_KEY = "andima_manager_selected_executive";
 
 export function useManagerFilter(defaultExec = "all") {
-  const [selectedExecutive, setSelectedExecutiveState] = useState<string>(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem(STORAGE_KEY) || defaultExec;
-    }
-    return defaultExec;
-  });
+  const [selectedExecutive, setSelectedExecutiveState] = useState<string>(defaultExec);
 
   useEffect(() => {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      setSelectedExecutiveState(saved);
+    }
+
     const handleStorage = (e: StorageEvent) => {
       if (e.key === STORAGE_KEY && e.newValue) {
         setSelectedExecutiveState(e.newValue);
