@@ -112,11 +112,6 @@ export function Sidebar({ onHide }: { onHide?: () => void } = {}) {
     return fallbackName;
   };
 
-  const isFieldAgentRole =
-    roleTitle.includes("Field Agent") ||
-    pathname === "/dashboard/field-agent" ||
-    pathname.startsWith("/dashboard/field-agent/");
-
   const currentRoleTitle = useMemo(() => {
     if (isManagerRole || roleTitle.includes("Manager")) return t("nav.managerCustomerSuccess", "Manager of Customer Success");
     if (roleTitle.includes("Field Agent")) return t("nav.fieldAgent", "Field Agent");
@@ -188,11 +183,7 @@ export function Sidebar({ onHide }: { onHide?: () => void } = {}) {
           <button
             type="button"
             onClick={() => setCrmOpen((value) => !value)}
-            className={`flex h-[40px] w-full items-center justify-between rounded-[8px] px-3 text-[14px] font-medium tracking-[0.07px] !text-white transition-colors cursor-pointer ${
-              isFieldAgentRole
-                ? "!bg-white/10 hover:!bg-white/15"
-                : "!bg-[#0550d7] hover:!bg-[#0446b8] shadow-sm"
-            }`}
+            className="flex h-[40px] w-full items-center justify-between rounded-[8px] !bg-[#0550d7] hover:!bg-[#0446b8] px-3 text-[14px] font-medium tracking-[0.07px] !text-white shadow-sm transition-colors cursor-pointer"
           >
             <div className="flex items-center gap-2.5">
               <Image
@@ -214,11 +205,9 @@ export function Sidebar({ onHide }: { onHide?: () => void } = {}) {
           {crmOpen && (
             <div className="mt-2.5">
               {/* Active Role Subheading (non-clickable) */}
-              {!isFieldAgentRole && (
-                <div className="flex h-[40px] w-full items-center rounded-[8px] !bg-[#b0c6d4] px-3 text-[14px] font-medium !text-[#45556c] select-none">
-                  <span className="truncate">{currentRoleTitle}</span>
-                </div>
-              )}
+              <div className="flex h-[40px] w-full items-center rounded-[8px] !bg-[#b0c6d4] px-3 text-[14px] font-medium !text-[#45556c] select-none">
+                <span className="truncate">{currentRoleTitle}</span>
+              </div>
 
               {/* Submodule Tree */}
               <div className="ml-4 mt-2 border-l border-white/20 pl-2.5 space-y-1">
@@ -237,15 +226,17 @@ export function Sidebar({ onHide }: { onHide?: () => void } = {}) {
                     item.href.includes("field-agent?tab=dashboard") &&
                     currentPath === "/dashboard/field-agent" &&
                     (!currentTab || currentTab === "dashboard");
+                  const itemParams = new URLSearchParams(itemQuery || "");
+                  const queryMatches = Array.from(itemParams.entries()).every(
+                    ([key, value]) => searchParams.get(key) === value
+                  );
 
-                  const isActive = isFieldAgentDashboardDefault
-                    ? true
-                    : itemQuery
-                      ? itemPath === currentPath && itemQuery === searchParams.toString()
-                      : isDashboardItem
-                        ? (currentPath === itemPath || currentPath === "/dashboard") &&
-                          (!itemQuery || itemQuery === searchParams.toString())
-                        : currentPath === itemPath || currentPath.startsWith(`${itemPath}/`);
+                  const isActive = itemQuery
+                    ? itemPath === currentPath && (queryMatches || isFieldAgentDashboardDefault)
+                    : isDashboardItem
+                      ? (currentPath === itemPath || currentPath === "/dashboard") &&
+                        (!itemQuery || itemQuery === searchParams.toString())
+                      : currentPath === itemPath || currentPath.startsWith(`${itemPath}/`);
 
                   return (
                     <Link
@@ -255,18 +246,12 @@ export function Sidebar({ onHide }: { onHide?: () => void } = {}) {
                       aria-current={isActive ? "page" : undefined}
                       className={`flex h-[36px] items-center rounded-[8px] px-3 text-[14px] transition-colors ${
                         isActive
-                          ? isFieldAgentRole
-                            ? "!bg-[#0550d7] font-medium !text-white shadow-sm"
-                            : "!bg-[#b0c6d4] font-medium !text-[#45556c]"
+                          ? "!bg-[#b0c6d4] font-medium !text-[#45556c]"
                           : "!bg-transparent font-normal !text-white hover:!bg-white/10"
                       }`}
                     >
                       {isActive && (
-                        <span
-                          className={`mr-2 size-[6px] shrink-0 rounded-full ${
-                            isFieldAgentRole ? "!bg-white" : "!bg-[#069494]"
-                          }`}
-                        />
+                        <span className="mr-2 size-[6px] shrink-0 rounded-full !bg-[#069494]" />
                       )}
                       <span className="truncate">{getMenuTitle(item.href, item.name)}</span>
                     </Link>
