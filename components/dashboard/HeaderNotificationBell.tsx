@@ -211,8 +211,11 @@ export function HeaderNotificationBell({
         return;
       }
 
-      // Sales Executive (A2): Need Assistance notifications ONLY after Manager responds.
-      const res = await fetch("/api/record-conversation/alerts", { cache: "no-store" });
+      // Sales Executive: manager responses (A2) + open field-agent issues (A3).
+      const [res, tasksRes] = await Promise.all([
+        fetch("/api/record-conversation/alerts", { cache: "no-store" }),
+        fetch("/api/record-conversation/tasks", { cache: "no-store" }).catch(() => null),
+      ]);
       const json = await res.json();
       if (res.ok && json?.success) {
         const rows = Array.isArray(json.items) ? json.items : [];
@@ -220,32 +223,63 @@ export function HeaderNotificationBell({
           Boolean(a.responded_at || a.manager_notes || a.status === "Reviewed")
         );
         const readKeys = loadSalesReadKeys();
-        setItems(
-          respondedRows.map((a: any) => {
-            const manager = a.manager_name || "Manager";
-            const readKey = `${a.id}:${a.responded_at || a.status || "reviewed"}`;
-            const subEn = a.manager_notes
-              ? `${manager}: ${a.manager_notes}`
-              : `${manager} has responded to your Need Assistance request.`;
-            const subId = a.manager_notes
-              ? `${manager}: ${a.manager_notes}`
-              : `${manager} telah merespons permintaan Need Assistance Anda.`;
+        const alertItems: NotificationItem[] = respondedRows.map((a: any) => {
+          const manager = a.manager_name || "Manager";
+          const readKey = `${a.id}:${a.responded_at || a.status || "reviewed"}`;
+          const subEn = a.manager_notes
+            ? `${manager}: ${a.manager_notes}`
+            : `${manager} has responded to your Need Assistance request.`;
+          const subId = a.manager_notes
+            ? `${manager}: ${a.manager_notes}`
+            : `${manager} telah merespons permintaan Need Assistance Anda.`;
+          return {
+            id: String(a.id),
+            title: a.company_name || "Company",
+            subtitleEn: subEn,
+            subtitleId: subId,
+            status: a.status || "Reviewed",
+            date: a.responded_at || a.alerted_at || a.conversation_created_at || null,
+            href: a.conversation_id
+              ? `/dashboard/record-conversation?open_conv_id=${encodeURIComponent(a.conversation_id)}`
+              : "/dashboard/record-conversation",
+            tone: "success" as const,
+            isRead: Boolean(a.is_read) || readKeys.has(readKey),
+            markRead: true,
+            readKey,
+            conversationId: a.conversation_id,
+          };
+        });
+
+        let taskRows: any[] = [];
+        if (tasksRes?.ok) {
+          const taskJson = await tasksRes.json().catch(() => null);
+          if (taskJson?.success && Array.isArray(taskJson.data)) taskRows = taskJson.data;
+        }
+        const issueItems: NotificationItem[] = taskRows
+          .filter((t: any) => t.has_issue)
+          .map((t: any) => {
+            const readKey = `issue:${t.id}:${t.updated_at || t.created_at || ""}`;
+            const agent = t.field_agent_name || "Field Agent";
             return {
-              id: String(a.id),
-              title: a.company_name || "Company",
-              subtitleEn: subEn,
-              subtitleId: subId,
-              status: a.status || "Reviewed",
-              date: a.responded_at || a.alerted_at || a.conversation_created_at || null,
-              href: a.conversation_id
-                ? `/dashboard/record-conversation?open_conv_id=${encodeURIComponent(a.conversation_id)}`
-                : "/dashboard/record-conversation",
-              tone: "success" as const,
-              isRead: Boolean(a.is_read) || readKeys.has(readKey),
+              id: `issue-${t.id}`,
+              title: `${t.job_number || "-"} · ${t.customer_name || "-"}`,
+              subtitleEn: `Issue from ${agent}: ${t.issue_note || "Needs follow-up"}`,
+              subtitleId: `Kendala dari ${agent}: ${t.issue_note || "Perlu tindak lanjut"}`,
+              status: "Has Issue",
+              date: t.updated_at || t.created_at || t.handover_datetime || null,
+              href: "/dashboard/task-of-field-agent",
+              tone: "danger" as const,
+              isRead: readKeys.has(readKey),
               markRead: true,
               readKey,
-              conversationId: a.conversation_id,
             };
+          });
+
+        setItems(
+          [...alertItems, ...issueItems].sort((a, b) => {
+            const ta = a.date ? new Date(a.date).getTime() : 0;
+            const tb = b.date ? new Date(b.date).getTime() : 0;
+            return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
           })
         );
         setLoadFailed(false);
