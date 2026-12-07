@@ -22,7 +22,6 @@ interface NotificationItem {
   conversationId?: string;
 }
 
-const POLL_INTERVAL_MS = 30_000;
 const SALES_READ_STORAGE_KEY = "andima_a2_sales_read_notif_ids";
 
 function loadSalesReadKeys(): Set<string> {
@@ -128,6 +127,7 @@ export function HeaderNotificationBell({
         const json = await res.json();
         if (res.ok && json?.success) {
           const rows = Array.isArray(json.data) ? json.data : [];
+          const readKeys = loadSalesReadKeys();
           const hasA2Reply = (r: any) =>
             Boolean(r.a2_reply_note) || (r.has_issue && r.review_status === "Completed");
 
@@ -161,47 +161,58 @@ export function HeaderNotificationBell({
             });
 
           setItems(
-            actionable.map((t: any) => {
-              const routeSub = `${t.origin || "-"} → ${t.destination || "-"}`;
-              const jobParam = encodeURIComponent(t.job_number || String(t.id));
-              if (hasA2Reply(t)) {
-                const authorPrefix = t.a2_reply_author ? `${t.a2_reply_author}: ` : "";
+            actionable
+              .map((t: any) => {
+                const notifDate = hasA2Reply(t)
+                  ? t.a2_reply_at || t.updated_at || t.created_at
+                  : t.updated_at || t.created_at;
+                const readKey = `field:${t.id}:${notifDate || ""}`;
+                if (readKeys.has(readKey)) return null;
+                const routeSub = `${t.origin || "-"} → ${t.destination || "-"}`;
+                const jobParam = encodeURIComponent(t.job_number || String(t.id));
+                if (hasA2Reply(t)) {
+                  const authorPrefix = t.a2_reply_author ? `${t.a2_reply_author}: ` : "";
+                  return {
+                    id: `a2-${t.id}`,
+                    title: `${t.job_number || "-"} · ${t.customer || "-"}`,
+                    subtitleEn: `Sales Response (Completed): ${authorPrefix}${t.a2_reply_note || "Issue has been resolved by Sales Executive."}`,
+                    subtitleId: `Jawaban Sales (Completed): ${authorPrefix}${t.a2_reply_note || "Kendala sudah ditangani oleh Sales Executive."}`,
+                    status: "Completed",
+                    date: notifDate,
+                    href: `/dashboard/field-agent?tab=history&open_job=${jobParam}`,
+                    tone: "success" as const,
+                    markRead: true,
+                    readKey,
+                  };
+                }
                 return {
-                  id: `a2-${t.id}`,
+                  id: String(t.id),
                   title: `${t.job_number || "-"} · ${t.customer || "-"}`,
-                  subtitleEn: `Sales Response (Completed): ${authorPrefix}${t.a2_reply_note || "Issue has been resolved by Sales Executive."}`,
-                  subtitleId: `Jawaban Sales (Completed): ${authorPrefix}${t.a2_reply_note || "Kendala sudah ditangani oleh Sales Executive."}`,
-                  status: "Completed",
-                  date: t.a2_reply_at || t.updated_at || t.created_at || null,
-                  href: `/dashboard/field-agent?tab=history&open_job=${jobParam}`,
-                  tone: "success" as const,
+                  subtitleEn:
+                    t.status === "Has Issue"
+                      ? t.issue_description || "Issue needs follow-up"
+                      : routeSub,
+                  subtitleId:
+                    t.status === "Has Issue"
+                      ? t.issue_description || "Kendala perlu tindak lanjut"
+                      : routeSub,
+                  status: t.status || "Available",
+                  date: notifDate,
+                  href:
+                    t.status === "Has Issue"
+                      ? `/dashboard/field-agent?tab=tasks&filter=Has%20Issue&open_job=${jobParam}`
+                      : "/dashboard/field-agent?tab=tasks",
+                  tone:
+                    t.status === "Has Issue"
+                      ? ("danger" as const)
+                      : t.status === "In Progress"
+                        ? ("info" as const)
+                        : ("warning" as const),
+                  markRead: true,
+                  readKey,
                 };
-              }
-              return {
-                id: String(t.id),
-                title: `${t.job_number || "-"} · ${t.customer || "-"}`,
-                subtitleEn:
-                  t.status === "Has Issue"
-                    ? t.issue_description || "Issue needs follow-up"
-                    : routeSub,
-                subtitleId:
-                  t.status === "Has Issue"
-                    ? t.issue_description || "Kendala perlu tindak lanjut"
-                    : routeSub,
-                status: t.status || "Available",
-                date: t.updated_at || t.created_at || null,
-                href:
-                  t.status === "Has Issue"
-                    ? `/dashboard/field-agent?tab=tasks&filter=Has%20Issue&open_job=${jobParam}`
-                    : "/dashboard/field-agent?tab=tasks",
-                tone:
-                  t.status === "Has Issue"
-                    ? ("danger" as const)
-                    : t.status === "In Progress"
-                      ? ("info" as const)
-                      : ("warning" as const),
-              };
-            })
+              })
+              .filter((item: NotificationItem | null): item is NotificationItem => Boolean(item))
           );
           setLoadFailed(false);
         } else {
@@ -240,6 +251,7 @@ export function HeaderNotificationBell({
             const subId = a.manager_notes
               ? `${manager}: ${a.manager_notes}`
               : `${manager} telah merespons permintaan Need Assistance Anda.`;
+            if (Boolean(a.is_read) || readKeys.has(readKey)) continue;
             alertItems.push({
               id: String(a.id),
               title: a.company_name || "Company",
@@ -268,6 +280,7 @@ export function HeaderNotificationBell({
             if (!t.has_issue) continue;
             const readKey = `issue:${t.id}:${t.updated_at || t.created_at || ""}`;
             const agent = t.field_agent_name || "Field Agent";
+            if (readKeys.has(readKey)) continue;
             issueItems.push({
               id: `issue-${t.id}`,
               title: `${t.job_number || "-"} · ${t.customer_name || "-"}`,
@@ -306,23 +319,31 @@ export function HeaderNotificationBell({
 
   useEffect(() => {
     void load();
-    const timer = setInterval(load, POLL_INTERVAL_MS);
+    const refresh = () => {
+      void load();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
     const onSalesNotifRead = (event: Event) => {
       const convId = (event as CustomEvent<{ conversationId?: string }>).detail?.conversationId;
       if (!convId) return;
       setItems((prev) =>
-        prev.map((row) => {
+        prev.filter((row) => {
           if (row.markRead && row.conversationId === convId) {
             saveSalesReadKey(row.readKey || row.id);
-            return { ...row, isRead: true };
+            return false;
           }
-          return row;
+          return true;
         })
       );
     };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("sales-notif-read", onSalesNotifRead);
     return () => {
-      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("sales-notif-read", onSalesNotifRead);
     };
   }, [load]);
@@ -354,9 +375,7 @@ export function HeaderNotificationBell({
   const handleItemClick = (item: NotificationItem) => {
     if (item.markRead) {
       saveSalesReadKey(item.readKey || item.id);
-      setItems((prev) =>
-        prev.map((row) => (row.id === item.id ? { ...row, isRead: true } : row))
-      );
+      setItems((prev) => prev.filter((row) => row.id !== item.id));
     }
     if (item.conversationId) {
       window.dispatchEvent(
@@ -468,7 +487,10 @@ export function HeaderNotificationBell({
       <div ref={containerRef} className="relative">
         <button
           type="button"
-          onClick={() => setIsOpen((value) => !value)}
+          onClick={() => {
+            if (!isOpen) void load();
+            setIsOpen((value) => !value);
+          }}
           aria-label={`${labels.title}: ${count}`}
           aria-expanded={isOpen}
           className="relative grid h-8 w-8 cursor-pointer place-items-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
