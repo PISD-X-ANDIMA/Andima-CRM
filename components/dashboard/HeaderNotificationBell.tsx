@@ -211,17 +211,27 @@ export function HeaderNotificationBell({
         return;
       }
 
-      // Sales Executive (A2): Need Assistance notifications ONLY after Manager responds.
-      const res = await fetch("/api/record-conversation/alerts", { cache: "no-store" });
-      const json = await res.json();
-      if (res.ok && json?.success) {
-        const rows = Array.isArray(json.items) ? json.items : [];
-        const respondedRows = rows.filter((a: any) =>
-          Boolean(a.responded_at || a.manager_notes || a.status === "Reviewed")
-        );
-        const readKeys = loadSalesReadKeys();
-        setItems(
-          respondedRows.map((a: any) => {
+      // Sales Executive: two independent streams — manager responses to Need Assistance (A2)
+      // and open field-agent issues (A3). One failing must not hide the other.
+      const [alertsRes, tasksRes] = await Promise.all([
+        fetch("/api/record-conversation/alerts", { cache: "no-store" }).catch(() => null),
+        fetch("/api/record-conversation/tasks", { cache: "no-store" }).catch(() => null),
+      ]);
+      const readKeys = loadSalesReadKeys();
+      const alertItems: NotificationItem[] = [];
+      const issueItems: NotificationItem[] = [];
+      let alertsOk = false;
+      let tasksOk = false;
+
+      if (alertsRes?.ok) {
+        const json = await alertsRes.json().catch(() => null);
+        if (json?.success) {
+          alertsOk = true;
+          const rows = Array.isArray(json.items) ? json.items : [];
+          const respondedRows = rows.filter((a: any) =>
+            Boolean(a.responded_at || a.manager_notes || a.status === "Reviewed")
+          );
+          for (const a of respondedRows) {
             const manager = a.manager_name || "Manager";
             const readKey = `${a.id}:${a.responded_at || a.status || "reviewed"}`;
             const subEn = a.manager_notes
@@ -230,7 +240,7 @@ export function HeaderNotificationBell({
             const subId = a.manager_notes
               ? `${manager}: ${a.manager_notes}`
               : `${manager} telah merespons permintaan Need Assistance Anda.`;
-            return {
+            alertItems.push({
               id: String(a.id),
               title: a.company_name || "Company",
               subtitleEn: subEn,
@@ -245,12 +255,47 @@ export function HeaderNotificationBell({
               markRead: true,
               readKey,
               conversationId: a.conversation_id,
-            };
+            });
+          }
+        }
+      }
+
+      if (tasksRes?.ok) {
+        const taskJson = await tasksRes.json().catch(() => null);
+        if (taskJson?.success && Array.isArray(taskJson.data)) {
+          tasksOk = true;
+          for (const t of taskJson.data) {
+            if (!t.has_issue) continue;
+            const readKey = `issue:${t.id}:${t.updated_at || t.created_at || ""}`;
+            const agent = t.field_agent_name || "Field Agent";
+            issueItems.push({
+              id: `issue-${t.id}`,
+              title: `${t.job_number || "-"} · ${t.customer_name || "-"}`,
+              subtitleEn: `Issue from ${agent}: ${t.issue_note || "Needs follow-up"}`,
+              subtitleId: `Kendala dari ${agent}: ${t.issue_note || "Perlu tindak lanjut"}`,
+              status: "Has Issue",
+              date: t.updated_at || t.created_at || t.handover_datetime || null,
+              href: "/dashboard/task-of-field-agent",
+              tone: "danger" as const,
+              isRead: readKeys.has(readKey),
+              markRead: true,
+              readKey,
+            });
+          }
+        }
+      }
+
+      if (!alertsOk && !tasksOk) {
+        setLoadFailed(true);
+      } else {
+        setItems(
+          [...alertItems, ...issueItems].sort((a, b) => {
+            const ta = a.date ? new Date(a.date).getTime() : 0;
+            const tb = b.date ? new Date(b.date).getTime() : 0;
+            return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
           })
         );
         setLoadFailed(false);
-      } else {
-        setLoadFailed(true);
       }
       setIsLoading(false);
     } catch {
