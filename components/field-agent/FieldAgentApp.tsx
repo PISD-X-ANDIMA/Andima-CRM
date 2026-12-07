@@ -433,6 +433,7 @@ export default function FieldAgentApp({
   const [resolvedAlertJob, setResolvedAlertJob] = useState<Job | null>(null);
   const prevJobsRef = useRef<Job[]>([]);
   const consumedOpenJobRef = useRef<string | null>(null);
+  const syncVersionRef = useRef<string>("");
 
   /* =======================================================
  LOAD DATA FROM SUPABASE THROUGH API
@@ -512,16 +513,49 @@ export default function FieldAgentApp({
 
   useEffect(() => {
     void loadA3Tasks(false);
-    const interval = setInterval(() => {
-      void loadA3Tasks(true);
-    }, 15000);
+    // Poll a tiny change token every 10s; fetch the full list only when it changes.
+    const checkForChanges = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await fetch("/api/feature/A3-tasks/sync", { cache: "no-store" });
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json?.success) return;
+        const version = String(json.data?.version || "");
+        if (!version) return;
+        if (syncVersionRef.current && syncVersionRef.current !== version) {
+          await loadA3Tasks(true);
+        }
+        syncVersionRef.current = version;
+      } catch {
+        // Transient sync error; next tick retries.
+      }
+    };
+    const interval = setInterval(checkForChanges, 10000);
+    // Safety net for changes the token cannot see (e.g. edited corp_jobs rows).
+    const fallback = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void loadA3Tasks(true);
+      }
+    }, 300000);
     const onFocus = () => {
-      void loadA3Tasks(true);
+      if (document.visibilityState === "visible") {
+        void loadA3Tasks(true);
+        void checkForChanges();
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void loadA3Tasks(true);
+        void checkForChanges();
+      }
     };
     window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       clearInterval(interval);
+      clearInterval(fallback);
       window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
 

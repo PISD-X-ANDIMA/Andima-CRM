@@ -23,7 +23,6 @@ interface BackupAlertItem {
   summary: string;
 }
 
-const POLL_INTERVAL_MS = 30_000;
 const MANAGER_READ_STORAGE_KEY = "andima_read_alert_ids";
 const SALES_READ_STORAGE_KEY = "andima_sales_read_alert_ids";
 
@@ -113,13 +112,22 @@ export function ManagerBackupBell() {
 
   useEffect(() => {
     void load();
-    const timer = setInterval(load, POLL_INTERVAL_MS);
+    // No interval: refresh on focus, tab visibility, and when alerts change locally.
+    const refresh = () => {
+      void load();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
     const onAlertsUpdated = () => {
       void load();
     };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("manager-alerts-updated", onAlertsUpdated);
     return () => {
-      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("manager-alerts-updated", onAlertsUpdated);
     };
   }, [load]);
@@ -216,7 +224,10 @@ export function ManagerBackupBell() {
     <div ref={containerRef} className="relative flex items-center justify-center">
       <button
         type="button"
-        onClick={() => setIsOpen((value) => !value)}
+        onClick={() => {
+          if (!isOpen) void load();
+          setIsOpen((value) => !value);
+        }}
         aria-label={`${labels.title}: ${unreadCount} ${labels.unread}, ${totalCount} ${labels.open}`}
         aria-expanded={isOpen}
         className="relative flex size-8 cursor-pointer items-center justify-center text-slate-500 transition-colors hover:text-slate-700 focus-visible:outline-none"
