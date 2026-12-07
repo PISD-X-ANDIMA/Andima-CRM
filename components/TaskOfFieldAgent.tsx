@@ -1379,6 +1379,7 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
         notes_role: activeUserRole || 'Sales Executive'
       };
     });
+    setIssueModalTask(null);
     showToast(`Notes untuk ${issueModalTask.customer_name} berhasil disimpan & diteruskan ke Field Agent.`);
   };
 
