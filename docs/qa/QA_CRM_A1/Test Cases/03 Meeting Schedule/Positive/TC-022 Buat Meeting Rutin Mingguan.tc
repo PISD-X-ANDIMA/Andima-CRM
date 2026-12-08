@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-022 | UC-13 Membuat Meeting | Alternative Flow
+Skenario: Membuat meeting rutin mingguan lewat pilihan Frequency Weekly
+Hasil yang diharapkan: Kartu meeting tampil pada tanggal yang dipilih dan tampil lagi pada minggu berikutnya</description>
+   <name>TC-022 Buat Meeting Rutin Mingguan</name>
+   <tag>UC-13, Alternative Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>f1aae41f-72a9-5152-8ac5-1d674d1102f9</testCaseGuid>
+   <variable>
+      <defaultValue>'PT Cipta Sarana Transindo'</defaultValue>
+      <description></description>
+      <id>961966b7-209d-54b5-aa87-d20f01d65872</id>
+      <masked>false</masked>
+      <name>meeting_company</name>
+   </variable>
+   <variable>
+      <defaultValue>'Ratna Sari'</defaultValue>
+      <description></description>
+      <id>f9f5cfbc-6b41-58e2-8e37-602bef474fd9</id>
+      <masked>false</masked>
+      <name>meeting_pic_name</name>
+   </variable>
+   <variable>
+      <defaultValue>'16/12/2026'</defaultValue>
+      <description></description>
+      <id>651bbf5a-9804-5eda-b5b2-45d183e9d475</id>
+      <masked>false</masked>
+      <name>meeting_date</name>
+   </variable>
+   <variable>
+      <defaultValue>'09:00 - 10:00'</defaultValue>
+      <description></description>
+      <id>da208268-a70e-5f5e-bc02-242a7d9e7d6b</id>
+      <masked>false</masked>
+      <name>meeting_time</name>
+   </variable>
+   <variable>
+      <defaultValue>'Evaluasi pengiriman mingguan'</defaultValue>
+      <description></description>
+      <id>a6ec2cd0-5c8b-5e3d-a762-b356471ff437</id>
+      <masked>false</masked>
+      <name>meeting_agenda</name>
+   </variable>
+   <variable>
+      <defaultValue>'Kantor PT Cipta Sarana Transindo'</defaultValue>
+      <description></description>
+      <id>9d5c0829-c8e6-5a49-a7b2-21411e3fdc45</id>
+      <masked>false</masked>
+      <name>meeting_location</name>
+   </variable>
+</TestCaseEntity>

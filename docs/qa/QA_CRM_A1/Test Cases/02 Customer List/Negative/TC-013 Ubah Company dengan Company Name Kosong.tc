@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-013 | UC-07 Mengubah Company | Alternative Flow
+Skenario: Mengubah data pelanggan dengan mengosongkan Company Name
+Hasil yang diharapkan: Simpan ditolak, muncul pesan Company name is required dan form Edit Company tetap terbuka</description>
+   <name>TC-013 Ubah Company dengan Company Name Kosong</name>
+   <tag>UC-07, Alternative Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>478a23fa-572b-4f3e-a768-344e6e40c588</testCaseGuid>
+   <variable>
+      <defaultValue>'PT Cipta Sarana Transindo'</defaultValue>
+      <description></description>
+      <id>e4160de9-c048-4346-9663-25e5714349dd</id>
+      <masked>false</masked>
+      <name>company_name</name>
+   </variable>
+</TestCaseEntity>

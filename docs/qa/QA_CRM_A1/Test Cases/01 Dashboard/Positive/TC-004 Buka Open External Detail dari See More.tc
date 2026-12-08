@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-004 | UC-04 Melihat Rincian Company dari Dashboard | Alternative Flow
+Skenario: Membuka halaman detail company lewat tombol Open External Detail pada jendela See more
+Hasil yang diharapkan: Halaman detail company terbuka dan menampilkan nama company serta bagian Company Profile</description>
+   <name>TC-004 Buka Open External Detail dari See More</name>
+   <tag>UC-04, Alternative Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>384e24e9-b30b-4627-8564-cfcbadcdf8c1</testCaseGuid>
+   <variable>
+      <defaultValue>'PT Cipta Sarana Transindo'</defaultValue>
+      <description></description>
+      <id>d0e84056-8d57-45ca-9d72-1771e50b4eeb</id>
+      <masked>false</masked>
+      <name>company_name</name>
+   </variable>
+</TestCaseEntity>

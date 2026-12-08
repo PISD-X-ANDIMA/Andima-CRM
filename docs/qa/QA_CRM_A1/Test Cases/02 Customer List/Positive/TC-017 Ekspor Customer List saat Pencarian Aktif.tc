@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-017 | UC-10 Mengekspor Customer List | Basic Flow
+Skenario: Mengunduh Customer List saat pencarian sedang aktif
+Hasil yang diharapkan: Berkas Excel terunduh sesuai hasil pencarian yang aktif</description>
+   <name>TC-017 Ekspor Customer List saat Pencarian Aktif</name>
+   <tag>UC-10, Basic Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>dfd126ef-5c1b-5681-a9ef-7141350ca022</testCaseGuid>
+   <variable>
+      <defaultValue>'logistic'</defaultValue>
+      <description></description>
+      <id>6ddc4037-39e0-55bf-8223-fc8846b45472</id>
+      <masked>false</masked>
+      <name>kata_kunci</name>
+   </variable>
+</TestCaseEntity>

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-010 | UC-06 Menambah Company | Alternative Flow
+Skenario: Menambah pelanggan dengan nama perusahaan yang sudah ada (PT Bentala Nusa Ekspedisi hasil TC-007)
+Hasil yang diharapkan: Simpan ditolak dan muncul pesan nama perusahaan sudah terdaftar</description>
+   <name>TC-010 Tambah Company Nama Sudah Ada</name>
+   <tag>UC-06, Alternative Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>05218239-0aef-5257-982b-f627086eed04</testCaseGuid>
+   <variable>
+      <defaultValue>'PT Bentala Nusa Ekspedisi'</defaultValue>
+      <description></description>
+      <id>67b1debc-5cf5-5087-9c7e-85906d24f555</id>
+      <masked>false</masked>
+      <name>add_company_name</name>
+   </variable>
+   <variable>
+      <defaultValue>'Rizky Maulana'</defaultValue>
+      <description></description>
+      <id>3d57a86e-f804-52df-8893-ffdc44f0a887</id>
+      <masked>false</masked>
+      <name>add_pic_name</name>
+   </variable>
+   <variable>
+      <defaultValue>'Indonesia (+62)'</defaultValue>
+      <description></description>
+      <id>ca59ab03-672b-56ec-a4a6-ea3f127f5090</id>
+      <masked>false</masked>
+      <name>add_kode_negara</name>
+   </variable>
+   <variable>
+      <defaultValue>'81398276541'</defaultValue>
+      <description></description>
+      <id>6dfc158d-61e6-5baa-87c7-f43309a0e7bf</id>
+      <masked>false</masked>
+      <name>add_pic_phone_number</name>
+   </variable>
+   <variable>
+      <defaultValue>'Jl. Gatot Subroto Kav. 52, Kuningan, Jakarta Selatan'</defaultValue>
+      <description></description>
+      <id>885a45c5-6f3d-59f1-bbb9-92935ba76078</id>
+      <masked>false</masked>
+      <name>add_address</name>
+   </variable>
+</TestCaseEntity>

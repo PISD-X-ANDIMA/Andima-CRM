@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-014 | UC-08 Menghapus Company | Basic Flow&#xd;
+Skenario: Menghapus pelanggan lewat ikon tempat sampah&#xd;
+Hasil yang diharapkan: Dialog Delete Company muncul, setelah Delete baris company tidak tampil lagi di tabel</description>
+   <name>TC-014 Hapus Company</name>
+   <tag>Basic Flow,UC-08</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>d0539c4a-0130-5e71-bb99-9dd99e580b4f</testCaseGuid>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>25d1cd2b-ba3b-5d95-ba18-624ee2d0859d</variableId>
+   </variableLinks>
+   <variable>
+      <defaultValue>'PT Bentala Nusa Ekspedisi'</defaultValue>
+      <description></description>
+      <id>25d1cd2b-ba3b-5d95-ba18-624ee2d0859d</id>
+      <masked>false</masked>
+      <name>company_name</name>
+   </variable>
+</TestCaseEntity>

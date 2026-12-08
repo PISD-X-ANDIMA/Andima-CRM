@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-005 | UC-05 Mengekspor Transaction Records | Basic Flow&#xd;
+Skenario: Mengunduh data transaksi lewat tombol Export Transaction Records&#xd;
+Hasil yang diharapkan: Berkas .xlsx terunduh berisi data pada rentang tanggal yang dipilih</description>
+   <name>TC-005 Ekspor Transaction Records ke Excel</name>
+   <tag>Basic Flow,UC-05</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>87752b81-529f-591f-9fde-44e05569b587</testCaseGuid>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>7dec7f1c-4b0c-50e9-976f-a0f6763ec028</variableId>
+   </variableLinks>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>8bc83438-09c2-5c64-a668-c11b2af96ed2</variableId>
+   </variableLinks>
+   <variable>
+      <defaultValue>'01/11/2026'</defaultValue>
+      <description></description>
+      <id>7dec7f1c-4b0c-50e9-976f-a0f6763ec028</id>
+      <masked>false</masked>
+      <name>tanggal_dari</name>
+   </variable>
+   <variable>
+      <defaultValue>'30/11/2026'</defaultValue>
+      <description></description>
+      <id>8bc83438-09c2-5c64-a668-c11b2af96ed2</id>
+      <masked>false</masked>
+      <name>tanggal_sampai</name>
+   </variable>
+</TestCaseEntity>

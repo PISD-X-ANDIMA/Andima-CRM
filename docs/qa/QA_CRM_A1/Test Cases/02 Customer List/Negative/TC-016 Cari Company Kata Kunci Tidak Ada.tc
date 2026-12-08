@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-016 | UC-09 Mencari Company | Alternative Flow&#xd;
+Skenario: Mencari pelanggan dengan kata kunci yang tidak ada&#xd;
+Hasil yang diharapkan: Tabel kosong disertai keterangan 'No companies found for ...'</description>
+   <name>TC-016 Cari Company Kata Kunci Tidak Ada</name>
+   <tag>UC-09,Alternative Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>e16d7861-7e0f-51fe-9bb4-212c47d7dba8</testCaseGuid>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>49059261-c55e-5468-8b0a-7981b2acbdda</variableId>
+   </variableLinks>
+   <variable>
+      <defaultValue>'PT Melati Jaya'</defaultValue>
+      <description></description>
+      <id>49059261-c55e-5468-8b0a-7981b2acbdda</id>
+      <masked>false</masked>
+      <name>kata_kunci</name>
+   </variable>
+</TestCaseEntity>

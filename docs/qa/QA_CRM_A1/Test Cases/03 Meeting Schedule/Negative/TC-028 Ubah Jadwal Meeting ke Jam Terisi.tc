@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-028 | UC-14 Mengubah Meeting | Alternative Flow
+Skenario: Mengubah jadwal meeting (hasil TC-021) ke tanggal dan jam yang sudah terisi meeting Weekly (hasil TC-022)
+Hasil yang diharapkan: Perubahan ditolak, muncul pesan 'This time overlaps with a meeting for ...' di dalam modal dan jadwal lama tetap seperti semula</description>
+   <name>TC-028 Ubah Jadwal Meeting ke Jam Terisi</name>
+   <tag>UC-14, Alternative Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>3bbfdde0-1cee-5ef1-b805-e2182084c3ec</testCaseGuid>
+   <variable>
+      <defaultValue>'PT Cipta Sarana Transindo'</defaultValue>
+      <description></description>
+      <id>2eae22d7-387a-5fce-bc08-b67064a8da63</id>
+      <masked>false</masked>
+      <name>meeting_company</name>
+   </variable>
+   <variable>
+      <defaultValue>'14/12/2026'</defaultValue>
+      <description></description>
+      <id>84ed9c7d-7cec-5e34-8964-fff232122c0a</id>
+      <masked>false</masked>
+      <name>meeting_date</name>
+   </variable>
+   <variable>
+      <defaultValue>'10:00 - 11:00'</defaultValue>
+      <description></description>
+      <id>b8dd9db0-9190-5081-a056-2487fdf3edd3</id>
+      <masked>false</masked>
+      <name>meeting_time</name>
+   </variable>
+   <variable>
+      <defaultValue>'16/12/2026'</defaultValue>
+      <description></description>
+      <id>99202828-7295-57d6-ade6-3338d2a82c8f</id>
+      <masked>false</masked>
+      <name>tanggal_tujuan</name>
+   </variable>
+   <variable>
+      <defaultValue>'09:00 - 10:00'</defaultValue>
+      <description></description>
+      <id>7568d839-f233-5063-a93a-229bd885728e</id>
+      <masked>false</masked>
+      <name>jam_tujuan</name>
+   </variable>
+</TestCaseEntity>

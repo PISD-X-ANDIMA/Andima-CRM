@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-015 | UC-09 Mencari Company | Basic Flow
+Skenario: Mencari pelanggan dengan kata kunci yang ada (nama perusahaan huruf kecil dan besar, kode company, nama PIC, dan nomor telepon)
+Hasil yang diharapkan: Setiap kata kunci menampilkan baris PT Cipta Sarana Transindo</description>
+   <name>TC-015 Cari Company Kata Kunci Ada</name>
+   <tag>UC-09,Basic Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>05b686cc-b3d2-5a88-8695-35c5f81b6af4</testCaseGuid>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>7971a847-6aea-5b60-adf7-663ed199500d</variableId>
+   </variableLinks>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>ff4bf204-f02c-5660-b76c-2c7a4021e672</variableId>
+   </variableLinks>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>431ac8f5-0eed-58ac-940d-c96090ec4f43</variableId>
+   </variableLinks>
+   <variable>
+      <defaultValue>'cipta'</defaultValue>
+      <description></description>
+      <id>7971a847-6aea-5b60-adf7-663ed199500d</id>
+      <masked>false</masked>
+      <name>kata_kunci</name>
+   </variable>
+   <variable>
+      <defaultValue>'CIPTA'</defaultValue>
+      <description></description>
+      <id>ff4bf204-f02c-5660-b76c-2c7a4021e672</id>
+      <masked>false</masked>
+      <name>kata_kunci_huruf_besar</name>
+   </variable>
+   <variable>
+      <defaultValue>'PT Cipta Sarana Transindo'</defaultValue>
+      <description></description>
+      <id>431ac8f5-0eed-58ac-940d-c96090ec4f43</id>
+      <masked>false</masked>
+      <name>company_hasil_cari</name>
+   </variable>
+   <variable>
+      <defaultValue>'CMP-005'</defaultValue>
+      <description></description>
+      <id>b4bfe8e9-5390-4978-9b0a-cd9729a2fcc6</id>
+      <masked>false</masked>
+      <name>kode_company</name>
+   </variable>
+   <variable>
+      <defaultValue>'Ratna Sari'</defaultValue>
+      <description></description>
+      <id>a9bbd4c1-9dd1-4a03-ba29-224072ee6fd7</id>
+      <masked>false</masked>
+      <name>nama_pic</name>
+   </variable>
+   <variable>
+      <defaultValue>'+6281788990011'</defaultValue>
+      <description></description>
+      <id>779eaf50-36db-430c-8259-0e2510c2967a</id>
+      <masked>false</masked>
+      <name>nomor_telepon</name>
+   </variable>
+</TestCaseEntity>

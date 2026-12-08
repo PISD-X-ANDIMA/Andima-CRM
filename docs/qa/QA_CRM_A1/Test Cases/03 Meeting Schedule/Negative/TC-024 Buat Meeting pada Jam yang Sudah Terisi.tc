@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-024 | UC-13 Membuat Meeting | Alternative Flow
+Skenario: Menyimpan meeting pada slot jam yang sudah terisi (bentrok)
+Hasil yang diharapkan: Simpan ditolak, muncul pesan 'This time overlaps with a meeting for ...' dan modal tetap terbuka</description>
+   <name>TC-024 Buat Meeting pada Jam yang Sudah Terisi</name>
+   <tag>UC-13, Alternative Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>f6400506-aab6-5744-bdd2-e0ca56e74322</testCaseGuid>
+   <variable>
+      <defaultValue>'PT Samudera Maritim Perkasa'</defaultValue>
+      <description></description>
+      <id>d9e52c9b-523a-5250-9c34-cf548c386da0</id>
+      <masked>false</masked>
+      <name>meeting_company</name>
+   </variable>
+   <variable>
+      <defaultValue>'Dewi Lestari'</defaultValue>
+      <description></description>
+      <id>47a86813-9086-5238-9a28-caee833eb6da</id>
+      <masked>false</masked>
+      <name>meeting_pic_name</name>
+   </variable>
+   <variable>
+      <defaultValue>'14/12/2026'</defaultValue>
+      <description></description>
+      <id>cb80a03a-83a6-516f-a3ff-c80ebf6657d4</id>
+      <masked>false</masked>
+      <name>meeting_date</name>
+   </variable>
+   <variable>
+      <defaultValue>'10:00 - 11:00'</defaultValue>
+      <description></description>
+      <id>dbfac803-1fc2-59c4-b1b3-36c9232e98ed</id>
+      <masked>false</masked>
+      <name>meeting_time</name>
+   </variable>
+   <variable>
+      <defaultValue>'Negosiasi tarif kontrak'</defaultValue>
+      <description></description>
+      <id>d4fa84f3-804b-56b0-b352-48288d6fb598</id>
+      <masked>false</masked>
+      <name>meeting_agenda</name>
+   </variable>
+   <variable>
+      <defaultValue>'Kantor PT Samudera Maritim Perkasa'</defaultValue>
+      <description></description>
+      <id>1be362e5-6057-5121-971b-621c4f6a9507</id>
+      <masked>false</masked>
+      <name>meeting_location</name>
+   </variable>
+</TestCaseEntity>

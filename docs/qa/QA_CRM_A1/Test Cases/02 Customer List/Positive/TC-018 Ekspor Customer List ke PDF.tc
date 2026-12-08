@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-018 | UC-10 Mengekspor Customer List | Alternative Flow
+Skenario: Mengunduh Customer List dengan format PDF (.pdf)
+Hasil yang diharapkan: Jendela cetak Customer List terbuka untuk disimpan sebagai PDF</description>
+   <name>TC-018 Ekspor Customer List ke PDF</name>
+   <tag>UC-10, Alternative Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>07c15858-11d4-492c-b01f-812b3fa6739a</testCaseGuid>
+</TestCaseEntity>

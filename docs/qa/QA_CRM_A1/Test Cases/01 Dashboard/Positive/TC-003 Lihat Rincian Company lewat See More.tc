@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-003 | UC-04 Melihat Rincian Company dari Dashboard | Basic Flow&#xd;
+Skenario: Membuka rincian company lewat aksi See more pada tabel Dashboard&#xd;
+Hasil yang diharapkan: Jendela Company Details terbuka sesuai baris yang diklik, beserta tombol Open External Detail dan Close</description>
+   <name>TC-003 Lihat Rincian Company lewat See More</name>
+   <tag>Basic Flow,UC-04</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>dd95cc6d-8e88-503c-9842-793eedb8edb3</testCaseGuid>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>b77b0664-c1de-5e75-9b38-6c6adf28eaa9</variableId>
+   </variableLinks>
+   <variable>
+      <defaultValue>'PT Cipta Sarana Transindo'</defaultValue>
+      <description></description>
+      <id>b77b0664-c1de-5e75-9b38-6c6adf28eaa9</id>
+      <masked>false</masked>
+      <name>company_name</name>
+   </variable>
+</TestCaseEntity>

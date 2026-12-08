@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-020 | UC-12 Melihat Monitoring Task of Field Agent | Basic Flow
+Skenario: Membuka Monitoring Task of Field Agent lewat kolom View Task
+Hasil yang diharapkan: Halaman Monitoring Task of Field Agent untuk company tersebut terbuka (mode baca saja)</description>
+   <name>TC-020 Buka Monitoring Task of Field Agent lewat View Task</name>
+   <tag>UC-12, Basic Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>3358ed74-0bb5-54e6-a777-7459ea3e615d</testCaseGuid>
+   <variable>
+      <defaultValue>'PT AYUTRANS UTAMA'</defaultValue>
+      <description></description>
+      <id>8c3d8213-d75f-5874-9d98-683101c0aff0</id>
+      <masked>false</masked>
+      <name>company_name</name>
+   </variable>
+</TestCaseEntity>
