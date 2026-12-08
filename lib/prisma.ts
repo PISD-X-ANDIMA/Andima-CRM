@@ -15,11 +15,23 @@ function createPrismaClient(): PrismaClient {
     throw new Error("NEON_DATABASE_URL is not set. Tabel A2 berada di Neon.");
   }
 
-  // sslmode=require di pg belum memverifikasi sertifikat; naikkan ke verify-full.
   const url = new URL(connectionString);
-  if (url.searchParams.get("sslmode") === "require") url.searchParams.set("sslmode", "verify-full");
+  const isAiven = url.hostname.endsWith(".aivencloud.com");
+  let adapterConfig: { connectionString: string; ssl?: { rejectUnauthorized: boolean } };
 
-  const adapter = new PrismaPg({ connectionString: url.toString() });
+  if (isAiven) {
+    url.searchParams.delete("sslmode");
+    adapterConfig = {
+      connectionString: url.toString(),
+      ssl: { rejectUnauthorized: false },
+    };
+  } else {
+    // sslmode=require di pg belum memverifikasi sertifikat; naikkan ke verify-full.
+    if (url.searchParams.get("sslmode") === "require") url.searchParams.set("sslmode", "verify-full");
+    adapterConfig = { connectionString: url.toString() };
+  }
+
+  const adapter = new PrismaPg(adapterConfig);
   return new PrismaClient({
     adapter,
     log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
