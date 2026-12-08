@@ -23,7 +23,7 @@ export function formatLocalizedSchedule(value: string | null | undefined, langua
   text = text.replace(/\(One Day\)/g, "(Sekali)");
   text = text.replace(/\(Weekly\)/g, "(Mingguan)");
   for (const [enDay, idDay] of Object.entries(DAY_EN_TO_ID)) {
-    text = text.replace(new RegExp(`\\b${enDay}\\b`, "g"), idDay);
+    text = text.replace(new RegExp(`\\b${enDay}\\b`, "gi"), idDay);
   }
   return text;
 }

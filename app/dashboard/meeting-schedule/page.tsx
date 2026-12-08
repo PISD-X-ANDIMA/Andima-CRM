@@ -16,6 +16,7 @@ import type { ApiResponse, CustomerListItem, MeetingDay, ScheduleType } from "@/
 import { ManagerGlobalFilterBar } from "@/components/dashboard/ManagerGlobalFilterBar";
 import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
+import { formatLocalizedSchedule } from "@/lib/i18n/schedule-format";
 import { PageHeaderSkeleton, Skeleton } from "@/components/ui/Skeleton";
 
 // Hours displayed in the calendar: 08:00 to 18:00 (1 slot = 1 hour, from 08:00-09:00 until 17:00-18:00)
@@ -1365,7 +1366,7 @@ export default function MeetingSchedulePage() {
                     value={`${
                       selectedMeeting.meeting.scheduleType === "one_day" && selectedMeeting.meeting.meetingDate
                         ? selectedMeeting.meeting.meetingDate
-                        : selectedMeeting.meeting.meetingDay || selectedDateKey
+                        : formatLocalizedSchedule(selectedMeeting.meeting.meetingDay || selectedDateKey, language)
                     }, ${selectedMeeting.meeting.startTime?.slice(0, 5)} - ${selectedMeeting.meeting.endTime?.slice(0, 5)}`}
                   />
                   <DetailRow label={t("meetingSchedule.agendaTopic", "Agenda / Topic")} value={selectedMeeting.meeting.agenda || t("meetingSchedule.notProvided", "Not provided")} />

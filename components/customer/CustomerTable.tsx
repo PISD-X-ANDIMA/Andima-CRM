@@ -178,7 +178,7 @@ export function CustomerTable({
                     className="shrink-0 inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-blue-700 border border-blue-200 hover:bg-blue-100"
                   >
                     <CalendarDays className="h-3 w-3" />
-                    <span>{customer.meetingSchedule.formattedSchedule}</span>
+                    <span>{scheduleText}</span>
                   </Link>
                 ) : (
                   <span className="shrink-0 inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
@@ -339,7 +339,7 @@ export function CustomerTable({
                         className="inline-flex max-w-full items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 border border-blue-200 hover:bg-blue-100"
                       >
                         <CalendarDays className="h-3.5 w-3.5 shrink-0" />
-                        <span className="truncate">{customer.meetingSchedule.formattedSchedule}</span>
+                        <span className="truncate">{scheduleText}</span>
                       </Link>
                     ) : (
                       <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
