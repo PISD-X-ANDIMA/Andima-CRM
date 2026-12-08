@@ -25,13 +25,9 @@ export async function POST(request: NextRequest) {
     if (!scope) {
       return createErrorResponse("AUTH_001", "Please sign in to continue.", undefined, 401);
     }
-    if (scope.isManager) {
-      return createErrorResponse("AUTH_403", "Manager Customer Success has read-only access.", undefined, 403);
-    }
-
     const body = await request.json();
     const companyId = String(body.company_id || "").trim();
-    if (companyId && !scope.companyIds.includes(companyId)) {
+    if (!scope.isManager && companyId && !scope.companyIds.includes(companyId)) {
       return createErrorResponse("AUTH_403", "You can only schedule meetings for your own customers.", undefined, 403);
     }
     const scheduleType = toScheduleType(body.frequency);

@@ -85,10 +85,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     if (!scope) {
       return createErrorResponse("AUTH_001", "Please sign in to continue.", undefined, 401);
     }
-    if (scope.isManager) {
-      return createErrorResponse("AUTH_403", "Manager Customer Success has read-only access.", undefined, 403);
-    }
-    if (!scope.companyIds.includes(customerId)) {
+    if (!scope.isManager && !scope.companyIds.includes(customerId)) {
       return createErrorResponse("AUTH_403", "You can only schedule meetings for your own customers.", undefined, 403);
     }
 
@@ -128,12 +125,9 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     if (!scope) {
       return createErrorResponse("AUTH_001", "Please sign in to continue.", undefined, 401);
     }
-    if (scope.isManager) {
-      return createErrorResponse("AUTH_403", "Manager Customer Success has read-only access.", undefined, 403);
-    }
 
     const { customerId } = await params;
-    if (!scope.companyIds.includes(customerId)) {
+    if (!scope.isManager && !scope.companyIds.includes(customerId)) {
       return createErrorResponse("AUTH_403", "You can only edit meetings for your own customers.", undefined, 403);
     }
     const body = await request.json();
@@ -163,6 +157,9 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
       },
     });
     if (!rawExisting) return createErrorResponse("NOT_FOUND_001", "Meeting not found", undefined, 404);
+    if (scope.isManager && rawExisting.created_by !== scope.userId) {
+      return createErrorResponse("AUTH_403", "Manager can only edit their own meetings.", undefined, 403);
+    }
     const existing = {
       ...rawExisting,
       meeting_date: toDateString(rawExisting.meeting_date),
@@ -269,12 +266,9 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
     if (!scope) {
       return createErrorResponse("AUTH_001", "Please sign in to continue.", undefined, 401);
     }
-    if (scope.isManager) {
-      return createErrorResponse("AUTH_403", "Manager Customer Success has read-only access.", undefined, 403);
-    }
 
     const { customerId } = await params;
-    if (!scope.companyIds.includes(customerId)) {
+    if (!scope.isManager && !scope.companyIds.includes(customerId)) {
       return createErrorResponse("AUTH_403", "You can only delete meetings for your own customers.", undefined, 403);
     }
     const body = await request.json();
@@ -286,9 +280,12 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
 
     const existing = await prisma.a1_meetings.findFirst({
       where: { id: meetingId, customer_id: customerId },
-      select: { status: true },
+      select: { status: true, created_by: true },
     });
     if (!existing) return createErrorResponse("NOT_FOUND_001", "Meeting not found", undefined, 404);
+    if (scope.isManager && existing.created_by !== scope.userId) {
+      return createErrorResponse("AUTH_403", "Manager can only delete their own meetings.", undefined, 403);
+    }
     if (existing.status === "completed") {
       return createErrorResponse("MEETING_LOCKED_001", "Completed meetings cannot be deleted.", undefined, 409);
     }
