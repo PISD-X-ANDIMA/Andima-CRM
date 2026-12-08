@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { CustomerListItem } from "@/types/customer";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
+import { formatLocalizedSchedule } from "@/lib/i18n/schedule-format";
 import { TableHeaderSkeleton } from "@/components/ui/Skeleton";
 
 interface Props {
@@ -47,7 +48,7 @@ export function CustomerTable({
   isManager = false,
   footer,
 }: Props) {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
 
   if (error) {
     return (
@@ -140,7 +141,9 @@ export function CustomerTable({
       <div className="space-y-3.5 md:hidden" role="list" aria-label="Company Cards">
         {customers.map((customer) => {
           const execName = customer.createdBy || (customer as any).salesExecutive || "—";
-          const scheduleText = customer.meetingSchedule?.formattedSchedule || t("common.unscheduled", "Unscheduled");
+          const scheduleText = customer.meetingSchedule?.formattedSchedule
+            ? formatLocalizedSchedule(customer.meetingSchedule.formattedSchedule, language)
+            : t("common.unscheduled", "Unscheduled");
 
           return (
             <article
@@ -293,7 +296,9 @@ export function CustomerTable({
           <tbody className="divide-y divide-slate-200 text-sm text-slate-700">
             {customers.map((customer) => {
               const execName = customer.createdBy || (customer as any).salesExecutive || "—";
-              const scheduleText = customer.meetingSchedule?.formattedSchedule || t("common.unscheduled", "Unscheduled");
+              const scheduleText = customer.meetingSchedule?.formattedSchedule
+                ? formatLocalizedSchedule(customer.meetingSchedule.formattedSchedule, language)
+                : t("common.unscheduled", "Unscheduled");
 
               return (
                 <tr key={customer.id} className="min-h-[70px] transition-colors hover:bg-slate-50/70">

@@ -84,11 +84,14 @@ export const en = {
     exportLeaveBlankHint: "Leave both dates blank to export all matching companies.",
     deleting: "Deleting...",
     saving: "Saving...",
+    meetingSchedule: "Meeting Schedule",
   },
   // Dashboard
   dashboard: {
     title: "Sales Executive Dashboard",
     managerTitle: "Manager of Customer Success Dashboard",
+    welcomeBack: "Welcome Back, {name}",
+    overviewToday: "Here's your CRM Overview today!",
     totalCustomer: "Total Customer",
     activeCustomerPortfolio: "Active customer portfolio",
     meetingThisWeek: "Meeting This Week",

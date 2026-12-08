@@ -86,11 +86,14 @@ export const id: TranslationType = {
     exportLeaveBlankHint: "Kosongkan kedua tanggal untuk mengekspor seluruh perusahaan yang sesuai.",
     deleting: "Menghapus...",
     saving: "Menyimpan...",
+    meetingSchedule: "Jadwal Pertemuan",
   },
   // Dashboard
   dashboard: {
     title: "Beranda Sales Executive",
     managerTitle: "Beranda Manager of Customer Success",
+    welcomeBack: "Selamat Datang Kembali, {name}",
+    overviewToday: "Berikut ringkasan CRM Anda hari ini!",
     totalCustomer: "Total Pelanggan",
     activeCustomerPortfolio: "Portofolio pelanggan aktif",
     meetingThisWeek: "Pertemuan Minggu Ini",
