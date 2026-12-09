@@ -1084,6 +1084,20 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
   const checklistSeqRef = useRef<Record<string, number>>({});
   const checklistAbortRef = useRef<Record<string, AbortController>>({});
   const latestChecklistsRef = useRef<Record<string, { label: string; is_verified: boolean }[]>>({});
+  const detailFetchAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!resultModalTask) {
+      detailFetchAbortRef.current?.abort();
+      detailFetchAbortRef.current = null;
+    }
+  }, [resultModalTask]);
+
+  useEffect(() => {
+    return () => {
+      detailFetchAbortRef.current?.abort();
+    };
+  }, []);
 
   const [notesModalError, setNotesModalError] = useState<string | null>(null);
   const [issueModalError, setIssueModalError] = useState<string | null>(null);
@@ -1109,14 +1123,25 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
   };
 
   /** Buka modal lalu lengkapi dengan dokumen asli dari a3_task_documents. */
-  const openTaskWithDocuments = (task: FieldTaskItem, open: (t: FieldTaskItem) => void) => {
+  const openTaskWithDocuments = (
+    task: FieldTaskItem,
+    open: React.Dispatch<React.SetStateAction<FieldTaskItem | null>>
+  ) => {
+    detailFetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    detailFetchAbortRef.current = controller;
+
     const seqAtOpen = checklistSeqRef.current[task.id] || 0;
     delete latestChecklistsRef.current[task.id];
     open(task);
     const rawId = task.id.replace(/^tsk-/, '');
-    fetch(`/api/record-conversation/worksheets/${encodeURIComponent(rawId)}`, { cache: 'no-store' })
+    fetch(`/api/record-conversation/worksheets/${encodeURIComponent(rawId)}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
       .then((res) => res.json())
       .then((json) => {
+        if (controller.signal.aborted) return;
         const detail = json?.data;
         if (!detail) return;
         const documents = Array.isArray(detail.documents)
@@ -1134,16 +1159,21 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
         if (!hasUserToggledSinceOpen && Array.isArray(checklists)) {
           latestChecklistsRef.current[task.id] = checklists;
         }
-        open({
-          ...task,
-          documents,
-          checklists,
-          is_dangerous_goods:
-            typeof detail.is_dangerous_goods === 'boolean' ? detail.is_dangerous_goods : task.is_dangerous_goods,
-          special_handling:
-            typeof detail.special_handling === 'string' ? detail.special_handling : task.special_handling,
-          result_photos: photos.length ? photos : task.result_photos,
-        });
+        // Only enrich the modal if it is still open on this same task; never re-open after Close / Export PDF.
+        open((prev) =>
+          prev && prev.id === task.id
+            ? {
+                ...prev,
+                documents,
+                checklists,
+                is_dangerous_goods:
+                  typeof detail.is_dangerous_goods === 'boolean' ? detail.is_dangerous_goods : prev.is_dangerous_goods,
+                special_handling:
+                  typeof detail.special_handling === 'string' ? detail.special_handling : prev.special_handling,
+                result_photos: photos.length ? photos : prev.result_photos,
+              }
+            : prev
+        );
       })
       .catch(() => undefined);
   };
