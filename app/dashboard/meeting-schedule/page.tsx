@@ -18,6 +18,7 @@ import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 import { formatLocalizedSchedule } from "@/lib/i18n/schedule-format";
 import { PageHeaderSkeleton, Skeleton } from "@/components/ui/Skeleton";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 
 // Hours displayed in the calendar: 08:00 to 18:00 (1 slot = 1 hour, from 08:00-09:00 until 17:00-18:00)
 const hours = Array.from({ length: 10 }, (_, index) => 8 + index);
@@ -989,22 +990,21 @@ export default function MeetingSchedulePage() {
                 </div>
               )}
               <MeetingField label={t("dashboard.company", "Company")} required error={fieldErrors.companyId}>
-                <select
+                <CustomSelect
+                  ariaLabel={t("dashboard.company", "Company")}
                   value={form.companyId}
-                  onChange={(event) => {
-                    const customer = customers.find((item) => item.id === event.target.value);
-                    updateForm("companyId", event.target.value);
+                  onChange={(val) => {
+                    const customer = customers.find((item) => item.id === val);
+                    updateForm("companyId", val);
                     if (customer) updateForm("picName", customer.primaryPic?.fullName || "");
                   }}
-                  className={`${inputClass} ${fieldErrors.companyId ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
-                >
-                  <option value="">{t("meetingSchedule.selectCompany", "Select company")}</option>
-                  {availableCustomers.map((customer) => (
-                    <option key={customer.id} value={customer.id}>
-                      {customer.companyName}
-                    </option>
-                  ))}
-                </select>
+                  placeholder={t("meetingSchedule.selectCompany", "Select company")}
+                  triggerClassName={`h-11 rounded-lg px-3.5 text-sm font-normal ${fieldErrors.companyId ? "!border-rose-400" : ""}`}
+                  options={availableCustomers.map((customer) => ({
+                    value: customer.id,
+                    label: customer.companyName,
+                  }))}
+                />
               </MeetingField>
               <MeetingField label={t("meetingSchedule.date", "Date")} required error={fieldErrors.date}>
                 <input
@@ -1016,20 +1016,17 @@ export default function MeetingSchedulePage() {
                 />
               </MeetingField>
               <MeetingField label={t("meetingSchedule.time", "Time")} required error={fieldErrors.startTime}>
-                <select
+                <CustomSelect
+                  ariaLabel={t("meetingSchedule.time", "Time")}
                   value={form.startTime}
-                  onChange={(event) => updateForm("startTime", event.target.value)}
-                  className={`${inputClass} ${fieldErrors.startTime ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
-                >
-                  <option value="" disabled>
-                    {t("meetingSchedule.timeSlot", "Select a time slot")}
-                  </option>
-                  {selectableSlots.map((slot) => (
-                    <option key={slot.start} value={slot.start}>
-                      {slot.start} - {slot.end}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => updateForm("startTime", val)}
+                  placeholder={t("meetingSchedule.timeSlot", "Select a time slot")}
+                  triggerClassName={`h-11 rounded-lg px-3.5 text-sm font-normal ${fieldErrors.startTime ? "!border-rose-400" : ""}`}
+                  options={selectableSlots.map((slot) => ({
+                    value: slot.start,
+                    label: `${slot.start} - ${slot.end}`,
+                  }))}
+                />
               </MeetingField>
               <MeetingField label={t("meetingSchedule.agendaTopic", "Agenda / Topic")} required error={fieldErrors.agenda}>
                 <div>
@@ -1191,15 +1188,19 @@ export default function MeetingSchedulePage() {
 
               <div className="space-y-4">
                 <MeetingField label={t("dashboard.company", "Company")} required>
-                  <select
+                  <CustomSelect
                     disabled
+                    ariaLabel={t("dashboard.company", "Company")}
                     value={form.companyId}
-                    className={`${inputClass} cursor-not-allowed bg-slate-50`}
-                  >
-                    <option value={selectedMeeting.customer.id}>
-                      {selectedMeeting.customer.companyName}
-                    </option>
-                  </select>
+                    onChange={() => {}}
+                    triggerClassName="h-11 rounded-lg px-3.5 text-sm font-normal"
+                    options={[
+                      {
+                        value: selectedMeeting.customer.id,
+                        label: selectedMeeting.customer.companyName,
+                      },
+                    ]}
+                  />
                 </MeetingField>
                 <MeetingField label={t("meetingSchedule.date", "Date")} required error={fieldErrors.date}>
                   <input
@@ -1210,17 +1211,16 @@ export default function MeetingSchedulePage() {
                   />
                 </MeetingField>
                 <MeetingField label={t("meetingSchedule.time", "Time")} required error={fieldErrors.startTime}>
-                  <select
+                  <CustomSelect
+                    ariaLabel={t("meetingSchedule.time", "Time")}
                     value={form.startTime}
-                    onChange={(event) => updateForm("startTime", event.target.value)}
-                    className={`${inputClass} ${fieldErrors.startTime ? "!border-rose-400 focus:!ring-rose-200" : ""}`}
-                  >
-                    {meetingSlots.map((slot) => (
-                      <option key={slot.start} value={slot.start}>
-                        {slot.start} - {slot.end}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => updateForm("startTime", val)}
+                    triggerClassName={`h-11 rounded-lg px-3.5 text-sm font-normal ${fieldErrors.startTime ? "!border-rose-400" : ""}`}
+                    options={meetingSlots.map((slot) => ({
+                      value: slot.start,
+                      label: `${slot.start} - ${slot.end}`,
+                    }))}
+                  />
                 </MeetingField>
                 <MeetingField label={t("meetingSchedule.agendaTopic", "Agenda / Topic")} required error={fieldErrors.agenda}>
                   <div>
@@ -1401,25 +1401,27 @@ export default function MeetingSchedulePage() {
                         {t("common.completed", "Completed")}
                       </span>
                     ) : (
-                      <select
-                        aria-label="Meeting status"
+                      <CustomSelect
+                        ariaLabel="Meeting status"
                         disabled={saving}
                         value={selectedMeeting.meeting.status || "scheduled"}
-                        onChange={(event) =>
-                          void changeMeetingStatus(event.target.value as "scheduled" | "completed" | "cancelled")
+                        onChange={(val) =>
+                          void changeMeetingStatus(val as "scheduled" | "completed" | "cancelled")
                         }
-                        className={`rounded-full border border-slate-200 px-3 py-1 text-sm font-semibold disabled:opacity-60 ${
+                        className="w-40"
+                        triggerClassName={`h-8 rounded-full px-3 text-xs font-semibold ${
                           selectedMeeting.meeting.status === "cancelled"
-                            ? "bg-slate-100 text-slate-600"
-                            : "bg-blue-50 text-blue-700"
+                            ? "!bg-slate-100 !text-slate-600"
+                            : "!bg-blue-50 !text-blue-700"
                         }`}
-                      >
-                        <option value="scheduled">{t("common.scheduled", "Scheduled")}</option>
-                        {isMeetingPast(selectedMeeting.meeting, selectedDateKey) && (
-                          <option value="completed">{t("common.completed", "Completed")}</option>
-                        )}
-                        <option value="cancelled">{t("common.canceled", "Canceled")}</option>
-                      </select>
+                        options={[
+                          { value: "scheduled", label: t("common.scheduled", "Scheduled") },
+                          ...(isMeetingPast(selectedMeeting.meeting, selectedDateKey)
+                            ? [{ value: "completed", label: t("common.completed", "Completed") }]
+                            : []),
+                          { value: "cancelled", label: t("common.canceled", "Canceled") },
+                        ]}
+                      />
                     )}
                   </dd>
                   <DetailRow

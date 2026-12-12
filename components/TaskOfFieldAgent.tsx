@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useEscapeKey } from '@/lib/hooks/useEscapeKey';
 import { FigmaPagination } from '@/components/ui/FigmaPagination';
+import { CustomSelect } from '@/components/ui/CustomSelect';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import { downloadWorksheetPdf } from '@/lib/pdfWorksheetTemplate';
 import { downloadRecordAttachment } from '@/backend/record_conversation/attachmentUtils';
@@ -2656,19 +2657,21 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                 <label className="block text-xs font-bold text-slate-800 mb-1.5">
                   Customer / Company <span className="text-red-500">*</span>
                 </label>
-                <select
+                <CustomSelect
                   value={customerCompany}
-                  onChange={(e) => setCustomerCompany(e.target.value)}
-                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs font-medium text-slate-800 outline-none focus:border-blue-500 shadow-2xs transition-colors cursor-pointer"
-                >
-                  <option value="">Select Customer / Company</option>
-                  <option value="PT. JPG TransIndonesia">PT. JPG TransIndonesia</option>
-                  <option value="PT. DSV Transport Indonesia">PT. DSV Transport Indonesia</option>
-                  <option value="PT. Geodis Freight Forwarding">PT. Geodis Freight Forwarding</option>
-                  <option value="PT. Samudera Logistik">PT. Samudera Logistik</option>
-                  <option value="PT Maju Jaya">PT Maju Jaya</option>
-                  <option value="PT Sejahtera">PT Sejahtera</option>
-                </select>
+                  onChange={setCustomerCompany}
+                  placeholder="Select Customer / Company"
+                  options={[
+                    { value: '', label: 'Select Customer / Company' },
+                    { value: 'PT. JPG TransIndonesia', label: 'PT. JPG TransIndonesia' },
+                    { value: 'PT. DSV Transport Indonesia', label: 'PT. DSV Transport Indonesia' },
+                    { value: 'PT. Geodis Freight Forwarding', label: 'PT. Geodis Freight Forwarding' },
+                    { value: 'PT. Samudera Logistik', label: 'PT. Samudera Logistik' },
+                    { value: 'PT Maju Jaya', label: 'PT Maju Jaya' },
+                    { value: 'PT Sejahtera', label: 'PT Sejahtera' },
+                  ]}
+                  triggerClassName="w-full justify-between px-3.5 py-2.5 text-xs font-medium border-slate-300"
+                />
               </div>
 
               {/* Field 4: Sales Executive (PIC) */}
@@ -2814,21 +2817,19 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                   </label>
                   <span className="text-[11px] text-slate-400 font-medium">HRMS Database Connected</span>
                 </div>
-                <div className="relative">
-                  <select
-                    value={selectedAgent}
-                    onChange={(e) => setSelectedAgent(e.target.value)}
-                    className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-100 appearance-none cursor-pointer pr-10"
-                  >
-                    <option value="">Select Field Agent from HRMS...</option>
-                    {AVAILABLE_FIELD_AGENTS.map(agent => (
-                      <option key={agent.name} value={agent.name}>
-                        {agent.name} — {agent.shift} ({agent.role})
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown size={14} className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400" />
-                </div>
+                <CustomSelect
+                  value={selectedAgent}
+                  onChange={setSelectedAgent}
+                  placeholder="Select Field Agent from HRMS..."
+                  options={[
+                    { value: '', label: 'Select Field Agent from HRMS...' },
+                    ...AVAILABLE_FIELD_AGENTS.map(agent => ({
+                      value: agent.name,
+                      label: `${agent.name} — ${agent.shift} (${agent.role})`,
+                    })),
+                  ]}
+                  triggerClassName="w-full justify-between px-3.5 py-2.5 text-xs border-slate-200"
+                />
               </div>
 
               {/* Field: FORM TEMPLATE * */}
@@ -3007,23 +3008,18 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                     <span>HRMS Sync Active</span>
                   </span>
                 </div>
-                <div className="relative">
-                  <select
-                    value={reassignAgent}
-                    onChange={(e) => setReassignAgent(e.target.value)}
-                    className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-100 appearance-none cursor-pointer pr-10"
-                  >
-                    <option value="" disabled>Select replacement agent from HRMS...</option>
-                    {AVAILABLE_FIELD_AGENTS
-                      .filter(agent => agent.name !== reassignModalTask.field_agent_name)
-                      .map(agent => (
-                        <option key={agent.name} value={agent.name}>
-                          {agent.name} — {agent.shift} ({agent.role})
-                        </option>
-                      ))}
-                  </select>
-                  <ChevronDown size={14} className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400" />
-                </div>
+                <CustomSelect
+                  value={reassignAgent}
+                  onChange={setReassignAgent}
+                  placeholder="Select replacement agent from HRMS..."
+                  options={AVAILABLE_FIELD_AGENTS
+                    .filter(agent => agent.name !== reassignModalTask.field_agent_name)
+                    .map(agent => ({
+                      value: agent.name,
+                      label: `${agent.name} — ${agent.shift} (${agent.role})`,
+                    }))}
+                  triggerClassName="w-full justify-between px-3.5 py-2.5 text-xs border-slate-200"
+                />
                 <p className="text-[10px] text-slate-400 mt-1">
                   List automatically filters standby/available inspectors in the target area.
                 </p>
@@ -4526,21 +4522,19 @@ export default function TaskOfFieldAgent({ currentUser }: TaskOfFieldAgentProps)
                   <label className="text-xs font-bold text-slate-800 mb-1.5 block">
                     Kategori Kendala <span className="text-red-500">*</span>
                   </label>
-                  <div className="relative">
-                    <select
-                      value={backupCategory}
-                      onChange={(e) => setBackupCategory(e.target.value)}
-                      className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 font-medium outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-100 appearance-none cursor-pointer pr-10 shadow-2xs transition-colors"
-                    >
-                      <option value="Selisih Koli / Gross Weight">Selisih Koli / Gross Weight</option>
-                      <option value="Kerusakan Kemasan Fisik Kargo">Kerusakan Kemasan Fisik Kargo</option>
-                      <option value="Segel Kontainer Rusak / Tidak Sesuai">Segel Kontainer Rusak / Tidak Sesuai</option>
-                      <option value="Kendala Dokumen Bea Cukai / Pelabuhan">Kendala Dokumen Bea Cukai / Pelabuhan</option>
-                      <option value="Armada Rusak / Butuh Armada Pengganti">Armada Rusak / Butuh Armada Pengganti</option>
-                      <option value="Lainnya / Force Majeure">Lainnya / Force Majeure</option>
-                    </select>
-                    <ChevronDown size={14} className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400" />
-                  </div>
+                  <CustomSelect
+                    value={backupCategory}
+                    onChange={setBackupCategory}
+                    options={[
+                      { value: 'Selisih Koli / Gross Weight', label: 'Selisih Koli / Gross Weight' },
+                      { value: 'Kerusakan Kemasan Fisik Kargo', label: 'Kerusakan Kemasan Fisik Kargo' },
+                      { value: 'Segel Kontainer Rusak / Tidak Sesuai', label: 'Segel Kontainer Rusak / Tidak Sesuai' },
+                      { value: 'Kendala Dokumen Bea Cukai / Pelabuhan', label: 'Kendala Dokumen Bea Cukai / Pelabuhan' },
+                      { value: 'Armada Rusak / Butuh Armada Pengganti', label: 'Armada Rusak / Butuh Armada Pengganti' },
+                      { value: 'Lainnya / Force Majeure', label: 'Lainnya / Force Majeure' },
+                    ]}
+                    triggerClassName="w-full justify-between px-3.5 py-2.5 text-xs font-medium border-slate-300"
+                  />
                 </div>
 
                 {/* 3. Tingkat Prioritas * */}

@@ -21,6 +21,7 @@ import { useManagerFilter } from "@/lib/hooks/useManagerFilter";
 import InteractionTab from "@/components/InteractionTab";
 import { PageHeaderSkeleton, PaginationSkeleton, Skeleton, TableHeaderSkeleton, TablePageSkeleton, TableSkeleton } from "@/components/ui/Skeleton";
 import { FigmaPagination } from "@/components/ui/FigmaPagination";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 import { SuccessToast } from "@/components/ui/SuccessToast";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 import { downloadRecordAttachment } from "@/backend/record_conversation/attachmentUtils";
@@ -461,33 +462,29 @@ export default function RecordConversationPage() {
 
           <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3 sm:gap-4">
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
-              <div className="relative min-w-0">
-                <select
-                  aria-label={t("manager.allChannels", "All Channels")}
-                  value={channelFilter}
-                  onChange={(e) => setChannelFilter(e.target.value)}
-                  className="h-10 w-full sm:w-auto appearance-none rounded-xl border border-slate-200 bg-white px-3 sm:px-4 pr-8 sm:pr-9 text-sm font-medium text-slate-700 shadow-2xs hover:border-slate-300 focus:border-blue-500 focus:outline-hidden"
-                >
-                  <option value="All">{t("manager.allChannels", "All Channels")}</option>
-                  <option value="WhatsApp">WhatsApp</option>
-                  <option value="Meeting">Meeting</option>
-                  <option value="Phone">Phone</option>
-                  <option value="Email">Email</option>
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-2.5 sm:right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              </div>
-              <div className="relative min-w-0">
-                <select
-                  aria-label={t("manager.allRecords", "All Records")}
-                  value={backupFilter}
-                  onChange={(e) => setBackupFilter(e.target.value as "all" | "need")}
-                  className="h-10 w-full sm:w-auto appearance-none rounded-xl border border-slate-200 bg-white px-3 sm:px-4 pr-8 sm:pr-9 text-sm font-medium text-slate-700 shadow-2xs hover:border-slate-300 focus:border-blue-500 focus:outline-hidden"
-                >
-                  <option value="all">{t("manager.allRecords", "All Records")}</option>
-                  <option value="need">Need Assistance</option>
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-2.5 sm:right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              </div>
+              <CustomSelect
+                ariaLabel={t("manager.allChannels", "All Channels")}
+                value={channelFilter}
+                onChange={setChannelFilter}
+                className="min-w-0 sm:min-w-[155px]"
+                options={[
+                  { value: "All", label: t("manager.allChannels", "All Channels") },
+                  { value: "WhatsApp", label: "WhatsApp" },
+                  { value: "Meeting", label: "Meeting" },
+                  { value: "Phone", label: "Phone" },
+                  { value: "Email", label: "Email" },
+                ]}
+              />
+              <CustomSelect
+                ariaLabel={t("manager.allRecords", "All Records")}
+                value={backupFilter}
+                onChange={(val) => setBackupFilter(val as "all" | "need")}
+                className="min-w-0 sm:min-w-[165px]"
+                options={[
+                  { value: "all", label: t("manager.allRecords", "All Records") },
+                  { value: "need", label: t("manager.needBackup", "Need Assistance") },
+                ]}
+              />
             </div>
 
             <div className="relative w-full sm:flex-1 min-w-0 sm:min-w-[220px]">
