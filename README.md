@@ -6,7 +6,7 @@ Sistem Customer Relationship Management (CRM) berbasis **Next.js (App Router)** 
 
 ## 1. Alur Pembuatan Sistem (Arsitektur & Tahapan Pengembangan)
 
-Andima CRM dibangun secara modular menggunakan arsitektur **Next.js App Router** (SSR + Client Components + API Route Handlers) dengan **Supabase** (autentikasi + object storage + master job) dan **Neon** (database operasional utama via Prisma). Secara garis besar, alur pembangunannya terdiri dari tahapan berikut:
+Andima CRM dibangun secara modular menggunakan arsitektur **Next.js App Router** (SSR + Client Components + API Route Handlers) dengan **Supabase** (autentikasi + object storage + master job) dan **Neon / Aiven PostgreSQL** (database operasional utama via Prisma). Secara garis besar, alur pembangunannya terdiri dari tahapan berikut:
 
 1. **Inisialisasi Proyek & Fondasi Autentikasi Berbasis HRMS**
    - Inisialisasi aplikasi menggunakan **Next.js 16**, **React 19**, **TypeScript**, dan **Tailwind CSS v4**.
@@ -206,12 +206,12 @@ customer-success
 | **Package Manager** | `pnpm 10.33.0` (atau `npm 11.19.0`) | Sesuai `packageManager: "pnpm@10.33.0"` di `package.json` |
 | **Framework** | `Next.js 16.3.5` | App Router (`next dev --webpack` untuk mode dev) |
 | **UI & Bahasa** | `React 19.2.8`, `React DOM 19.2.8`, `TypeScript ^5`, `Tailwind CSS ^4` | — |
-| **Database Operasional (utama)** | **Neon (Managed PostgreSQL)** | Menyimpan tabel operasional `a1_*`, `a2_*`, `a3_*` + cermin HRMS (`b2_register`, `d3_*`), diakses via **Prisma** (`NEON_DATABASE_URL`) |
+| **Database Operasional (utama)** | **Neon / Aiven (Managed PostgreSQL)** | Menyimpan tabel operasional `a1_*`, `a2_*`, `a3_*` + cermin HRMS (`b2_register`, `d3_*`), diakses via **Prisma** (`NEON_DATABASE_URL`, mendukung SSL & pool khusus Aiven Free tier) |
 | **Database Auth, Storage & Master Job** | **Supabase (Managed PostgreSQL)** | Supabase Auth (`auth.users`), object Storage (lampiran), dan master job `corp_jobs` |
-| **ORM & Driver DB** | `prisma 7.10.1`, `@prisma/client 7.10.1`, `@prisma/adapter-pg 7.10.1`, `pg ^8.23.1` | Prisma v7 menggunakan adapter `pg` |
+| **ORM & Driver DB** | `prisma 7.10.1`, `@prisma/client 7.10.1`, `@prisma/adapter-pg 7.10.1`, `pg ^8.23.1` | Prisma v7 menggunakan adapter `pg` (`lib/prisma.ts`) |
 | **Web Server / Proxy** | **Nginx** + Process Manager (`PM2` / `systemd`) | Reverse proxy HTTP/HTTPS ke server Next.js (`127.0.0.1:3000`) |
 
-> **Catatan Versi Database:** Engine PostgreSQL dikelola langsung oleh layanan *managed* **Supabase** dan **Neon** (kompatibel dengan PostgreSQL 15/16/17). Tidak ada instance PostgreSQL lokal yang di-pin di repositori ini. Rincian pembagian tabel, relasi, dan perilaku data ada di bagian **10. Arsitektur & Perilaku Database**.
+> **Catatan Versi Database:** Engine PostgreSQL dikelola langsung oleh layanan *managed* **Supabase** dan **Neon / Aiven PostgreSQL** (kompatibel dengan PostgreSQL 15/16/17). Tidak ada instance PostgreSQL lokal yang di-pin di repositori ini. Rincian pembagian tabel, relasi, dan perilaku data ada di bagian **10. Arsitektur & Perilaku Database**.
 
 ### Dependensi Utama (`package.json`)
 
@@ -243,8 +243,10 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="<supabase-anon-or-publishable-key>"
 SUPABASE_SERVICE_ROLE_KEY="<supabase-service-role-key>"
 NEXT_PUBLIC_SUPABASE_STORAGE_BUCKET="a2-record-documents"
 
-# Neon / Prisma (Wajib untuk validasi Prisma & script migrasi A2)
-NEON_DATABASE_URL="postgresql://<user>:<password>@<neon-host-unpooled>/<db>?sslmode=require"
+# Database Operasional / Prisma (Neon atau Aiven PostgreSQL — wajib)
+# - Untuk Neon: gunakan URL unpooled dengan ?sslmode=require
+# - Untuk Aiven (*.aivencloud.com): lib/prisma.ts otomatis menangani SSL self-signed CA dan batas pool (max: 1)
+NEON_DATABASE_URL="postgresql://<user>:<password>@<host>:<port>/<db>?sslmode=require"
 ```
 
 ---
@@ -300,7 +302,9 @@ Hasil build production akan tersimpan di direktori `.next/`.
 
 ### 7.1 Migrasi Supabase (`supabase/migrations/*.sql`)
 
-Seluruh skrip skema tabel, indeks, dan kebijakan Row-Level Security (RLS) berada di folder `supabase/migrations/` (berurutan dari `20260930000000_a3_field_agent.sql` hingga `202612010001_a2_alert_notes_and_read_state.sql`).
+Skrip skema tabel, indeks, dan kebijakan Row-Level Security (RLS) berada di folder `supabase/migrations/`:
+- **Target Supabase** (`20260930000000_a3_field_agent.sql` hingga `202612010001_a2_alert_notes_and_read_state.sql`, serta `202612020002_a3_field_agent_sales.sql`) — dijalankan ke proyek Supabase.
+- **Target Neon / Aiven (Prisma DB)** (`202612020001_a2_full_schema_neon.sql`, `202612020003_a3_field_agent_sales_neon.sql`, `202612020004_a3_core_tables_neon.sql`, `202612020005_a3_verification_history_neon.sql`) — **jangan** dijalankan ke Supabase.
 
 **Opsi A — Menggunakan Supabase CLI:**
 ```bash
@@ -310,31 +314,36 @@ supabase db push
 
 **Opsi B — Melalui Supabase Dashboard (SQL Editor):**
 1. Buka **Supabase Dashboard** → **SQL Editor**.
-2. Jalankan file SQL di `supabase/migrations/` secara berurutan berdasarkan prefix tanggal.
+2. Jalankan file SQL target Supabase di `supabase/migrations/` secara berurutan berdasarkan prefix tanggal.
 
-### 7.2 Migrasi Database Squad A2 ke Neon (`prisma/` & `scripts/`)
+### 7.2 Migrasi & Seeding Database Operasional (`prisma/` & `scripts/`)
 
-Detail lengkap arsitektur pemisahan tabel A2 tersedia di `docs/integration/A2_DATABASE_SCHEMA_AND_MIGRATION.md`.
+Detail lengkap arsitektur pemisahan tabel A2 dan A3 tersedia di `docs/integration/A2_DATABASE_SCHEMA_AND_MIGRATION.md` dan `docs/integration/A3_NEON_MIGRATION_NOTES.md`.
 
 > **Peringatan Penting:**
-> **JANGAN PERNAH** menjalankan `prisma db push` ke database `neondb`, karena database tersebut juga berisi tabel divisi lain di luar `prisma/schema.prisma`.
+> **JANGAN PERNAH** menjalankan `prisma db push` ke database operasional (`NEON_DATABASE_URL`), karena database tersebut juga berisi tabel divisi lain di luar `prisma/schema.prisma`.
 
-Langkah validasi & migrasi data dari Supabase ke Neon:
+Langkah validasi, migrasi, & seeding data:
 
-1. Validasi schema Prisma dan cek kesesuaian tabel Neon (read-only):
+1. Validasi schema Prisma dan cek kesesuaian tabel database operasional (read-only):
    ```bash
    pnpm exec prisma validate
    pnpm exec prisma db pull --print
    ```
 
-2. Cek perbandingan jumlah baris Supabase vs Neon tanpa menulis data:
+2. Cek perbandingan jumlah baris Supabase vs database tujuan tanpa menulis data:
    ```bash
    node scripts/migrate-a2-rest-to-neon.mjs --verify-only
    ```
 
-3. Buat tabel A2 (`IF NOT EXISTS`) dan salin data dari Supabase ke Neon:
+3. Buat tabel A2 (`IF NOT EXISTS`) dan salin data dari Supabase ke database tujuan:
    ```bash
    node scripts/migrate-a2-rest-to-neon.mjs
+   ```
+
+4. *(Opsional)* Jalankan seeder idempoten data dummy A1 (customer & meeting) lewat Prisma:
+   ```bash
+   node prisma/seed.mjs
    ```
 
 ---
@@ -354,7 +363,7 @@ Pada server production (Ubuntu/Debian Linux), **Next.js** dijalankan di port int
 
 2. Clone/pull repositori, siapkan `.env.local`, install dependensi, dan build aplikasi:
    ```bash
-   git pull origin week9
+   git pull origin main
    pnpm install --frozen-lockfile
    pnpm build
    ```
@@ -447,7 +456,7 @@ curl -I http://127.0.0.1:3000
 - `components/` — Komponen UI modular (`dashboard/`, `customer/`, `field-agent/`, `ui/`, serta `InteractionTab.tsx` & `TaskOfFieldAgent.tsx`)
 - `lib/` — Utilitas inti: `auth/roles.ts` (RBAC berbasis `b2_register` & `d3_positions`), `i18n/` (kamus bilingual `en.ts` & `id.ts`), `services/`, `supabase/`, `validation/`
 - `backend/record_conversation/` — Service layer modul Record Conversation (Squad A2)
-- `prisma/` — Skema Prisma untuk tabel Squad A2 di Neon
+- `prisma/` — Skema Prisma (`schema.prisma`) untuk tabel operasional A1, A2, A3, dan cermin HRMS di Neon/Aiven PostgreSQL, serta skrip seeder idempoten (`seed.mjs`)
 - `supabase/migrations/` — Skrip SQL migrasi skema & RLS Supabase
 - `deploy/nginx.conf` — Template konfigurasi reverse proxy Nginx
 - `scripts/` — Script utilitas migrasi & verifikasi role akses
@@ -467,19 +476,24 @@ curl -I http://127.0.0.1:3000
 
 ## 10. Arsitektur & Perilaku Database
 
-### 10.1 Dua Database: Neon dan Supabase
+### 10.1 Dua Database: Neon / Aiven PostgreSQL dan Supabase
 
 Aplikasi memakai **dua database PostgreSQL** yang dikelola pihak ketiga (*managed*). Keduanya tidak terhubung langsung satu sama lain — relasi antar-database dijaga oleh kode aplikasi.
 
 | Database | Peran | Teknologi akses | Isi |
 |---|---|---|---|
-| **Neon** | Database operasional utama (A1 + A2 + A3 + cermin HRMS) | **Prisma** (`lib/prisma.ts`, `NEON_DATABASE_URL`) | `a1_customers`, `a1_meetings`, `a2_record_conversations`, `a2_conversation_alerts`, `a2_field_task_notes`, `a3_tasks`, `a3_task_handovers`, `a3_task_documents`, `job_verifications`, `job_history`, `a3_field_agent_sales`, `b2_register`, `d3_departments`, `d3_positions`, `d3_employee` |
-| **Supabase** | Autentikasi, penyimpanan file, dan master job A3 | Supabase JS Client (browser & server) | `auth.users` (Supabase Auth), Storage bucket `a2-record-documents`, `corp_jobs` |
+| **Neon / Aiven PostgreSQL** | Database operasional utama (A1 + A2 + A3 + cermin HRMS) | **Prisma** (`lib/prisma.ts`, `NEON_DATABASE_URL`) | `a1_customers`, `a1_meetings`, `a2_record_conversations`, `a2_conversation_alerts`, `a2_field_task_notes`, `a3_tasks`, `a3_task_handovers`, `a3_task_documents`, `job_verifications`, `job_history`, `a3_field_agent_sales`, `b2_register`, `d3_departments`, `d3_positions`, `d3_employee` |
+| **Supabase** | Autentikasi, penyimpanan file, dan master job A3 | Supabase JS Client (browser & server) | `auth.users` (Supabase Auth), Storage bucket `a2-record-documents` & `A3-field-agent-documents.`, `corp_jobs` |
+
+**Konfigurasi Adapter Prisma (`lib/prisma.ts`):**
+- Variabel lingkungan tetap memakai nama `NEON_DATABASE_URL`, tetapi adapter `@prisma/adapter-pg` mendukung **Neon** maupun **Aiven PostgreSQL** (`*.aivencloud.com`).
+- Jika host berakhiran `.aivencloud.com`, parameter `sslmode` dihapus dari URL dan koneksi otomatis memakai `ssl: { rejectUnauthorized: false }` (dukungan sertifikat CA self-signed Aiven) dengan batas pool `max: 1` (menyesuaikan kuota koneksi Aiven Free tier).
+- Untuk host non-Aiven (seperti Neon), `sslmode=require` dinaikkan menjadi `verify-full` dengan pool `max: 2`.
 
 **Kenapa dua database:**
-- Squad A2 awalnya menaruh datanya di Supabase. Kemudian diputuskan memisahkan data A2 ke Neon agar tiap squad punya batas kepemilikan yang jelas. Seiring waktu, tabel A1 dan A3 ikut dipindahkan ke Neon, sehingga Neon kini menjadi database operasional utama.
+- Squad A2 awalnya menaruh datanya di Supabase, lalu dipisahkan ke database operasional eksternal (Neon, dan kini juga mendukung Aiven PostgreSQL) agar tiap squad punya batas kepemilikan yang jelas. Seiring waktu, tabel A1 dan A3 ikut dipindahkan ke sana sebagai database operasional utama.
 - Supabase tetap dipertahankan untuk **Auth** (login, token JWT, `app_metadata`) dan **Storage** (file lampiran), karena keduanya sudah terintegrasi erat dengan alur login aplikasi.
-- `corp_jobs` (master data job A3) masih berada di Supabase; `a3_tasks` di Neon menunjuk ke sana secara logis.
+- `corp_jobs` (master data job A3) masih berada di Supabase; `a3_tasks` di database operasional menunjuk ke sana secara logis.
 
 ### 10.2 Daftar Tabel per Modul
 
@@ -508,6 +522,8 @@ Karena tabel tersebar di dua database, ada dua jenis relasi:
 1. **Foreign key fisik (dalam satu database yang sama)** — dijaga oleh PostgreSQL:
    - `a2_conversation_alerts.conversation_id` → `a2_record_conversations.id` (`ON DELETE CASCADE`)
    - `a1_meetings.customer_id` → `a1_customers.id` (`ON DELETE CASCADE`)
+   - `a1_customers.created_by` → `b2_register.id` (`ON DELETE SET NULL`)
+   - `a1_meetings.created_by` → `b2_register.id` (`ON DELETE SET NULL`)
    - `a3_task_handovers.task_id` / `a3_task_documents.task_id` → `a3_tasks.id` (`ON DELETE CASCADE`)
    - `d3_employee.position_id` → `d3_positions.id`, `d3_employee.department_id` → `d3_departments.id`, `d3_positions.department_id` → `d3_departments.id`
 
@@ -548,8 +564,8 @@ Karena tabel tersebar di dua database, ada dua jenis relasi:
         [Notifikasi Sales] ── HeaderNotificationBell baca GET /api/record-conversation/alerts
 ```
 
-### 10.6 Status Migrasi A2
+### 10.6 Status Migrasi Database (A1, A2, & A3)
 
-Cutover tabel A2 dari Supabase ke Neon **sudah selesai** — aplikasi membaca dan menulis `a2_record_conversations`, `a2_conversation_alerts`, dan `a2_field_task_notes` lewat Prisma ke Neon. Detail teknis dan langkah cutover ada di [`docs/integration/A2_DATABASE_SCHEMA_AND_MIGRATION.md`](docs/integration/A2_DATABASE_SCHEMA_AND_MIGRATION.md).
+Cutover tabel operasional **A1, A2, dan A3** ke database Prisma (`NEON_DATABASE_URL` — Neon / Aiven PostgreSQL) **sudah selesai** — seluruh pembacaan dan penulisan tabel A1, A2 (`a2_record_conversations`, `a2_conversation_alerts`, `a2_field_task_notes`), dan A3 (`a3_tasks`, `a3_task_handovers`, `a3_task_documents`, `job_verifications`, `job_history`, `a3_field_agent_sales`) berjalan melalui Prisma, sementara `corp_jobs`, Supabase Auth, dan Storage tetap di Supabase. Detail teknis dan riwayat migrasi tersedia di [`docs/integration/A2_DATABASE_SCHEMA_AND_MIGRATION.md`](docs/integration/A2_DATABASE_SCHEMA_AND_MIGRATION.md) dan [`docs/integration/A3_NEON_MIGRATION_NOTES.md`](docs/integration/A3_NEON_MIGRATION_NOTES.md).
 
-> **Peringatan keras:** **JANGAN PERNAH** menjalankan `prisma db push` ke database Neon `neondb`. Database itu berisi puluhan tabel lain di luar `prisma/schema.prisma`; Prisma akan menganggap tabel-tabel itu sampah dan menawarkan untuk menghapusnya. Gunakan `prisma db pull --print` (baca saja) atau script migrasi yang aman.
+> **Peringatan keras:** **JANGAN PERNAH** menjalankan `prisma db push` ke database operasional (`NEON_DATABASE_URL`). Database tersebut berisi puluhan tabel lain di luar `prisma/schema.prisma`; Prisma akan menganggap tabel-tabel itu tidak dikenal dan menawarkan untuk menghapusnya. Gunakan `prisma db pull --print` (baca saja) atau script migrasi SQL yang aman.
