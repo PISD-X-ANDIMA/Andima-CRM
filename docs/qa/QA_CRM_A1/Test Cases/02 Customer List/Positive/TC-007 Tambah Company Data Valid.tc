@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-007 | UC-06 Menambah Company | Basic Flow&#xd;
+Skenario: Menambah pelanggan baru dengan data lengkap dan valid&#xd;
+Hasil yang diharapkan: Muncul pesan 'Company added successfully' dan baris company baru tampil di tabel Customer List</description>
+   <name>TC-007 Tambah Company Data Valid</name>
+   <tag>Basic Flow,UC-06</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>f71344bc-c6de-5b5d-9cc7-bef6af8a8f4d</testCaseGuid>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>c93460d2-f5c8-560e-ad25-5af60c8a8a2d</variableId>
+   </variableLinks>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>343b3c11-e185-52b0-98de-b72cc65b6bdc</variableId>
+   </variableLinks>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>461e7be2-6da5-5cca-ac26-b249431cb519</variableId>
+   </variableLinks>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>9139464d-bf61-5286-8c52-18d0dde84966</variableId>
+   </variableLinks>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>3f7c1e22-d260-5dd0-9078-24a6a489c7c1</variableId>
+   </variableLinks>
+   <variable>
+      <defaultValue>'PT Bentala Nusa Ekspedisi'</defaultValue>
+      <description></description>
+      <id>c93460d2-f5c8-560e-ad25-5af60c8a8a2d</id>
+      <masked>false</masked>
+      <name>add_company_name</name>
+   </variable>
+   <variable>
+      <defaultValue>'Rizky Maulana'</defaultValue>
+      <description></description>
+      <id>343b3c11-e185-52b0-98de-b72cc65b6bdc</id>
+      <masked>false</masked>
+      <name>add_pic_name</name>
+   </variable>
+   <variable>
+      <defaultValue>'Indonesia (+62)'</defaultValue>
+      <description></description>
+      <id>461e7be2-6da5-5cca-ac26-b249431cb519</id>
+      <masked>false</masked>
+      <name>add_kode_negara</name>
+   </variable>
+   <variable>
+      <defaultValue>'81398276541'</defaultValue>
+      <description></description>
+      <id>9139464d-bf61-5286-8c52-18d0dde84966</id>
+      <masked>false</masked>
+      <name>add_pic_phone_number</name>
+   </variable>
+   <variable>
+      <defaultValue>'Jl. Gatot Subroto Kav. 52, Kuningan, Jakarta Selatan'</defaultValue>
+      <description></description>
+      <id>3f7c1e22-d260-5dd0-9078-24a6a489c7c1</id>
+      <masked>false</masked>
+      <name>add_address</name>
+   </variable>
+</TestCaseEntity>

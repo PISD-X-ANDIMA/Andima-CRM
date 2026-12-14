@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-009 | UC-06 Menambah Company | Alternative Flow
+Skenario: Menambah pelanggan dengan nomor PIC 7 digit, lalu mencoba nomor 14 digit
+Hasil yang diharapkan: Nomor 7 digit ditolak dengan pesan nomor PIC tidak valid dan form tetap terbuka; nomor 14 digit otomatis terpotong menjadi 13 digit</description>
+   <name>TC-009 Tambah Company Nomor PIC Kurang dari 8 atau Lebih dari 13 Digit</name>
+   <tag>UC-06, Alternative Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>ac0c3cd7-81d5-4e1d-b3e7-1269b25c960c</testCaseGuid>
+   <variable>
+      <defaultValue>'PT Garuda Prima Logistik'</defaultValue>
+      <description></description>
+      <id>ae704dea-9191-4131-890e-0f6fefc9fcb1</id>
+      <masked>false</masked>
+      <name>add_company_name</name>
+   </variable>
+   <variable>
+      <defaultValue>'Hendra Wijaya'</defaultValue>
+      <description></description>
+      <id>219fb2f3-9e94-46e6-aba3-96962611ece2</id>
+      <masked>false</masked>
+      <name>add_pic_name</name>
+   </variable>
+   <variable>
+      <defaultValue>'Indonesia (+62)'</defaultValue>
+      <description></description>
+      <id>fbd5102d-b155-4f35-92ce-b9270b4898cb</id>
+      <masked>false</masked>
+      <name>add_kode_negara</name>
+   </variable>
+   <variable>
+      <defaultValue>'8123456'</defaultValue>
+      <description></description>
+      <id>cacffaa9-1002-49a8-b75c-10b5ab9cfa9a</id>
+      <masked>false</masked>
+      <name>pic_phone_7_digit</name>
+   </variable>
+   <variable>
+      <defaultValue>'Jl. Ahmad Yani No. 88, Semarang'</defaultValue>
+      <description></description>
+      <id>777073d5-c9f8-4ed3-bb7d-8f016b0e189a</id>
+      <masked>false</masked>
+      <name>add_address</name>
+   </variable>
+   <variable>
+      <defaultValue>'81234567890123'</defaultValue>
+      <description></description>
+      <id>14779db9-2014-4991-91b9-17ffeb492515</id>
+      <masked>false</masked>
+      <name>pic_phone_14_digit</name>
+   </variable>
+   <variable>
+      <defaultValue>'8123456789012'</defaultValue>
+      <description></description>
+      <id>98c67db6-0f78-4281-b614-cb6c7f0c75da</id>
+      <masked>false</masked>
+      <name>pic_phone_13_digit</name>
+   </variable>
+</TestCaseEntity>

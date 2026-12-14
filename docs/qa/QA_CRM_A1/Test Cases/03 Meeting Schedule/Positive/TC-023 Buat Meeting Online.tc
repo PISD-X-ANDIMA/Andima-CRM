@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-023 | UC-13 Membuat Meeting | Alternative Flow
+Skenario: Membuat meeting Online (Link) sekali jalan pada slot kosong
+Hasil yang diharapkan: Meeting tersimpan dan kartunya tampil pada slot yang dipilih</description>
+   <name>TC-023 Buat Meeting Online</name>
+   <tag>UC-13, Alternative Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>5fd8041a-2e89-49d1-8052-74fcb640c893</testCaseGuid>
+   <variable>
+      <defaultValue>'PT Samudera Maritim Perkasa'</defaultValue>
+      <description></description>
+      <id>199a7ced-558b-40aa-aeb6-5cc285970ede</id>
+      <masked>false</masked>
+      <name>meeting_company</name>
+   </variable>
+   <variable>
+      <defaultValue>'Dewi Lestari'</defaultValue>
+      <description></description>
+      <id>717bd943-bced-4744-92a7-c3799096a100</id>
+      <masked>false</masked>
+      <name>meeting_pic_name</name>
+   </variable>
+   <variable>
+      <defaultValue>'17/12/2026'</defaultValue>
+      <description></description>
+      <id>bcfb1245-b67b-43a4-8991-d3703ff17010</id>
+      <masked>false</masked>
+      <name>meeting_date</name>
+   </variable>
+   <variable>
+      <defaultValue>'13:00 - 14:00'</defaultValue>
+      <description></description>
+      <id>4e21448e-879e-4547-9587-3aad9dcac5b8</id>
+      <masked>false</masked>
+      <name>meeting_time</name>
+   </variable>
+   <variable>
+      <defaultValue>'Presentasi layanan freight forwarding'</defaultValue>
+      <description></description>
+      <id>34ea4377-c624-4777-9a18-2a40b1e94865</id>
+      <masked>false</masked>
+      <name>meeting_agenda</name>
+   </variable>
+   <variable>
+      <defaultValue>'https://meet.google.com/abc-defg-hij'</defaultValue>
+      <description></description>
+      <id>2fcc880d-6bcf-478a-a3fb-575069573d2e</id>
+      <masked>false</masked>
+      <name>meeting_link</name>
+   </variable>
+</TestCaseEntity>

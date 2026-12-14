@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-021 | UC-13 Membuat Meeting | Basic Flow
+Skenario: Membuat meeting Offline sekali jalan (One-time) pada slot kosong
+Hasil yang diharapkan: Modal tertutup dan kartu meeting tampil pada slot yang dipilih (Scheduled)</description>
+   <name>TC-021 Buat Meeting Offline Sekali Jalan</name>
+   <tag>UC-13, Basic Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>ed03a868-782d-5841-8037-f978db614973</testCaseGuid>
+   <variable>
+      <defaultValue>'PT Cipta Sarana Transindo'</defaultValue>
+      <description></description>
+      <id>9aba7ebf-d3df-5ed0-aa44-f212a52621cd</id>
+      <masked>false</masked>
+      <name>meeting_company</name>
+   </variable>
+   <variable>
+      <defaultValue>'Ratna Sari'</defaultValue>
+      <description></description>
+      <id>10db89d6-3de8-5aa0-a75b-0d0ff2430f6f</id>
+      <masked>false</masked>
+      <name>meeting_pic_name</name>
+   </variable>
+   <variable>
+      <defaultValue>'14/12/2026'</defaultValue>
+      <description></description>
+      <id>a2298e3d-a032-5079-a3ef-a88db1a0d6dd</id>
+      <masked>false</masked>
+      <name>meeting_date</name>
+   </variable>
+   <variable>
+      <defaultValue>'10:00 - 11:00'</defaultValue>
+      <description></description>
+      <id>ea604893-e7a4-5ba2-8926-d4c66f607198</id>
+      <masked>false</masked>
+      <name>meeting_time</name>
+   </variable>
+   <variable>
+      <defaultValue>'Penawaran layanan cold chain'</defaultValue>
+      <description></description>
+      <id>3e626c8b-16cc-5575-9b71-e9e5a0a52e81</id>
+      <masked>false</masked>
+      <name>meeting_agenda</name>
+   </variable>
+   <variable>
+      <defaultValue>'Kantor PT Cipta Sarana Transindo'</defaultValue>
+      <description></description>
+      <id>6fbc23f6-791c-578f-8203-b706bcda1ab4</id>
+      <masked>false</masked>
+      <name>meeting_location</name>
+   </variable>
+</TestCaseEntity>

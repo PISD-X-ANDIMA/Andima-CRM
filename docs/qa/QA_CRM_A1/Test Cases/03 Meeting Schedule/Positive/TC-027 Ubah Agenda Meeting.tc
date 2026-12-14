@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-027 | UC-14 Mengubah Meeting | Basic Flow&#xd;
+Skenario: Mengubah data meeting (Agenda / Topic) lewat tombol Edit&#xd;
+Hasil yang diharapkan: Form tertutup dan Meeting Details menampilkan agenda baru</description>
+   <name>TC-027 Ubah Agenda Meeting</name>
+   <tag>Basic Flow,UC-14</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>1358c279-b26d-5ca1-b707-55de402c2781</testCaseGuid>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>e759d604-9502-5a9e-a7e6-6f3197ec96b5</variableId>
+   </variableLinks>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>a864a724-35e7-5f28-9d32-66e81f83cec3</variableId>
+   </variableLinks>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>c8be8c00-d2f6-5a05-8135-9577d9324551</variableId>
+   </variableLinks>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>ad50f71e-0c38-5710-b7eb-590b5792aa4c</variableId>
+   </variableLinks>
+   <variable>
+      <defaultValue>'PT Cipta Sarana Transindo'</defaultValue>
+      <description></description>
+      <id>e759d604-9502-5a9e-a7e6-6f3197ec96b5</id>
+      <masked>false</masked>
+      <name>meeting_company</name>
+   </variable>
+   <variable>
+      <defaultValue>'14/12/2026'</defaultValue>
+      <description></description>
+      <id>a864a724-35e7-5f28-9d32-66e81f83cec3</id>
+      <masked>false</masked>
+      <name>meeting_date</name>
+   </variable>
+   <variable>
+      <defaultValue>'10:00 - 11:00'</defaultValue>
+      <description></description>
+      <id>c8be8c00-d2f6-5a05-8135-9577d9324551</id>
+      <masked>false</masked>
+      <name>meeting_time</name>
+   </variable>
+   <variable>
+      <defaultValue>'Penawaran cold chain dan reefer container'</defaultValue>
+      <description></description>
+      <id>ad50f71e-0c38-5710-b7eb-590b5792aa4c</id>
+      <masked>false</masked>
+      <name>agenda_baru</name>
+   </variable>
+</TestCaseEntity>

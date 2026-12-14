@@ -1,0 +1,43 @@
+{
+  "keywordFileContentHash": "CC38E04544CBCDE26830940E0E5A7799",
+  "keywordClasses": [
+    {
+      "name": "crm.DownloadHelper",
+      "keywordMethods": [
+        {
+          "name": "verifyFileDownloaded",
+          "parameters": [
+            {
+              "name": "extension",
+              "initialExpression": "",
+              "type": {
+                "fullClassName": "java.lang.String",
+                "unresolvedClassName": "String",
+                "isArray": false,
+                "isGnericsPlaceHolder": false,
+                "hasImmutableClassName": false,
+                "genericsTypes": [],
+                "errorOnParsing": false
+              }
+            },
+            {
+              "name": "timeoutSeconds",
+              "initialExpression": "",
+              "type": {
+                "fullClassName": "int",
+                "unresolvedClassName": "int",
+                "isArray": false,
+                "isGnericsPlaceHolder": false,
+                "hasImmutableClassName": true,
+                "genericsTypes": [],
+                "errorOnParsing": false
+              }
+            }
+          ],
+          "javadoc": ""
+        }
+      ]
+    }
+  ],
+  "javadocParsed": true
+}

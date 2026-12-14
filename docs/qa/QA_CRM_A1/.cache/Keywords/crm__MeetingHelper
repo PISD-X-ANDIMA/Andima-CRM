@@ -1,0 +1,35 @@
+{
+  "keywordFileContentHash": "5ED6FEF74EFEA31F705E3BAECB3544D3",
+  "keywordClasses": [
+    {
+      "name": "crm.MeetingHelper",
+      "keywordMethods": [
+        {
+          "name": "slotTerdekatHariIni",
+          "parameters": [],
+          "javadoc": "/** Slot satu jam terdekat hari ini yang belum dimulai, format \u0027HH:00 - HH:00\u0027 (slot web 08:00 - 18:00). */"
+        },
+        {
+          "name": "tungguSampaiSlotLewat",
+          "parameters": [
+            {
+              "name": "slot",
+              "initialExpression": "",
+              "type": {
+                "fullClassName": "java.lang.String",
+                "unresolvedClassName": "String",
+                "isArray": false,
+                "isGnericsPlaceHolder": false,
+                "hasImmutableClassName": false,
+                "genericsTypes": [],
+                "errorOnParsing": false
+              }
+            }
+          ],
+          "javadoc": "/** Menunggu sampai jam selesai slot lewat (ditambah 1 menit). */"
+        }
+      ]
+    }
+  ],
+  "javadocParsed": true
+}

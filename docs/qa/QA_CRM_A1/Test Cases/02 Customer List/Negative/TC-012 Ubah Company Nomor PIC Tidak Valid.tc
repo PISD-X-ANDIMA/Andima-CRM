@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-012 | UC-07 Mengubah Company | Alternative Flow
+Skenario: Mengubah data pelanggan dengan nomor PIC tidak valid
+Hasil yang diharapkan: Perubahan ditolak, kolom PIC Phone Number menampilkan pesan perbaikan dan form tetap terbuka</description>
+   <name>TC-012 Ubah Company Nomor PIC Tidak Valid</name>
+   <tag>UC-07, Alternative Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>a4b57951-266a-5f1f-9c5f-6260f8b3f87c</testCaseGuid>
+   <variable>
+      <defaultValue>'PT Bentala Nusa Ekspedisi'</defaultValue>
+      <description></description>
+      <id>aeb00d61-fe82-5cce-a067-468a489d8680</id>
+      <masked>false</masked>
+      <name>company_name</name>
+   </variable>
+   <variable>
+      <defaultValue>'8137654'</defaultValue>
+      <description></description>
+      <id>293412b1-5099-5370-b669-1a7677a47474</id>
+      <masked>false</masked>
+      <name>pic_phone_number_baru</name>
+   </variable>
+</TestCaseEntity>

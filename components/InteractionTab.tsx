@@ -2283,16 +2283,10 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                 <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5">
                   <button
                     type="button"
-                    onClick={handleResolveBackup}
-                    disabled={isResolvingBackup}
-                    className="flex flex-1 items-center justify-center gap-1.5 py-3 px-3 rounded-xl bg-[#2563eb] hover:bg-blue-700 disabled:bg-blue-300 disabled:cursor-not-allowed text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
+                    onClick={() => setIsDetailModalOpen(false)}
+                    className="flex-1 py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer text-center"
                   >
-                    {isResolvingBackup ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <CheckCircle size={14} aria-hidden="true" />}
-                    <span className="truncate">
-                      {isResolvingBackup
-                        ? t('recordConversation.resolvingBtn', 'Saving...')
-                        : t('recordConversation.resolveBackupBtn', 'Resolve Need Backup')}
-                    </span>
+                    {t('common.close', 'Close')}
                   </button>
                   <button
                     type="button"
@@ -2304,14 +2298,27 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                   </button>
                   <button
                     type="button"
-                    onClick={() => setIsDetailModalOpen(false)}
-                    className="flex-1 py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer text-center"
+                    onClick={handleResolveBackup}
+                    disabled={isResolvingBackup}
+                    className="flex flex-1 items-center justify-center gap-1.5 py-3 px-3 rounded-xl bg-[#2563eb] hover:bg-blue-700 disabled:bg-blue-300 disabled:cursor-not-allowed text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
                   >
-                    {t('common.close', 'Close')}
+                    {isResolvingBackup ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <CheckCircle size={14} aria-hidden="true" />}
+                    <span className="truncate">
+                      {isResolvingBackup
+                        ? t('recordConversation.resolvingBtn', 'Saving...')
+                        : t('recordConversation.resolveBackupBtn', 'Resolve Need Backup')}
+                    </span>
                   </button>
                 </div>
               ) : (
                 <div className="flex flex-col-reverse sm:grid sm:grid-cols-2 gap-2.5 sm:gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setIsDetailModalOpen(false)}
+                    className="w-full py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer text-center"
+                  >
+                    {t('common.close', 'Close')}
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleDownloadSummaryPdf(selectedConversation)}
@@ -2319,13 +2326,6 @@ Exported on: ${new Date().toLocaleString('id-ID')}
                   >
                     <Download size={14} className="shrink-0" />
                     <span>{t('recordConversation.exportPdfBtn', 'Export PDF')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsDetailModalOpen(false)}
-                    className="w-full py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer text-center"
-                  >
-                    {t('common.close', 'Close')}
                   </button>
                 </div>
               )}

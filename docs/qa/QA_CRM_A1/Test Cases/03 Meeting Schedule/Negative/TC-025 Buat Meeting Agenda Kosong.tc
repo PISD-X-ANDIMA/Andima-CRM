@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-025 | UC-13 Membuat Meeting | Alternative Flow
+Skenario: Menyimpan meeting dengan kolom wajib (Agenda / Topic) kosong
+Hasil yang diharapkan: Simpan ditolak, muncul pesan 'Agenda is required' dan data tidak disimpan</description>
+   <name>TC-025 Buat Meeting Agenda Kosong</name>
+   <tag>UC-13, Alternative Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>c203f770-0e13-5eb0-8315-4dea3c23e92e</testCaseGuid>
+   <variable>
+      <defaultValue>'PT Samudera Maritim Perkasa'</defaultValue>
+      <description></description>
+      <id>085cd41a-c3cc-541c-94e7-0e7fc1898c4a</id>
+      <masked>false</masked>
+      <name>meeting_company</name>
+   </variable>
+   <variable>
+      <defaultValue>'Dewi Lestari'</defaultValue>
+      <description></description>
+      <id>f79bbf51-bbd9-5d4c-b734-0ab8512d20af</id>
+      <masked>false</masked>
+      <name>meeting_pic_name</name>
+   </variable>
+   <variable>
+      <defaultValue>'15/12/2026'</defaultValue>
+      <description></description>
+      <id>26ae7afe-94c2-5f83-9685-0825fc2ae574</id>
+      <masked>false</masked>
+      <name>meeting_date</name>
+   </variable>
+   <variable>
+      <defaultValue>'15:00 - 16:00'</defaultValue>
+      <description></description>
+      <id>014f4510-622a-569c-9aa4-e026f36a47e2</id>
+      <masked>false</masked>
+      <name>meeting_time</name>
+   </variable>
+   <variable>
+      <defaultValue>'Kantor PT Samudera Maritim Perkasa'</defaultValue>
+      <description></description>
+      <id>10ba644c-cd8e-51ae-99b8-85179cd60cf5</id>
+      <masked>false</masked>
+      <name>meeting_location</name>
+   </variable>
+</TestCaseEntity>

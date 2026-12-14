@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-006 | UC-02 Melihat Dashboard dan Mencari Pelanggan | Alternative Flow&#xd;
+Skenario: Pencarian dengan kata kunci yang tidak terdaftar&#xd;
+Hasil yang diharapkan: Tabel kosong disertai keterangan 'No customer or PIC found'</description>
+   <name>TC-006 Cari Kata Kunci Tidak Terdaftar</name>
+   <tag>Alternative Flow,UC-02</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>a84865a9-5cdc-5394-82ed-80f5828e2fd9</testCaseGuid>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>54089701-0acb-5428-9607-7a357b0569ba</variableId>
+   </variableLinks>
+   <variable>
+      <defaultValue>'PT Melati Jaya'</defaultValue>
+      <description></description>
+      <id>54089701-0acb-5428-9607-7a357b0569ba</id>
+      <masked>false</masked>
+      <name>kata_kunci</name>
+   </variable>
+</TestCaseEntity>

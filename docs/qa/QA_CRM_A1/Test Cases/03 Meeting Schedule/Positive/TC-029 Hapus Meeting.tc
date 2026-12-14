@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-029 | UC-15 Menghapus Meeting | Basic Flow
+Skenario: Menghapus meeting (hasil TC-021) dari jendela detail
+Hasil yang diharapkan: Dialog 'Delete meeting?' muncul, setelah Delete kartu meeting hilang dari grid</description>
+   <name>TC-029 Hapus Meeting</name>
+   <tag>UC-15, Basic Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>c2d27249-aa24-5bbb-a712-f5306262890d</testCaseGuid>
+   <variable>
+      <defaultValue>'PT Cipta Sarana Transindo'</defaultValue>
+      <description></description>
+      <id>c1985d57-c7a7-5358-8f10-f9e940c7faec</id>
+      <masked>false</masked>
+      <name>meeting_company</name>
+   </variable>
+   <variable>
+      <defaultValue>'14/12/2026'</defaultValue>
+      <description></description>
+      <id>4d74a5ca-728e-504c-98b9-246628070286</id>
+      <masked>false</masked>
+      <name>meeting_date</name>
+   </variable>
+   <variable>
+      <defaultValue>'10:00 - 11:00'</defaultValue>
+      <description></description>
+      <id>14096ed2-48c4-5e90-9858-c65fc7bf6b05</id>
+      <masked>false</masked>
+      <name>meeting_time</name>
+   </variable>
+</TestCaseEntity>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-011 | UC-07 Mengubah Company | Basic Flow&#xd;
+Skenario: Mengubah data pelanggan (Address) lewat ikon pensil&#xd;
+Hasil yang diharapkan: Perubahan tersimpan, muncul 'Company updated successfully.' dan baris company menampilkan alamat baru</description>
+   <name>TC-011 Ubah Data Company</name>
+   <tag>Basic Flow,UC-07</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>0be9da5d-7145-5a91-97dd-824ef109923f</testCaseGuid>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>e10df175-b668-5307-9b48-b3e87c239d9d</variableId>
+   </variableLinks>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>8d226b5f-4a26-5f58-9c3f-d9f608d73e4d</variableId>
+   </variableLinks>
+   <variable>
+      <defaultValue>'PT Bentala Nusa Ekspedisi'</defaultValue>
+      <description></description>
+      <id>e10df175-b668-5307-9b48-b3e87c239d9d</id>
+      <masked>false</masked>
+      <name>company_name</name>
+   </variable>
+   <variable>
+      <defaultValue>'Jl. Rungkut Industri Raya No. 10, Surabaya, Jawa Timur'</defaultValue>
+      <description></description>
+      <id>8d226b5f-4a26-5f58-9c3f-d9f608d73e4d</id>
+      <masked>false</masked>
+      <name>address_baru</name>
+   </variable>
+</TestCaseEntity>

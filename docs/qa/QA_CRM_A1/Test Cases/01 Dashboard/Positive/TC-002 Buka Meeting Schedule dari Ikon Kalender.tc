@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-002 | UC-03 Membuka Meeting Schedule dari Dashboard | Basic Flow&#xd;
+Skenario: Berpindah ke Meeting Schedule lewat ikon kalender Schedule This Week&#xd;
+Hasil yang diharapkan: Halaman Meeting Schedule terbuka dengan grid kalender tampilan Work Week</description>
+   <name>TC-002 Buka Meeting Schedule dari Ikon Kalender</name>
+   <tag>Basic Flow,UC-03</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>53241bc1-5244-5ce4-aa5b-f67d5858d990</testCaseGuid>
+</TestCaseEntity>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-019 | UC-11 Melihat Rincian Company | Basic Flow&#xd;
+Skenario: Membuka rincian pelanggan lewat ikon mata kolom Action&#xd;
+Hasil yang diharapkan: Jendela Company Details menampilkan nama dan kode company, Company Information, dan Meeting Schedules</description>
+   <name>TC-019 Lihat Rincian Company lewat Ikon Mata</name>
+   <tag>UC-11,Basic Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>41691fa3-084b-52b5-bb4e-31ac4aa13bea</testCaseGuid>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>a26442cf-12bc-5951-a22c-185de781171a</variableId>
+   </variableLinks>
+   <variable>
+      <defaultValue>'PT AYUTRANS UTAMA'</defaultValue>
+      <description></description>
+      <id>a26442cf-12bc-5951-a22c-185de781171a</id>
+      <masked>false</masked>
+      <name>company_name</name>
+   </variable>
+</TestCaseEntity>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-026 | UC-13 Membuat Meeting | Alternative Flow
+Skenario: Menyimpan meeting Offline tanpa memilih Company dan tanpa mengisi Location
+Hasil yang diharapkan: Simpan ditolak, muncul pesan Company is required dan Location is required for offline meeting, form tetap terbuka</description>
+   <name>TC-026 Buat Meeting Company Kosong dan Offline tanpa Location</name>
+   <tag>UC-13, Alternative Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>460d8131-aed7-4cb8-9684-a7f7d555a87b</testCaseGuid>
+   <variable>
+      <defaultValue>'15/12/2026'</defaultValue>
+      <description></description>
+      <id>64dff449-05a3-4270-a7b7-6473130aa537</id>
+      <masked>false</masked>
+      <name>meeting_date</name>
+   </variable>
+   <variable>
+      <defaultValue>'14:00 - 15:00'</defaultValue>
+      <description></description>
+      <id>06d10454-4db2-4546-8b8b-4fcc7feb3fb2</id>
+      <masked>false</masked>
+      <name>meeting_time</name>
+   </variable>
+   <variable>
+      <defaultValue>'Diskusi perpanjangan kontrak tahunan'</defaultValue>
+      <description></description>
+      <id>59896994-32e2-4208-b53d-5d071fcc2ebe</id>
+      <masked>false</masked>
+      <name>meeting_agenda</name>
+   </variable>
+</TestCaseEntity>

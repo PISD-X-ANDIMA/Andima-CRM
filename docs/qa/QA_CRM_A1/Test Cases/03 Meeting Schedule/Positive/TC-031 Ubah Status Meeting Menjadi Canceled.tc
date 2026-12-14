@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-031 | UC-16 Mengubah Status Meeting | Alternative Flow
+Skenario: Mengubah status meeting Online hasil TC-023 menjadi Canceled
+Hasil yang diharapkan: Meeting berstatus Canceled tidak lagi tampil di kalender dan slot jamnya kembali kosong</description>
+   <name>TC-031 Ubah Status Meeting Menjadi Canceled</name>
+   <tag>UC-16, Alternative Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>4194bd49-97ca-4b44-861a-e2e1be806faa</testCaseGuid>
+   <variable>
+      <defaultValue>'PT Samudera Maritim Perkasa'</defaultValue>
+      <description></description>
+      <id>c1f1248f-b5a6-4566-aa4d-feb3b63eee8f</id>
+      <masked>false</masked>
+      <name>meeting_company</name>
+   </variable>
+   <variable>
+      <defaultValue>'17/12/2026'</defaultValue>
+      <description></description>
+      <id>04212d59-79bb-4557-947c-1583fe11c965</id>
+      <masked>false</masked>
+      <name>meeting_date</name>
+   </variable>
+   <variable>
+      <defaultValue>'13:00 - 14:00'</defaultValue>
+      <description></description>
+      <id>863673d7-3c87-4fdc-9408-8fed750d81da</id>
+      <masked>false</masked>
+      <name>meeting_time</name>
+   </variable>
+   <variable>
+      <defaultValue>'Canceled'</defaultValue>
+      <description></description>
+      <id>c19630d4-183f-4f53-96fb-8e4f46d0965a</id>
+      <masked>false</masked>
+      <name>status_baru</name>
+   </variable>
+   <variable>
+      <defaultValue>'13:00'</defaultValue>
+      <description></description>
+      <id>96cb1cf6-e261-4859-96ef-67d7ea0f2c25</id>
+      <masked>false</masked>
+      <name>slot_jam</name>
+   </variable>
+</TestCaseEntity>

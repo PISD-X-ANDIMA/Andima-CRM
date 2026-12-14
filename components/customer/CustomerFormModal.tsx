@@ -5,6 +5,7 @@ import { X, Building2, User, MapPin, Loader2, AlertCircle } from "lucide-react";
 import { CreateCustomerInput, CustomerListItem, ApiResponse } from "@/types/customer";
 import { getNationalPhoneNumber, getPhoneCountry, isValidPicPhoneNumber, PHONE_COUNTRIES, toInternationalPhoneNumber, type PhoneCountryCode } from "@/lib/validation/pic-phone";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
+import { CustomSelect } from "@/components/ui/CustomSelect";
 
 interface CustomerFormModalProps {
   isOpen: boolean;
@@ -275,14 +276,23 @@ export function CustomerFormModal({ isOpen, onClose, onSuccess, customer }: Cust
                     {t("customer.picNumber", "PIC Phone Number")} <span className="text-red-500">*</span>
                   </label>
                   <div className="flex gap-2">
-                    <select aria-label="Country calling code" value={phoneCountry} onChange={(event) => {
-                      const nextCountry = event.target.value as PhoneCountryCode;
-                      const country = PHONE_COUNTRIES.find((item) => item.code === nextCountry)!;
-                      const nextNational = nationalPhone.slice(0, country.max);
-                      handleChange("pic_phone_number", toInternationalPhoneNumber(nextNational, nextCountry));
-                    }} className="w-[145px] shrink-0 rounded-lg border border-slate-200 bg-white px-2 py-2.5 text-sm text-slate-700 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20">
-                      {PHONE_COUNTRIES.map((country) => <option key={country.code} value={country.code}>{country.name} ({country.dialCode})</option>)}
-                    </select>
+                    <CustomSelect
+                      ariaLabel="Country calling code"
+                      value={phoneCountry}
+                      onChange={(val) => {
+                        const nextCountry = val as PhoneCountryCode;
+                        const country = PHONE_COUNTRIES.find((item) => item.code === nextCountry)!;
+                        const nextNational = nationalPhone.slice(0, country.max);
+                        handleChange("pic_phone_number", toInternationalPhoneNumber(nextNational, nextCountry));
+                      }}
+                      className="w-[155px] shrink-0"
+                      triggerClassName="h-[42px] rounded-lg px-2.5 text-sm font-normal"
+                      menuClassName="w-[210px]"
+                      options={PHONE_COUNTRIES.map((country) => ({
+                        value: country.code,
+                        label: `${country.name} (${country.dialCode})`,
+                      }))}
+                    />
                     <input
                       id="field-pic_phone_number"
                       type="tel"

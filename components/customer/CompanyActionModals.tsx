@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { BriefcaseBusiness, MapPin, X } from "lucide-react";
 import type { ApiResponse, CustomerDetailItem, CustomerListItem } from "@/types/customer";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
+import { formatLocalizedSchedule, translateMeetingStatus } from "@/lib/i18n/schedule-format";
 
 type ModalMode = "details" | "tasks";
 
@@ -26,7 +27,7 @@ function InfoRow({ icon, label, value }: { icon: React.ReactNode; label: string;
 }
 
 export function CompanyActionModal({ customer, mode, onClose }: Props) {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const [detail, setDetail] = useState<CustomerDetailItem | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -92,11 +93,11 @@ export function CompanyActionModal({ customer, mode, onClose }: Props) {
                   {detail.meetings.length ? (
                     detail.meetings.map((meeting) => (
                       <article key={meeting.id} className="min-w-0 rounded-lg bg-slate-50 p-3">
-                        <p className="text-sm font-semibold text-slate-800 break-words [overflow-wrap:anywhere]">{meeting.formattedSchedule}</p>
+                        <p className="text-sm font-semibold text-slate-800 break-words [overflow-wrap:anywhere]">{formatLocalizedSchedule(meeting.formattedSchedule, language)}</p>
                         <p className="mt-1 text-xs text-slate-600 break-words [overflow-wrap:anywhere]">{meeting.agenda || "—"}</p>
                         <div className="mt-2 flex items-start justify-between gap-3 text-xs text-slate-500">
                           <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{meeting.representativeName || "—"}</span>
-                          <span className="shrink-0 capitalize">{meeting.status || "scheduled"}</span>
+                          <span className="shrink-0">{translateMeetingStatus(meeting.status, language)}</span>
                         </div>
                       </article>
                     ))

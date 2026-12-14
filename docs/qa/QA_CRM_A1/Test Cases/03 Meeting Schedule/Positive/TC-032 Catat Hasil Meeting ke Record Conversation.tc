@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-032 | UC-17 Mencatat Hasil Meeting | Basic Flow
+Skenario: Mencatat hasil meeting yang sudah selesai (hasil TC-030) lewat tombol + Record Conversation
+Hasil yang diharapkan: Halaman Record Conversation terbuka dengan customer dari meeting tersebut sudah terisi</description>
+   <name>TC-032 Catat Hasil Meeting ke Record Conversation</name>
+   <tag>UC-17, Basic Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>9c540515-e55d-50be-adee-57764a56cc25</testCaseGuid>
+   <variable>
+      <defaultValue>'PT Samudera Maritim Perkasa'</defaultValue>
+      <description></description>
+      <id>484f8b27-b6d0-5141-b28b-9dd1eec4602d</id>
+      <masked>false</masked>
+      <name>meeting_company</name>
+   </variable>
+   <variable>
+      <defaultValue>'08/12/2026'</defaultValue>
+      <description></description>
+      <id>20f3167a-cd8d-5fe1-ba67-c484c764287d</id>
+      <masked>false</masked>
+      <name>meeting_date</name>
+   </variable>
+</TestCaseEntity>

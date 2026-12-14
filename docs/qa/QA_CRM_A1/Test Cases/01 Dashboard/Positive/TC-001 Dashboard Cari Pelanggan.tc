@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-001 | UC-02 Melihat Dashboard dan Mencari Pelanggan | Basic Flow&#xd;
+Skenario: Membuka Dashboard dan mencari pelanggan lewat kolom pencarian&#xd;
+Hasil yang diharapkan: Dashboard tampil dan pencarian menampilkan company yang cocok dengan kata kunci</description>
+   <name>TC-001 Dashboard Cari Pelanggan</name>
+   <tag>Basic Flow,UC-02</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>c07c468c-f5dd-5303-bd0b-2b0246f7cca1</testCaseGuid>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>291eb821-8494-5c35-9970-27fdb4b31632</variableId>
+   </variableLinks>
+   <variableLinks>
+      <testDataLinkId></testDataLinkId>
+      <type>DEFAULT</type>
+      <value></value>
+      <variableId>1a1b6760-8ae3-5a33-9ba0-c54392e46e84</variableId>
+   </variableLinks>
+   <variable>
+      <defaultValue>'cipta'</defaultValue>
+      <description></description>
+      <id>291eb821-8494-5c35-9970-27fdb4b31632</id>
+      <masked>false</masked>
+      <name>kata_kunci</name>
+   </variable>
+   <variable>
+      <defaultValue>'PT Cipta Sarana Transindo'</defaultValue>
+      <description></description>
+      <id>1a1b6760-8ae3-5a33-9ba0-c54392e46e84</id>
+      <masked>false</masked>
+      <name>company_hasil_cari</name>
+   </variable>
+</TestCaseEntity>

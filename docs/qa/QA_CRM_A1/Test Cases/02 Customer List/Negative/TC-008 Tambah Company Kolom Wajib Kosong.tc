@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>TC-008 | UC-06 Menambah Company | Alternative Flow
+Skenario: Menambah pelanggan dengan kolom wajib (Company Name) kosong
+Hasil yang diharapkan: Simpan ditolak, muncul pesan 'Company name is required' dan form tetap terbuka</description>
+   <name>TC-008 Tambah Company Kolom Wajib Kosong</name>
+   <tag>UC-06, Alternative Flow</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>165b927d-e80d-5211-8f7d-11c23ab6f58c</testCaseGuid>
+   <variable>
+      <defaultValue>'Galih Pratama'</defaultValue>
+      <description></description>
+      <id>a26105ab-8fd0-5ce2-814a-65927a40b0e7</id>
+      <masked>false</masked>
+      <name>add_pic_name</name>
+   </variable>
+   <variable>
+      <defaultValue>'Indonesia (+62)'</defaultValue>
+      <description></description>
+      <id>841f2a22-ecd5-56c9-9378-bf8055f8cb0b</id>
+      <masked>false</masked>
+      <name>add_kode_negara</name>
+   </variable>
+   <variable>
+      <defaultValue>'85712349876'</defaultValue>
+      <description></description>
+      <id>d6891170-964f-540b-9281-9392d06717f2</id>
+      <masked>false</masked>
+      <name>add_pic_phone_number</name>
+   </variable>
+   <variable>
+      <defaultValue>'Jl. Pemuda No. 21, Semarang, Jawa Tengah'</defaultValue>
+      <description></description>
+      <id>c3b594d1-81b7-54e1-95bb-8384d8bb4612</id>
+      <masked>false</masked>
+      <name>add_address</name>
+   </variable>
+</TestCaseEntity>

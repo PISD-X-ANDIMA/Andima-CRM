@@ -11,6 +11,11 @@ import type { ApiResponse, CustomerDetailItem, CustomerListItem } from "@/types/
 import type { SalesExecutiveMetrics } from "@/lib/services/sales-executive-metrics";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
+import {
+  formatLocalizedDateTime,
+  formatLocalizedSchedule,
+  translateMeetingStatus,
+} from "@/lib/i18n/schedule-format";
 import { FigmaPagination } from "@/components/ui/FigmaPagination";
 
 interface Props {
@@ -44,12 +49,12 @@ function localDateValue(date: Date) {
 }
 
 function DetailInfoCard({ title, rows }: { title: string; rows: [string, string | null | undefined][] }) {
-  return <section className="min-h-64 rounded-lg border border-slate-200 p-5 sm:p-6"><h3 className="mb-4 text-sm font-semibold text-slate-700">{title}</h3><dl className="space-y-3">{rows.map(([label, value]) => <div key={label} className="flex items-start justify-between gap-4 text-sm"><dt className="text-slate-400">{label}</dt><dd className="text-right font-semibold text-[#1e3158]">{value || "—"}</dd></div>)}</dl></section>;
+  return <section className="min-h-64 min-w-0 rounded-lg border border-slate-200 p-5 sm:p-6"><h3 className="mb-4 text-sm font-semibold text-slate-700">{title}</h3><dl className="space-y-3">{rows.map(([label, value]) => <div key={label} className="flex items-start justify-between gap-4 text-sm"><dt className="min-w-0 text-slate-400 break-words">{label}</dt><dd className="min-w-0 max-w-[60%] text-right font-semibold text-[#1e3158] break-words [overflow-wrap:anywhere]">{value || "—"}</dd></div>)}</dl></section>;
 }
 
 export function SalesExecutiveDashboard({ initialCustomers, metrics, initialDataError }: Props) {
   const router = useRouter();
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const initialTransactions = initialCustomers.slice(0, 5);
   const [customers, setCustomers] = useState(initialTransactions);
   const [liveMetrics, setLiveMetrics] = useState<SalesExecutiveMetrics>(metrics);
@@ -237,8 +242,12 @@ export function SalesExecutiveDashboard({ initialCustomers, metrics, initialData
 
   return (
     <div className="w-full">
-      <h1 className="mb-0 text-2xl font-bold tracking-tight text-black sm:text-3xl">Welcome Back, {displayName}</h1>
-      <p className="mb-4 ml-1 text-sm text-[#858585] sm:text-base">Here’s your CRM Overview today!</p>
+      <h1 className="mb-0 text-2xl font-bold tracking-tight text-black sm:text-3xl">
+        {t("dashboard.welcomeBack", "Welcome Back, {name}", { name: displayName })}
+      </h1>
+      <p className="mb-4 ml-1 text-sm text-[#858585] sm:text-base">
+        {t("dashboard.overviewToday", "Here’s your CRM Overview today!")}
+      </p>
 
       <section aria-label="Key performance indicators" className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {[
@@ -327,10 +336,10 @@ export function SalesExecutiveDashboard({ initialCustomers, metrics, initialData
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-sm sm:text-base font-semibold text-slate-900">{customer.companyName}</span>
-                    <span className="text-xs text-slate-500">{date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
+                    <span className="text-xs text-slate-500">{date.toLocaleDateString(language === "id" ? "id-ID" : "en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
                   </span>
                   <span className="shrink-0 text-right text-xs sm:text-sm">
-                    {date.toLocaleDateString("en-GB", { weekday: "short" })}, {time} - {endsAt}
+                    {date.toLocaleDateString(language === "id" ? "id-ID" : "en-GB", { weekday: "short" })}, {time} - {endsAt}
                     {isStartingSoon && <span className="mt-0.5 block text-xs font-semibold text-amber-800">{minutesUntil === 0 ? t("dashboard.startingNow", "Starting now") : t("dashboard.startingInMin", `in ${minutesUntil} min`, { min: minutesUntil })}</span>}
                   </span>
                 </Link>
@@ -586,12 +595,12 @@ export function SalesExecutiveDashboard({ initialCustomers, metrics, initialData
                       [t("customer.pic", "PIC"), detailCustomer.primaryPic?.fullName],
                       [t("customer.picNumber", "PIC Phone Number"), detailCustomer.primaryPic?.phoneNumber],
                       [t("customer.createdBy", "Created By"), detailCustomer.createdBy],
-                      [t("customer.createdDate", "Created Date"), detailCustomer.createdAt]
+                      [t("customer.createdDate", "Created Date"), formatLocalizedDateTime(detailCustomer.createdAt, language)]
                     ]}
                   />
                   <DetailInfoCard
                     title={t("customer.meetingSchedule", "Meeting Schedule")}
-                    rows={detailCustomer.meetings.length ? detailCustomer.meetings.map((meeting) => [meeting.formattedSchedule, [meeting.agenda, meeting.status].filter(Boolean).join(" · ")]) : [[t("customer.noMeetingScheduled", "No meeting scheduled"), ""]]}
+                    rows={detailCustomer.meetings.length ? detailCustomer.meetings.map((meeting) => [formatLocalizedSchedule(meeting.formattedSchedule, language), [meeting.agenda, translateMeetingStatus(meeting.status, language)].filter(Boolean).join(" · ")]) : [[t("customer.noMeetingScheduled", "No meeting scheduled"), ""]]}
                   />
                 </div>
               </>
