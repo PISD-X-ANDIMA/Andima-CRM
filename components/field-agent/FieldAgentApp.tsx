@@ -11,7 +11,6 @@ import {
 } from "@/lib/myTaskExport";
 import { searchCountryLocations } from "@/lib/countryLocations";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { CustomSelect } from "@/components/ui/CustomSelect";
 import { FigmaPagination } from "@/components/ui/FigmaPagination";
 import { useLanguage } from "@/lib/useLanguage";
 import {
@@ -1565,30 +1564,38 @@ function Dashboard({
         </div>
 
         {/* Jenis Filter: Export / Import */}
-        <CustomSelect
-          ariaLabel="Type filter"
-          value={jenisFilter}
-          onChange={(val) => setJenisFilter(val as any)}
-          triggerClassName="h-auto py-2 px-3.5 text-xs font-semibold text-slate-700 rounded-xl shadow-2xs"
-          options={[
-            { value: "All", label: "Type: All (Export/Import)" },
-            { value: "Export", label: "Export" },
-            { value: "Import", label: "Import" },
-          ]}
-        />
+        <div className="relative">
+          <select
+            value={jenisFilter}
+            onChange={(e) => setJenisFilter(e.target.value as any)}
+            className="appearance-none bg-white border border-slate-200/90 rounded-xl py-2 px-3.5 pr-8 text-xs font-semibold text-slate-700 shadow-2xs outline-none cursor-pointer hover:border-slate-300 transition-colors"
+          >
+            <option value="All">Type: All (Export/Import)</option>
+            <option value="Export">Export</option>
+            <option value="Import">Import</option>
+          </select>
+          <ChevronDown
+            size={13}
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+          />
+        </div>
 
         {/* Status Filter: All, Complete, Issue */}
-        <CustomSelect
-          ariaLabel="Status filter"
-          value={statusFilter}
-          onChange={(val) => setStatusFilter(val as any)}
-          triggerClassName="h-auto py-2 px-3.5 text-xs font-semibold text-slate-700 rounded-xl shadow-2xs"
-          options={[
-            { value: "All", label: "All Statuses" },
-            { value: "Complete", label: "Complete" },
-            { value: "Issue", label: "Issue" },
-          ]}
-        />
+        <div className="relative">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as any)}
+            className="appearance-none bg-white border border-slate-200/90 rounded-xl py-2 px-3.5 pr-8 text-xs font-semibold text-slate-700 shadow-2xs outline-none cursor-pointer hover:border-slate-300 transition-colors"
+          >
+            <option value="All">All Statuses</option>
+            <option value="Complete">Complete</option>
+            <option value="Issue">Issue</option>
+          </select>
+          <ChevronDown
+            size={13}
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+          />
+        </div>
       </div>
 
       {/* 3. SIMETRIS 50/50: STATUS TASK & RECENT JOBS */}
