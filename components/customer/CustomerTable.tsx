@@ -281,11 +281,11 @@ export function CustomerTable({
               {isManager && (
                 <th className="w-[12%] px-4 py-4 text-sm font-semibold">{t("nav.salesExecutive", "Sales Executive")}</th>
               )}
-              <th className={isManager ? "w-[14%] px-4 py-4 text-sm font-semibold" : "w-[18%] px-4 py-4 text-sm font-semibold"}>
+              <th className={isManager ? "w-[12%] px-4 py-4 text-sm font-semibold" : "w-[16%] px-4 py-4 text-sm font-semibold"}>
                 {t("common.address", "Address")}
               </th>
               <th className="w-[12%] px-4 py-4 text-sm font-semibold">{t("dashboard.pic", "PIC")}</th>
-              <th className="w-[12%] px-4 py-4 text-sm font-semibold">{t("dashboard.picNumber", "PIC Number")}</th>
+              <th className="w-[14%] px-4 py-4 text-sm font-semibold">{t("dashboard.picNumber", "PIC Number")}</th>
               <th className="w-[13%] px-3 py-4 text-sm font-semibold leading-tight">{t("common.meetingSchedule", "Meeting Schedule")}</th>
               {!isManager && (
                 <th className="w-[7%] px-2 py-4 text-center text-sm font-semibold">{t("common.viewTask", "View Task")}</th>
@@ -419,7 +419,7 @@ export function CustomerTable({
       </div>
 
       {footer && (
-        <div className="md:hidden mt-3">
+        <div className="md:hidden mt-3 rounded-2xl border border-slate-200/80 bg-white px-3 py-3 shadow-xs">
           {footer}
         </div>
       )}

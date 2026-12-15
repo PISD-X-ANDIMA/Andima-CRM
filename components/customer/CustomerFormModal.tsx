@@ -275,7 +275,7 @@ export function CustomerFormModal({ isOpen, onClose, onSuccess, customer }: Cust
                   <label htmlFor="field-pic_phone_number" className="mb-1.5 block text-xs font-medium text-slate-700">
                     {t("customer.picNumber", "PIC Phone Number")} <span className="text-red-500">*</span>
                   </label>
-                  <div className="flex gap-2">
+                  <div className="flex flex-col sm:flex-row gap-2">
                     <CustomSelect
                       ariaLabel="Country calling code"
                       value={phoneCountry}
@@ -285,7 +285,7 @@ export function CustomerFormModal({ isOpen, onClose, onSuccess, customer }: Cust
                         const nextNational = nationalPhone.slice(0, country.max);
                         handleChange("pic_phone_number", toInternationalPhoneNumber(nextNational, nextCountry));
                       }}
-                      className="w-[155px] shrink-0"
+                      className="w-full sm:w-[145px] shrink-0"
                       triggerClassName="h-[42px] rounded-lg px-2.5 text-sm font-normal"
                       menuClassName="w-[210px]"
                       options={PHONE_COUNTRIES.map((country) => ({
@@ -297,12 +297,14 @@ export function CustomerFormModal({ isOpen, onClose, onSuccess, customer }: Cust
                       id="field-pic_phone_number"
                       type="tel"
                       inputMode="numeric"
-                      maxLength={PHONE_COUNTRIES.find((item) => item.code === phoneCountry)?.max || 13}
+                      maxLength={(PHONE_COUNTRIES.find((item) => item.code === phoneCountry)?.max || 13) + 1}
                       autoComplete="tel"
                       value={nationalPhone}
                       onChange={(event) => {
                         const max = PHONE_COUNTRIES.find((item) => item.code === phoneCountry)?.max || 13;
-                        const value = event.target.value.replace(/\D/g, "").slice(0, max);
+                        const digits = event.target.value.replace(/\D/g, "");
+                        const normalized = phoneCountry === "ID" ? digits.replace(/^0+/, "") : digits;
+                        const value = normalized.slice(0, max);
                         handleChange("pic_phone_number", toInternationalPhoneNumber(value, phoneCountry));
                       }}
                       placeholder={phoneCountry === "ID" ? "81234567890" : t("customer.phonePlaceholder", "Phone number")}

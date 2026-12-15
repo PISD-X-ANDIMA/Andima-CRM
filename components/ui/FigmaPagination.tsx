@@ -140,7 +140,7 @@ export function FigmaPagination({
                   aria-label="Items per page"
                   className="absolute bottom-full left-0 mb-1.5 w-24 bg-white border border-slate-200 rounded-xl shadow-lg z-30 p-1.5 animate-in fade-in slide-in-from-bottom-1"
                 >
-                  {[5, 10, 20, 50].map((opt) => (
+                  {[10, 15, 20, 25].map((opt) => (
                     <button
                       key={opt}
                       type="button"

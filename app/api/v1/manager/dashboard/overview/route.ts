@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { createErrorResponse, createSuccessResponse } from "@/lib/api-response";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getCurrentUserScope, resolveCrmRoleFromPosition } from "@/lib/auth/roles";
+import { CRM_SHEET_ROSTER } from "@/lib/auth/crm-role-map";
 import { prisma } from "@/lib/prisma";
 import { toDateString } from "@/lib/prisma-helpers";
 
@@ -103,32 +104,25 @@ export async function GET(_request: NextRequest) {
       posMap.set(p.id, p);
     });
 
+    const salesRosterEmails = new Set(
+      CRM_SHEET_ROSTER.filter((e) => e.role === "sales_executive").map((e) => e.email.toLowerCase())
+    );
     const salesExecNames = new Set<string>();
     registers.forEach((r) => {
       if (r.is_active === false) return;
       const pos = r.position_id ? posMap.get(r.position_id) : null;
       const role = resolveCrmRoleFromPosition(pos);
+      const email = String(r.email || "").trim().toLowerCase();
 
-      if (role === "sales_executive" && r.full_name) {
+      if (role === "sales_executive" && r.full_name && (!email || salesRosterEmails.has(email))) {
         salesExecNames.add(String(r.full_name).trim());
       }
     });
-
-    employees.forEach((e) => {
-      const pos = e.position_id ? posMap.get(e.position_id) : null;
-      const role = resolveCrmRoleFromPosition(pos);
-      if (role === "sales_executive" && e.full_name) {
-        salesExecNames.add(String(e.full_name).trim());
-      }
-    });
-
-    // Also include active Sales Executives who have assigned accounts in CRM (a1_customers)
-    companies.forEach((c) => {
-      const creator = c.created_by_name || c.created_by;
-      if (creator && String(creator).trim()) {
-        salesExecNames.add(String(creator).trim());
-      }
-    });
+    if (salesExecNames.size === 0) {
+      CRM_SHEET_ROSTER.filter((e) => e.role === "sales_executive").forEach((e) => {
+        salesExecNames.add(e.name);
+      });
+    }
 
     // Sort executives so those with active companies appear first, then alphabetically
     const execArray = Array.from(salesExecNames).sort((a, b) => {
