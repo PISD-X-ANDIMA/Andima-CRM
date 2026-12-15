@@ -18,13 +18,10 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     );
   }
 
-  const { data: { user }, error } = await supabase.auth.getUser();
-  if (error || !user) redirect("/login");
-
   const scope = await getCurrentUserScope(supabase);
   if (!scope) redirect("/login");
 
-  const isActive = await isRegisterAccountActive(user, supabase);
+  const isActive = await isRegisterAccountActive(scope.user, supabase);
   if (!isActive) redirect("/login?inactive=1");
 
   const pathname = (await headers()).get("x-pathname");

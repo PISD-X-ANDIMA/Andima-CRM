@@ -65,7 +65,7 @@ export async function getCompanyScope(): Promise<CompanyScope | null> {
 
   if (userScope.isManager) {
     const scope: CompanyScope = { userId: userScope.user.id, isManager: true, companyIds: [] };
-    scopeCache.set(cacheKey, { scope, expiresAt: Date.now() + 5_000 });
+    scopeCache.set(cacheKey, { scope, expiresAt: Date.now() + 15_000 });
     return scope;
   }
 
@@ -88,7 +88,7 @@ export async function getCompanyScope(): Promise<CompanyScope | null> {
     isManager: false,
     companyIds: Array.from(new Set(companyIds)),
   };
-  scopeCache.set(cacheKey, { scope, expiresAt: Date.now() + 5_000 });
+  scopeCache.set(cacheKey, { scope, expiresAt: Date.now() + 15_000 });
 
   return scope;
 }

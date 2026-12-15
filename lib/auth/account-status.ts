@@ -65,6 +65,9 @@ export async function listAuthUsersByEmail(
   return byEmail;
 }
 
+const ACCOUNT_ACTIVE_TTL_MS = 15_000;
+const accountActiveCache = new Map<string, { active: boolean; expiresAt: number }>();
+
 /**
  * Resolve whether a signed-in user is active.
  * Prioritizes Supabase Auth state (`banned_until` / `app_metadata.crm_is_active`),
@@ -77,13 +80,28 @@ export async function isRegisterAccountActive(
   const inlineAuthFlag = resolveAuthAccountFlag(user);
   if (inlineAuthFlag === false) return false;
 
+  if (user.id) {
+    const cached = accountActiveCache.get(user.id);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.active;
+    }
+  }
+
+  const cacheResult = (active: boolean) => {
+    if (user.id) {
+      if (accountActiveCache.size > 100) accountActiveCache.clear();
+      accountActiveCache.set(user.id, { active, expiresAt: Date.now() + ACCOUNT_ACTIVE_TTL_MS });
+    }
+    return active;
+  };
+
   const admin = createAdminSupabaseClient();
   if (admin && user.id) {
     try {
       const { data } = await admin.auth.admin.getUserById(user.id);
       const freshFlag = resolveAuthAccountFlag(data?.user);
       if (freshFlag !== null) {
-        return freshFlag;
+        return cacheResult(freshFlag);
       }
     } catch (err) {
       console.warn("[isRegisterAccountActive] Failed to read Auth user state:", err);
