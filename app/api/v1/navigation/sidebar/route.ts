@@ -35,14 +35,11 @@ export async function GET(_request: NextRequest) {
   if (!supabase) return createErrorResponse("DATABASE_001", "Database client unavailable", undefined, 503);
 
   try {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return createErrorResponse("AUTH_001", "Authentication is required", undefined, 401);
-
     const userScope = await getCurrentUserScope(supabase);
     if (!userScope) return createErrorResponse("AUTH_001", "Authentication is required", undefined, 401);
 
     // Keyed by role too: a position change must not serve the previous role's menu.
-    const cacheKey = `${user.id}:${userScope.role}`;
+    const cacheKey = `${userScope.user.id}:${userScope.role}`;
     const cached = sidebarCache.get(cacheKey);
     if (cached && Date.now() < cached.expiresAt) {
       const response = createSuccessResponse(cached.data);

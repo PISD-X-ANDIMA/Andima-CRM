@@ -51,7 +51,7 @@ export function ManagerCustomerSuccessDashboard() {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/v1/manager/dashboard/overview", { cache: "no-store" })
+    fetch("/api/v1/manager/dashboard/overview")
       .then((res) => res.json())
       .then((res) => {
         if (active && res.success && res.data) {

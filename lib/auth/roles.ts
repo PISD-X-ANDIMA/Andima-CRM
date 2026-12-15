@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { cookies } from "next/headers";
 import { User } from "@supabase/supabase-js";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { roleForCrmEmail } from "./crm-role-map";
@@ -46,11 +47,36 @@ export function resolveCrmRoleFromPosition(pos?: {
   return "no_role";
 }
 
+const USER_SCOPE_TTL_MS = 15_000;
+const userScopeCache = new Map<string, { scope: UserScope; expiresAt: number }>();
+
+async function getAuthCookieCacheKey(): Promise<string | null> {
+  try {
+    const cookieStore = await cookies();
+    const authCookies = cookieStore
+      .getAll()
+      .filter((c) => c.name.includes("auth-token"))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((c) => `${c.name}=${c.value}`);
+    return authCookies.length > 0 ? authCookies.join(";") : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Resolves current user's role and identity identifiers for data scoping.
  * Queries b2_register and joins with d3_positions directly.
  */
 async function loadCurrentUserScope(): Promise<UserScope | null> {
+  const tokenKey = await getAuthCookieCacheKey();
+  if (tokenKey) {
+    const cached = userScopeCache.get(tokenKey);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.scope;
+    }
+  }
+
   const supabase = await createServerSupabaseClient();
   if (!supabase) return null;
   const { data: { user }, error } = await supabase.auth.getUser();
@@ -119,7 +145,7 @@ async function loadCurrentUserScope(): Promise<UserScope | null> {
   if (name) identifiers.add(name);
   if (user.email) identifiers.add(user.email);
 
-  return {
+  const resolvedScope: UserScope = {
     user,
     name,
     email: user.email || null,
@@ -127,6 +153,16 @@ async function loadCurrentUserScope(): Promise<UserScope | null> {
     isManager: role === "manager_customer_success",
     identifiers: Array.from(identifiers).filter(Boolean),
   };
+
+  if (tokenKey) {
+    if (userScopeCache.size > 100) userScopeCache.clear();
+    userScopeCache.set(tokenKey, {
+      scope: resolvedScope,
+      expiresAt: Date.now() + USER_SCOPE_TTL_MS,
+    });
+  }
+
+  return resolvedScope;
 }
 
 // React cache dedupes per render, so the layout, page and services inside one

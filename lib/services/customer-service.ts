@@ -128,7 +128,18 @@ export async function getCustomers(options: GetCustomersOptions = {}): Promise<{
       return { customers: [], total: 0, page, perPage: validPerPage, totalPages: 1 };
     }
 
-    const andConditions: any[] = [{ deleted_at: null }];
+    const andConditions: any[] = [
+      { deleted_at: null },
+      { pic_name: { not: null } },
+      { pic_phone: { not: null } },
+      { address: { not: null } },
+      {
+        OR: [
+          { company_code: null },
+          { NOT: { company_code: { startsWith: "UPLOAD-" } } },
+        ],
+      },
+    ];
 
     if (!scope.isManager) {
       andConditions.push({ id: { in: scope.companyIds } });
@@ -185,7 +196,7 @@ export async function getCustomers(options: GetCustomersOptions = {}): Promise<{
     const meetingsByCompany = new Map<string, any[]>();
 
     if (companyIds.length) {
-      const shouldFetchJobs = (requireTransactions || !requireMeetings) && Boolean(supabase);
+      const shouldFetchJobs = requireTransactions && Boolean(supabase);
       const jobPromise = shouldFetchJobs
         ? (supabase as any)
             .from("corp_jobs")

@@ -30,7 +30,7 @@ function createPrismaClient(): PrismaClient {
     adapterConfig = {
       connectionString: url.toString(),
       ssl: { rejectUnauthorized: false },
-      max: 1,
+      max: 5,
       idleTimeoutMillis: 10_000,
       connectionTimeoutMillis: 10_000,
     };

@@ -4,6 +4,7 @@ import { cancelExpiredOneTimeMeetings } from "@/lib/services/meeting-service";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api-response";
 import { isValidPicPhoneNumber } from "@/lib/validation/pic-phone";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getCurrentUserScope } from "@/lib/auth/roles";
 import { describeSupabaseError } from "@/lib/supabase/errors";
 
 export const dynamic = "force-dynamic";
@@ -20,12 +21,8 @@ export async function GET(request: NextRequest) {
     if (!supabase) {
       return createErrorResponse("DATABASE_001", "Supabase server configuration is missing.", undefined, 503);
     }
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError) {
-      console.error("[GET /api/v1/customers] login session verification failed", authError);
-      return createErrorResponse("AUTH_002", "Unable to verify the login session. Please try again.", undefined, 503);
-    }
-    if (!user) {
+    const userScope = await getCurrentUserScope(supabase);
+    if (!userScope) {
       return createErrorResponse("AUTH_001", "Please sign in to view customers.", undefined, 401);
     }
 
@@ -98,9 +95,9 @@ export async function POST(request: NextRequest) {
   const address = body.address;
   const picName = body.pic_name ?? body.pic_full_name;
   const picNumber = body.pic_number ?? body.pic_phone_number;
-  if (typeof companyName !== "string" || !companyName.trim()) return createErrorResponse("CUSTOMER_001", "Company name is required", undefined, 400);
-  if (typeof address !== "string" || !address.trim()) return createErrorResponse("CUSTOMER_001", "Address is required", undefined, 400);
-  if (typeof picName !== "string" || !picName.trim()) return createErrorResponse("CUSTOMER_001", "PIC name is required", undefined, 400);
+  if (typeof companyName !== "string" || companyName.trim().length < 3) return createErrorResponse("CUSTOMER_001", "Company name must be at least 3 characters", undefined, 400);
+  if (typeof address !== "string" || address.trim().length < 5) return createErrorResponse("CUSTOMER_001", "Address must be at least 5 characters", undefined, 400);
+  if (typeof picName !== "string" || picName.trim().length < 2) return createErrorResponse("CUSTOMER_001", "PIC name must be at least 2 characters", undefined, 400);
   if (typeof picNumber !== "string" || !picNumber.trim()) return createErrorResponse("CUSTOMER_001", "PIC phone number is required", undefined, 400);
   if (!isValidPicPhoneNumber(picNumber)) return createErrorResponse("CUSTOMER_002", "Use a PIC phone number beginning with 0 or +62", undefined, 400);
 

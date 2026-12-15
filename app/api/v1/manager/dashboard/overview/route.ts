@@ -177,7 +177,7 @@ export async function GET(_request: NextRequest) {
       badge: "Need Assistance",
     }));
 
-    return createSuccessResponse({
+    const response = createSuccessResponse({
       total_sales_executives: totalSalesExecutives,
       total_customers: totalCustomers,
       meetings_this_week: meetingsThisWeek,
@@ -185,6 +185,8 @@ export async function GET(_request: NextRequest) {
       sales_executives: salesExecStats,
       latest_issues: latestIssues,
     });
+    response.headers.set("Cache-Control", "private, max-age=5, stale-while-revalidate=30");
+    return response;
   } catch (error: any) {
     console.error("[GET /api/v1/manager/dashboard/overview]", error);
     return createErrorResponse("MGR_001", "Failed to load dashboard metrics. Please refresh.", undefined, 500);
