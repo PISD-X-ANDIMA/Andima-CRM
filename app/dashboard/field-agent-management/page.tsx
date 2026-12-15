@@ -544,12 +544,7 @@ export default function FieldAgentManagementPage() {
               </div>
 
               {/* Modal Footer */}
-              <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-2 min-w-0 flex-1 text-[11px] text-slate-500 font-medium leading-snug">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                  <span>{t("fieldAgentManagement.autoSynced")}</span>
-                </div>
-
+              <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-end gap-3">
                 <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 shrink-0">
                   <button
                     type="button"

@@ -178,7 +178,7 @@ export function ManagerCustomerSuccessDashboard() {
               <thead>
                 <tr className="border-b border-slate-100 text-xs font-semibold text-slate-500">
                   <th scope="col" className="pb-3 pr-4">{t("common.name", "Name")}</th>
-                  <th scope="col" className="pb-3 px-4 text-center">{t("common.customers", "Customers")}</th>
+                  <th scope="col" className="pb-3 px-4 text-center capitalize">{t("common.customers", "Customers")}</th>
                   <th scope="col" className="pb-3 px-4 text-center">{t("manager.meetingsThisWeek", "Meetings this week")}</th>
                   <th scope="col" className="pb-3 px-4 text-center">{t("manager.openIssues", "Open issues")}</th>
                   <th scope="col" className="pb-3 pl-4 text-right">{t("common.details", "Detail")}</th>

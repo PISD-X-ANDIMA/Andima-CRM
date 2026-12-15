@@ -47,14 +47,14 @@ export function ManagerGlobalFilterBar({
     }
 
     let active = true;
-    fetch("/api/v1/manager/roles", { cache: "no-store" })
+    fetch("/api/v1/manager/dashboard/overview")
       .then((res) => res.json())
       .then((json) => {
-        if (active && json.success && Array.isArray(json.data)) {
+        if (active && json.success && Array.isArray(json.data?.sales_executives)) {
           const seen = new Set<string>();
           const list: { id: string; name: string }[] = [];
-          for (const u of json.data) {
-            if (u.crm_role === "sales_executive" && u.is_active !== false && u.name) {
+          for (const u of json.data.sales_executives) {
+            if (u.name) {
               const trimmed = String(u.name).trim();
               if (trimmed && !seen.has(trimmed.toLowerCase())) {
                 seen.add(trimmed.toLowerCase());
